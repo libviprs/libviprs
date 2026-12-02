@@ -1768,6 +1768,9 @@ impl<'a> PvecConversion<'a> {
         // The IMAGEs placed as rasters (#1667), in the order they were met.
         let mut rasters: Vec<crate::raster_pvec::pyramid::RasterPyramid> = Vec::new();
         let mut placed_pixels = 0u64;
+        // What the plot has to say about the pictures it could not draw (#1736): the rows that carry
+        // the reason are not kept by a plot, so the sheet's notes do.
+        let mut picture_notes: Vec<String> = Vec::new();
         let (tx, rx) = bounded::<Outcome>(*queue_capacity);
         let sent = AtomicU64::new(0);
         /// The pieces of a line or straight polyline inside the sheet `b`, `[min x, min y, max x,
@@ -3007,15 +3010,27 @@ impl<'a> PvecConversion<'a> {
                             done.warnings
                                 .push(format!("IMAGE: placed as a raster from {named}"));
                         }
-                        Err(why) => done
-                            .warnings
-                            .push(format!("IMAGE: not drawn, {why} ({named})")),
+                        Err(why) => {
+                            let note = format!("image-not-placed {named}");
+                            if !picture_notes.contains(&note) {
+                                picture_notes.push(note);
+                            }
+                            done.warnings
+                                .push(format!("IMAGE: not drawn, {why} ({named})"));
+                        }
                     }
                 }
                 // What became of an OLE2FRAME's preview goes on its row, whether the leaf stayed or a
                 // carrier took its place; a raster or DIB preview is placed like an IMAGE, behind the
                 // same limits (#1705).
                 if let Some(d) = ole_here {
+                    if d.notes
+                        .iter()
+                        .any(|n| n.starts_with("OLE2FRAME: not drawn"))
+                        && !picture_notes.iter().any(|n| n == "ole-preview-not-drawn")
+                    {
+                        picture_notes.push("ole-preview-not-drawn".to_owned());
+                    }
                     done.warnings.extend(d.notes.iter().cloned());
                     if !d.runs.is_empty() && !ole_runs {
                         done.warnings.push(
@@ -3061,7 +3076,12 @@ impl<'a> PvecConversion<'a> {
                             done.warnings
                                 .push("OLE2FRAME: placed as a raster from its preview".to_owned());
                         }
-                        Err(why) => done.warnings.push(format!("OLE2FRAME: not drawn, {why}")),
+                        Err(why) => {
+                            if !picture_notes.iter().any(|n| n == "ole-preview-not-drawn") {
+                                picture_notes.push("ole-preview-not-drawn".to_owned());
+                            }
+                            done.warnings.push(format!("OLE2FRAME: not drawn, {why}"));
+                        }
                     }
                 }
                 let mut carried_ids: Vec<EntityId> = Vec::new();
@@ -3274,6 +3294,7 @@ impl<'a> PvecConversion<'a> {
         })?;
         let encountered = next_id;
         let sheet = sheet.map(|mut s| {
+            s.summary.notes.extend(picture_notes);
             for (key, n) in ["outside", "crossing", "cut", "pieces"]
                 .into_iter()
                 .zip(clipped)

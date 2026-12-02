@@ -496,7 +496,12 @@ fn issue_1736_a_picture_wider_than_a_tile_is_drawn_whole() {
     let doc = Document::load(&pdf).unwrap();
     let page = doc.get_pages()[&1];
     let (resources, _) = doc.get_page_resources(page).unwrap();
-    let xobjects = resources.unwrap().get(b"XObject").unwrap().as_dict().unwrap();
+    let xobjects = resources
+        .unwrap()
+        .get(b"XObject")
+        .unwrap()
+        .as_dict()
+        .unwrap();
     let (_, id) = xobjects.iter().next().unwrap();
     let image = doc
         .get_object(id.as_reference().unwrap())
@@ -507,7 +512,11 @@ fn issue_1736_a_picture_wider_than_a_tile_is_drawn_whole() {
         image.dict.get(b"Width").unwrap().as_i64().unwrap(),
         image.dict.get(b"Height").unwrap().as_i64().unwrap(),
     );
-    assert_eq!((w, h), (600, 200), "the picture is not cropped or shrunk to one tile");
+    assert_eq!(
+        (w, h),
+        (600, 200),
+        "the picture is not cropped or shrunk to one tile"
+    );
     let pixels = image.decompressed_content().unwrap();
     let at = |x: usize, y: usize| &pixels[(y * 600 + x) * 3..(y * 600 + x) * 3 + 3];
     assert_eq!(at(10, 10), [255, 0, 0], "left half is red");
@@ -519,7 +528,9 @@ fn issue_1736_a_picture_wider_than_a_tile_is_drawn_whole() {
 fn issue_1736_an_image_with_no_file_is_a_note() {
     let (_, notes) = image_plot_sized("nofile", true, false, (4, 4));
     assert!(
-        notes.iter().any(|n| n.starts_with("image-not-placed") && n.contains("logo.png")),
+        notes
+            .iter()
+            .any(|n| n.starts_with("image-not-placed") && n.contains("logo.png")),
         "{notes:?}"
     );
 }
