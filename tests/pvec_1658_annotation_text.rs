@@ -764,11 +764,13 @@ fn issue_1658_the_cursor_reports_a_dimension_as_an_insert_of_its_block() {
         other => panic!("{other:?}"),
     }
 
-    // Without its block: unmapped, and the reason names the block.
+    // Without its block: unmapped, and the reason says it names none. This fixture's dimension has
+    // a null block handle, which acadrust reads as an empty name rather than a made-up `*U0`
+    // (a made-up name is written back as a reference to a missing block), issue #1765.
     let p = open("pvec-gold/fixtures/dimension-001/source.dwg");
     let d = dimension(&p, &model_scope(&p));
     match &d.geometry {
-        RawGeometry::Unmapped { reason } => assert!(reason.contains("*U0"), "{reason}"),
+        RawGeometry::Unmapped { reason } => assert!(reason.contains("names no block"), "{reason}"),
         other => panic!("{other:?}"),
     }
 }
