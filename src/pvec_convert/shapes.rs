@@ -17,13 +17,13 @@ use std::path::Path;
 
 use acadrust::shx::ShxFont;
 
+use crate::cad::ItemHandle;
 use crate::cad::support_files::{Lookup, SupportDir};
 use crate::pvec::flatten::FlatEntity;
 use crate::pvec::provider::{
-    Annotation, ComplexLinetype, DwgProvider, Point3, ProvenanceStub, RawEntity,
-    RawGeometry, RawVertex, ShapeFact, SourceFact, SourceLinetype, SymbolContent, TextAnchorV,
+    Annotation, ComplexLinetype, DwgProvider, Point3, ProvenanceStub, RawEntity, RawGeometry,
+    RawVertex, ShapeFact, SourceFact, SourceLinetype, SymbolContent, TextAnchorV,
 };
-use crate::cad::ItemHandle;
 
 /// The most shape files a conversion reads, and the most bytes of them (the SHX limits of the spec).
 const MAX_FILES: usize = 64;
@@ -79,13 +79,19 @@ impl ShapeCtx {
     /// The shape file the style names, read and parsed once.
     fn font(&mut self, file: &str) -> Result<&ShxFont, Miss> {
         let mut stored = file.to_owned();
-        if !stored.is_empty() && !stored.rsplit(['\\', '/']).next().is_some_and(|n| n.contains('.')) {
+        if !stored.is_empty()
+            && !stored
+                .rsplit(['\\', '/'])
+                .next()
+                .is_some_and(|n| n.contains('.'))
+        {
             stored.push_str(".shx");
         }
         let key = stored.to_ascii_lowercase();
         if !self.fonts.contains_key(&key) {
             let loaded = self.load(&stored);
-            self.fonts.insert(key.clone(), loaded.map_err(|m| matches!(m, Miss::NotFound)));
+            self.fonts
+                .insert(key.clone(), loaded.map_err(|m| matches!(m, Miss::NotFound)));
         }
         match &self.fonts[&key] {
             Ok(f) => Ok(f),
@@ -145,7 +151,10 @@ impl Place {
         let x = (q[0] + q[1] * self.oblique.tan()) * self.scale * self.x_scale;
         let y = q[1] * self.scale;
         let (s, c) = self.rotation.sin_cos();
-        [self.origin[0] + x * c - y * s, self.origin[1] + x * s + y * c]
+        [
+            self.origin[0] + x * c - y * s,
+            self.origin[1] + x * s + y * c,
+        ]
     }
     /// A circular arc stays one when the map keeps circles round and does not mirror them.
     fn keeps_arcs(&self) -> bool {
@@ -167,7 +176,14 @@ fn strokes(font: &ShxFont, code: u32, place: &Place) -> Option<Vec<RawGeometry>>
             });
         } else if run.len() > 2 {
             out.push(RawGeometry::Polyline {
-                vertices: run.iter().map(|p| RawVertex { x: p[0], y: p[1], bulge: 0.0 }).collect(),
+                vertices: run
+                    .iter()
+                    .map(|p| RawVertex {
+                        x: p[0],
+                        y: p[1],
+                        bulge: 0.0,
+                    })
+                    .collect(),
                 closed: false,
                 elevation: z,
                 normal: [0.0, 0.0, 1.0],
@@ -177,7 +193,10 @@ fn strokes(font: &ShxFont, code: u32, place: &Place) -> Option<Vec<RawGeometry>>
     };
     for s in drawn.strokes.iter().filter(|s| s.pen_down) {
         let from = place.map(s.from);
-        if run.last().is_none_or(|l| (l[0] - from[0]).abs() > 1e-9 || (l[1] - from[1]).abs() > 1e-9) {
+        if run
+            .last()
+            .is_none_or(|l| (l[0] - from[0]).abs() > 1e-9 || (l[1] - from[1]).abs() > 1e-9)
+        {
             flush(&mut run, &mut out);
             run.push(from);
         }
@@ -185,7 +204,10 @@ fn strokes(font: &ShxFont, code: u32, place: &Place) -> Option<Vec<RawGeometry>>
             Some(a) if place.keeps_arcs() => {
                 flush(&mut run, &mut out);
                 let c = place.map(a.center);
-                let (a0, a1) = (a.start_angle + place.rotation, a.start_angle + a.sweep + place.rotation);
+                let (a0, a1) = (
+                    a.start_angle + place.rotation,
+                    a.start_angle + a.sweep + place.rotation,
+                );
                 let (start, end) = if a.sweep >= 0.0 { (a0, a1) } else { (a1, a0) };
                 out.push(RawGeometry::Arc {
                     center: [c[0], c[1], z],
@@ -200,7 +222,10 @@ fn strokes(font: &ShxFont, code: u32, place: &Place) -> Option<Vec<RawGeometry>>
                 let n = ((a.sweep.abs() / STEP).ceil() as usize).clamp(1, 144);
                 for k in 1..=n {
                     let t = a.start_angle + a.sweep * k as f64 / n as f64;
-                    run.push(place.map([a.center[0] + a.radius * t.cos(), a.center[1] + a.radius * t.sin()]));
+                    run.push(place.map([
+                        a.center[0] + a.radius * t.cos(),
+                        a.center[1] + a.radius * t.sin(),
+                    ]));
                 }
             }
             None => run.push(place.map(s.to)),
@@ -216,7 +241,10 @@ fn code_of(font: &ShxFont, number: u32, name: &str) -> Option<u32> {
         return Some(number);
     }
     if !name.is_empty() {
-        return font.glyphs().find(|g| g.name.eq_ignore_ascii_case(name)).map(|g| g.code);
+        return font
+            .glyphs()
+            .find(|g| g.name.eq_ignore_ascii_case(name))
+            .map(|g| g.code);
     }
     None
 }
@@ -227,17 +255,35 @@ fn host_paths(g: &RawGeometry, per_side: bool) -> Option<Vec<Vec<Point3>>> {
     let flat = |n: &Point3| n[0].abs() < 1e-12 && n[1].abs() < 1e-12 && n[2] > 0.0;
     match g {
         RawGeometry::Line { start, end } => Some(vec![vec![*start, *end]]),
-        RawGeometry::Arc { center, radius, start_angle, end_angle, normal } if flat(normal) => {
+        RawGeometry::Arc {
+            center,
+            radius,
+            start_angle,
+            end_angle,
+            normal,
+        } if flat(normal) => {
             let mut sweep = end_angle - start_angle;
             while sweep <= 0.0 {
                 sweep += std::f64::consts::TAU;
             }
             Some(vec![arc_points(*center, *radius, *start_angle, sweep)])
         }
-        RawGeometry::Circle { center, radius, normal } if flat(normal) => {
-            Some(vec![arc_points(*center, *radius, 0.0, std::f64::consts::TAU)])
-        }
-        RawGeometry::Polyline { vertices, closed, elevation, normal } if flat(normal) => {
+        RawGeometry::Circle {
+            center,
+            radius,
+            normal,
+        } if flat(normal) => Some(vec![arc_points(
+            *center,
+            *radius,
+            0.0,
+            std::f64::consts::TAU,
+        )]),
+        RawGeometry::Polyline {
+            vertices,
+            closed,
+            elevation,
+            normal,
+        } if flat(normal) => {
             let n = vertices.len();
             let sides = if *closed { n } else { n.saturating_sub(1) };
             let mut paths: Vec<Vec<Point3>> = Vec::new();
@@ -283,7 +329,10 @@ fn side_points(a: &RawVertex, b: &RawVertex, z: f64) -> Vec<Point3> {
         return vec![[a.x, a.y, z], [b.x, b.y, z]];
     }
     let h = len / 2.0 * (1.0 - a.bulge * a.bulge) / (2.0 * a.bulge);
-    let c = [(a.x + b.x) / 2.0 - dy / len * h, (a.y + b.y) / 2.0 + dx / len * h];
+    let c = [
+        (a.x + b.x) / 2.0 - dy / len * h,
+        (a.y + b.y) / 2.0 + dx / len * h,
+    ];
     let r = (a.x - c[0]).hypot(a.y - c[1]);
     let a0 = (a.y - c[1]).atan2(a.x - c[0]);
     let mut pts = arc_points([c[0], c[1], z], r, a0, 4.0 * a.bulge.atan());
@@ -300,9 +349,17 @@ fn along(path: &[Point3], at: &[f64], d: f64) -> (Point3, f64) {
     let i = at.partition_point(|l| *l < d).clamp(1, path.len() - 1);
     let (a, b) = (path[i - 1], path[i]);
     let seg = at[i] - at[i - 1];
-    let t = if seg > 0.0 { ((d - at[i - 1]) / seg).clamp(0.0, 1.0) } else { 0.0 };
+    let t = if seg > 0.0 {
+        ((d - at[i - 1]) / seg).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     (
-        [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t],
+        [
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t,
+            a[2] + (b[2] - a[2]) * t,
+        ],
         (b[1] - a[1]).atan2(b[0] - a[0]),
     )
 }
@@ -335,7 +392,11 @@ pub(super) fn symbol_leaves<P: DwgProvider>(
         let class = f.entity.provenance.class_name.as_str();
         if matches!(f.entity.geometry, RawGeometry::Unmapped { .. }) {
             if class == "SHAPE"
-                && let Some(fact) = f.entity.provenance.handle.and_then(|h| provider.shape_fact(h))
+                && let Some(fact) = f
+                    .entity
+                    .provenance
+                    .handle
+                    .and_then(|h| provider.shape_fact(h))
                 && let Some(geometry) = shape_geometry(&fact, ctx)
             {
                 out.replaced.insert(super::flat_key(f));
@@ -343,7 +404,8 @@ pub(super) fn symbol_leaves<P: DwgProvider>(
             }
             continue;
         }
-        let SourceFact::Present(SourceLinetype::Pattern { name, scale, .. }) = &f.entity.style.linetype
+        let SourceFact::Present(SourceLinetype::Pattern { name, scale, .. }) =
+            &f.entity.style.linetype
         else {
             continue;
         };
@@ -356,9 +418,14 @@ pub(super) fn symbol_leaves<P: DwgProvider>(
             .or_insert_with(|| provider.complex_linetype(name))
             .clone();
         let Some(lt) = lt else { continue };
-        let entity_scale = Some(*scale).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0);
+        let entity_scale = Some(*scale)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(1.0);
         let per_side = matches!(class, "LWPOLYLINE" | "POLYLINE")
-            && f.entity.provenance.handle.is_some_and(|h| !provider.polyline_linetype_generation(h));
+            && f.entity
+                .provenance
+                .handle
+                .is_some_and(|h| !provider.polyline_linetype_generation(h));
         let Some(paths) = host_paths(&f.entity.geometry, per_side) else {
             ctx.note(format!("linetype-shape-not-drawn {name}"));
             continue;
@@ -373,7 +440,8 @@ pub(super) fn symbol_leaves<P: DwgProvider>(
             provenance.handle = Some(ItemHandle::new(handle));
             provenance.class_name = "TEXT".to_owned();
             let carrier = text_carrier(f, provenance);
-            out.inherits.push((super::flat_key(&carrier), super::flat_key(f)));
+            out.inherits
+                .push((super::flat_key(&carrier), super::flat_key(f)));
             out.texts.insert(handle, annotation);
             out.leaves.push(carrier);
         }
@@ -420,7 +488,11 @@ fn carry(f: &FlatEntity, geometry: Vec<RawGeometry>) -> Vec<FlatEntity> {
 
 /// What a SHAPE draws, or `None` with the note that says why not.
 fn shape_geometry(fact: &ShapeFact, ctx: &mut ShapeCtx) -> Option<Vec<RawGeometry>> {
-    let file = if fact.file.is_empty() { "(no shape file)".to_owned() } else { fact.file.clone() };
+    let file = if fact.file.is_empty() {
+        "(no shape file)".to_owned()
+    } else {
+        fact.file.clone()
+    };
     let font = match ctx.font(&fact.file) {
         Ok(f) => f,
         Err(Miss::NotFound) => {
@@ -512,8 +584,8 @@ fn along_pattern(
         }
         // A straight side of a polyline with PLINEGEN off has its pattern centred, with a solid
         // lead and tail (#1699): the elements sit inside the pattern's extent.
-        let (start, reach) = centred(lt, path.len() == 2 && per_side, total, scale)
-            .unwrap_or((0.0, total));
+        let (start, reach) =
+            centred(lt, path.len() == 2 && per_side, total, scale).unwrap_or((0.0, total));
         let mut k = 0usize;
         while start + k as f64 * period <= reach * (1.0 + 1e-9) {
             for s in &lt.symbols {
@@ -528,11 +600,17 @@ fn along_pattern(
                 let (p, tangent) = along(path, &at, d.min(total));
                 let (ts, tc) = tangent.sin_cos();
                 let (ox, oy) = (s.offset[0] * scale, s.offset[1] * scale);
-                let mut turn = if s.absolute { s.rotation } else { tangent + s.rotation };
+                let mut turn = if s.absolute {
+                    s.rotation
+                } else {
+                    tangent + s.rotation
+                };
                 if s.upright {
                     let n = (turn + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
                         - std::f64::consts::PI;
-                    if n > std::f64::consts::FRAC_PI_2 + 1e-9 || n <= -std::f64::consts::FRAC_PI_2 + 1e-9 {
+                    if n > std::f64::consts::FRAC_PI_2 + 1e-9
+                        || n <= -std::f64::consts::FRAC_PI_2 + 1e-9
+                    {
                         turn += std::f64::consts::PI;
                     }
                 }

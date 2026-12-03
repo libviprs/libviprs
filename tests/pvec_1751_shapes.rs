@@ -159,7 +159,12 @@ fn verticals(ops: &[lopdf::content::Operation]) -> Vec<[[f64; 2]; 2]> {
 fn extent(segs: &[[[f64; 2]; 2]]) -> [f64; 4] {
     let mut e = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     for p in segs.iter().flatten() {
-        e = [e[0].min(p[0]), e[1].min(p[1]), e[2].max(p[0]), e[3].max(p[1])];
+        e = [
+            e[0].min(p[0]),
+            e[1].min(p[1]),
+            e[2].max(p[0]),
+            e[3].max(p[1]),
+        ];
     }
     e
 }
@@ -199,23 +204,37 @@ fn shape_entity_stroked() {
     for (got, want) in e.iter().zip([50.0, 100.0, 60.0, 110.0]) {
         assert!((got - want).abs() < 0.01, "{e:?}");
     }
-    assert!(p.notes.iter().all(|n| !n.starts_with("shape-file-not-found")), "{:?}", p.notes);
+    assert!(
+        p.notes
+            .iter()
+            .all(|n| !n.starts_with("shape-file-not-found")),
+        "{:?}",
+        p.notes
+    );
 }
 
 #[test]
 fn shape_entity_takes_its_width_factor_and_rotation() {
     let fonts = fonts_dir("shape-xscale-fonts", true);
-    let wide = extent(&segments(&plot("xscale", &shape_drawing(5.0, 0.0, 2.0), Some(&fonts)).ops));
+    let wide = extent(&segments(
+        &plot("xscale", &shape_drawing(5.0, 0.0, 2.0), Some(&fonts)).ops,
+    ));
     assert!(
         ((wide[2] - wide[0]) - 20.0).abs() < 0.01 && ((wide[3] - wide[1]) - 10.0).abs() < 0.01,
         "{wide:?}"
     );
     let turned = extent(&segments(
-        &plot("rot", &shape_drawing(5.0, std::f64::consts::FRAC_PI_2, 2.0), Some(&fonts)).ops,
+        &plot(
+            "rot",
+            &shape_drawing(5.0, std::f64::consts::FRAC_PI_2, 2.0),
+            Some(&fonts),
+        )
+        .ops,
     ));
     // Turned a quarter: the 20 wide box stands 20 high.
     assert!(
-        ((turned[2] - turned[0]) - 10.0).abs() < 0.01 && ((turned[3] - turned[1]) - 20.0).abs() < 0.01,
+        ((turned[2] - turned[0]) - 10.0).abs() < 0.01
+            && ((turned[3] - turned[1]) - 20.0).abs() < 0.01,
         "{turned:?}"
     );
 }
@@ -228,7 +247,9 @@ fn shape_file_missing_noted() {
         let p = plot(tag, &bytes, fonts);
         assert!(segments(&p.ops).is_empty(), "nothing is drawn for {tag}");
         assert!(
-            p.notes.iter().any(|n| n == "shape-file-not-found ltypeshp.shx"),
+            p.notes
+                .iter()
+                .any(|n| n == "shape-file-not-found ltypeshp.shx"),
             "{tag}: {:?}",
             p.notes
         );
@@ -273,7 +294,13 @@ fn shape_fence() -> Vec<u8> {
         let style = shape_style(doc);
         vec![
             LineTypeElement::dash(10.0),
-            complex(LineTypeComplexContent::Shape { shape_number: 1 }, style, 1.0, 0.0, [0.0, 0.0]),
+            complex(
+                LineTypeComplexContent::Shape { shape_number: 1 },
+                style,
+                1.0,
+                0.0,
+                [0.0, 0.0],
+            ),
             LineTypeElement::space(10.0),
         ]
     })
@@ -292,7 +319,13 @@ fn complex_linetype_shape_along_pattern() {
     for (g, w) in xs.iter().zip(want) {
         assert!((g - w).abs() < 0.05, "{xs:?}");
     }
-    assert!(p.notes.iter().all(|n| !n.starts_with("linetype-shape-not-drawn")), "{:?}", p.notes);
+    assert!(
+        p.notes
+            .iter()
+            .all(|n| !n.starts_with("linetype-shape-not-drawn")),
+        "{:?}",
+        p.notes
+    );
 }
 
 #[test]
@@ -301,15 +334,18 @@ fn complex_linetype_shape_missing_dashes_only() {
     let p = plot("lt-missing", &shape_fence(), Some(&empty));
     assert!(verticals(&p.ops).is_empty());
     assert!(
-        p.notes.iter().any(|n| n == "linetype-shape-not-drawn FENCELINE1"),
+        p.notes
+            .iter()
+            .any(|n| n == "linetype-shape-not-drawn FENCELINE1"),
         "{:?}",
         p.notes
     );
     // The dashes are still the host line's dash array.
-    assert!(p
-        .ops
-        .iter()
-        .any(|o| o.operator == "d" && o.operands[0].as_array().is_ok_and(|a| !a.is_empty())));
+    assert!(
+        p.ops
+            .iter()
+            .any(|o| o.operator == "d" && o.operands[0].as_array().is_ok_and(|a| !a.is_empty()))
+    );
 }
 
 #[test]
@@ -352,7 +388,13 @@ fn polyline_fence(points: &[[f64; 2]], plinegen: bool) -> Vec<u8> {
         let mut lt = LineType::new("FENCELINE1");
         lt.elements = vec![
             LineTypeElement::dash(10.0),
-            complex(LineTypeComplexContent::Shape { shape_number: 1 }, style, 1.0, 0.0, [0.0, 0.0]),
+            complex(
+                LineTypeComplexContent::Shape { shape_number: 1 },
+                style,
+                1.0,
+                0.0,
+                [0.0, 0.0],
+            ),
             LineTypeElement::space(10.0),
         ];
         doc.line_types.add(lt).unwrap();
@@ -390,7 +432,10 @@ fn complex_linetype_is_centred_on_a_plinegen_off_side_like_its_dashes() {
     let p = plot("lt-centred", &bytes, Some(&fonts));
     // A side of 100 fits the 20 period five times with a last gap of 10, so 5 is left over at each
     // end and the elements sit 5 later than on a line: 15, 35, 55, 75 and 95 along.
-    let mut xs: Vec<f64> = verticals(&p.ops).iter().map(|s| (s[0][0] * 10.0).round() / 10.0).collect();
+    let mut xs: Vec<f64> = verticals(&p.ops)
+        .iter()
+        .map(|s| (s[0][0] * 10.0).round() / 10.0)
+        .collect();
     xs.sort_by(f64::total_cmp);
     let want = [35.0, 37.0, 55.0, 57.0, 75.0, 77.0, 95.0, 97.0, 115.0, 117.0];
     assert_eq!(xs.len(), want.len(), "{xs:?}");
@@ -401,7 +446,10 @@ fn complex_linetype_is_centred_on_a_plinegen_off_side_like_its_dashes() {
 
 fn text_fence() -> Vec<u8> {
     fence(|doc| {
-        let style = doc.text_styles.get("Standard").map_or(Handle::NULL, |s| s.handle);
+        let style = doc
+            .text_styles
+            .get("Standard")
+            .map_or(Handle::NULL, |s| s.handle);
         vec![
             LineTypeElement::dash(10.0),
             complex(
@@ -446,5 +494,9 @@ fn a_plain_text_is_unaffected_by_the_shape_rules() {
     });
     let p = plot("control", &bytes, None);
     assert_eq!(p.ops.iter().filter(|o| o.operator == "Tj").count(), 1);
-    assert!(p.notes.iter().all(|n| !n.contains("shape")), "{:?}", p.notes);
+    assert!(
+        p.notes.iter().all(|n| !n.contains("shape")),
+        "{:?}",
+        p.notes
+    );
 }

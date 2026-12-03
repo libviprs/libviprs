@@ -165,14 +165,14 @@ pub use pdf_vector::{
     extract_page_paths_from_bytes,
 };
 pub use provider::{
-    Annotation, ArrayGrid, Availability, BlockRef, ComplexLinetype, DwgProvider, EntityCursor, EntityFacts,
-    EntityHyperlink, EntityScope, EntityStyle, Facet, FacetCap, FacetSource, ImageFrame,
-    InsertClip, InstancePath, InstanceStep, LayerState, LayerStateMask, LayoutId, LayoutKind,
-    LayoutPlot, LayoutState, LinetypeSymbol, NamedLayerState, OleFrame, OlePreview, PatternLine, Point3,
-    ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry,
-    RawVertex, ShapeFact, SourceColour, SourceFact, SourceLinetype, SourceLineweight, SourceTransform,
-    SymbolContent, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind, ViewportClip, ViewportEntity,
-    XrefAttachment,
+    Annotation, ArrayGrid, Availability, BlockRef, ComplexLinetype, DwgProvider, EntityCursor,
+    EntityFacts, EntityHyperlink, EntityScope, EntityStyle, Facet, FacetCap, FacetSource,
+    ImageFrame, InsertClip, InstancePath, InstanceStep, LayerState, LayerStateMask, LayoutId,
+    LayoutKind, LayoutPlot, LayoutState, LinetypeSymbol, NamedLayerState, OleFrame, OlePreview,
+    PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke,
+    RawEntity, RawGeometry, RawVertex, ShapeFact, SourceColour, SourceFact, SourceLinetype,
+    SourceLineweight, SourceTransform, SymbolContent, TextAnchorV, TextStyleRef, UnderlayFact,
+    UnderlayKind, ViewportClip, ViewportEntity, XrefAttachment,
 };
 pub use text_policy::{
     DwgTextCounts, PdfTextOperatorCounts, TextFontOutcome, TextReport, shx_outcome,

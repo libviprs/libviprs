@@ -64,13 +64,14 @@ use acr::{DwgReader, DxfReader, EntityType};
 
 use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
 use crate::pvec::provider::{
-    Annotation, ArrayGrid, Availability, BlockRef, ComplexLinetype, DwgProvider, EntityCursor, EntityFacts,
-    EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InsertClip,
-    InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState,
-    LinetypeSymbol, NamedLayerState, OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps,
-    ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry, RawVertex, ShapeFact, SourceColour,
-    SourceFact, SourceLinetype, SourceLineweight, SourceTransform, SymbolContent, TextAnchorV, TextStyleRef,
-    UnderlayFact, UnderlayKind, ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
+    Annotation, ArrayGrid, Availability, BlockRef, ComplexLinetype, DwgProvider, EntityCursor,
+    EntityFacts, EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource, ImageFrame,
+    InsertClip, InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot,
+    LayoutState, LinetypeSymbol, NamedLayerState, OleFrame, OlePreview, PatternLine, Point3,
+    ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry,
+    RawVertex, ShapeFact, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
+    SourceTransform, SymbolContent, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind,
+    ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
 };
 use crate::pvec::units::SourceUnit;
 
@@ -1411,7 +1412,11 @@ impl DwgProvider for AcadrustProvider {
             position: p3(s.insertion_point),
             size: s.size,
             rotation: s.rotation,
-            x_scale: if s.relative_x_scale > 0.0 { s.relative_x_scale } else { 1.0 },
+            x_scale: if s.relative_x_scale > 0.0 {
+                s.relative_x_scale
+            } else {
+                1.0
+            },
             oblique: s.oblique_angle,
             number: u32::try_from(s.shape_number).unwrap_or(0),
             name: s.shape_name.clone(),
@@ -1430,9 +1435,15 @@ impl DwgProvider for AcadrustProvider {
                 pen.push(e.length);
                 continue;
             };
-            let style = self.doc.text_styles.iter().find(|t| t.handle == c.style_handle);
+            let style = self
+                .doc
+                .text_styles
+                .iter()
+                .find(|t| t.handle == c.style_handle);
             let content = match &c.content {
-                C::Shape { shape_number } => SymbolContent::Shape(u32::try_from(*shape_number).unwrap_or(0)),
+                C::Shape { shape_number } => {
+                    SymbolContent::Shape(u32::try_from(*shape_number).unwrap_or(0))
+                }
                 C::Text { text } => SymbolContent::Text(text.clone()),
             };
             symbols.push(LinetypeSymbol {
@@ -1440,7 +1451,13 @@ impl DwgProvider for AcadrustProvider {
                 content,
                 file: style.map(|t| t.font_file.clone()).unwrap_or_default(),
                 style_height: style.map_or(0.0, |t| t.height),
-                width_factor: style.map_or(1.0, |t| if t.width_factor > 0.0 { t.width_factor } else { 1.0 }),
+                width_factor: style.map_or(1.0, |t| {
+                    if t.width_factor > 0.0 {
+                        t.width_factor
+                    } else {
+                        1.0
+                    }
+                }),
                 scale: c.scale,
                 rotation: c.rotation,
                 absolute: c.absolute_rotation,
@@ -1448,7 +1465,11 @@ impl DwgProvider for AcadrustProvider {
                 offset: c.offset,
             });
         }
-        (!symbols.is_empty()).then_some(ComplexLinetype { period: at, pen, symbols })
+        (!symbols.is_empty()).then_some(ComplexLinetype {
+            period: at,
+            pen,
+            symbols,
+        })
     }
 
     fn image_frame(&self, handle: ItemHandle) -> Option<ImageFrame> {
