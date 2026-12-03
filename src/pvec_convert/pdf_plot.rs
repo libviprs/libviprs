@@ -979,7 +979,7 @@ fn read_page(
     let mut chosen: std::collections::HashMap<u32, (Face, &super::TextFace)> =
         std::collections::HashMap::new();
     let mut faces: Vec<(usize, u32)> = Vec::new();
-    if let Some(set) = fonts.as_deref_mut() {
+    if let Some(set) = fonts {
         for t in texts.iter().flat_map(|t| &t.records) {
             let Some(tf) = text_faces.get(&t.entity.index()) else {
                 continue;
