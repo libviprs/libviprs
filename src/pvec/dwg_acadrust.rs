@@ -65,12 +65,12 @@ use acr::{DwgReader, DxfReader, EntityType};
 use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
 use crate::pvec::provider::{
     Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
-    EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InstancePath, LayerState,
-    LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState, OleFrame,
-    OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn,
-    ProxyStroke, RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype,
-    SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef, ViewportClip, ViewportEntity,
-    XrefAttachment, z_axis_flip,
+    EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InsertClip,
+    InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState,
+    NamedLayerState, OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps,
+    ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry, RawVertex, SourceColour,
+    SourceFact, SourceLinetype, SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef,
+    UnderlayFact, UnderlayKind, ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
 };
 use crate::pvec::units::SourceUnit;
 
@@ -604,6 +604,65 @@ impl AcadrustProvider {
             .iter()
             .map(|b| b.name.clone())
             .collect()
+    }
+
+    /// The frame of a wipeout as one closed polyline (#1743).
+    fn annotation_lines_wipeout(&self, w: &acr::entities::Wipeout) -> Vec<RawGeometry> {
+        self.wipeout_ring(w)
+            .map(|ring| {
+                let points: Vec<Point3> = ring
+                    .iter()
+                    .map(|v| [v.x, v.y, w.insertion_point.z])
+                    .collect();
+                stroke(&points, true).into_iter().collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The outline of a wipeout in the drawing's coordinates, counter-clockwise or as stored (#1743).
+    /// The clip boundary is in pixel units, read as an IMAGE's is (top-left origin, y down, an edge is
+    /// a stored vertex plus one half), so a point is the insertion point plus `u` by its x and a half
+    /// and `v` by what is left of the height going up. Two
+    /// vertices are opposite corners of a rectangle. A wipeout with its clip off is the whole
+    /// picture. `None` for one that is switched off, or whose boundary is not a region.
+    fn wipeout_ring(&self, w: &acr::entities::Wipeout) -> Option<Vec<RawVertex>> {
+        use acr::entities::WipeoutDisplayFlags as F;
+        if !w.flags.contains(F::SHOW_IMAGE) {
+            return None;
+        }
+        let corners: Vec<[f64; 2]> = if w.clipping_enabled && w.clip_boundary_vertices.len() >= 2 {
+            let v: Vec<[f64; 2]> = w
+                .clip_boundary_vertices
+                .iter()
+                .map(|p| [p.x, p.y])
+                .collect();
+            if v.len() == 2 {
+                vec![
+                    [v[0][0], v[0][1]],
+                    [v[1][0], v[0][1]],
+                    [v[1][0], v[1][1]],
+                    [v[0][0], v[1][1]],
+                ]
+            } else {
+                v
+            }
+        } else {
+            let (sx, sy) = (w.size.x - 0.5, w.size.y - 0.5);
+            vec![[-0.5, -0.5], [sx, -0.5], [sx, sy], [-0.5, sy]]
+        };
+        let ring: Vec<RawVertex> = corners
+            .iter()
+            .map(|c| {
+                // Top-left origin, y down, as an IMAGE's clip is read (dwg_image.rs).
+                let (a, b) = (c[0] + 0.5, w.size.y - (c[1] + 0.5));
+                RawVertex {
+                    x: w.insertion_point.x + w.u_vector.x * a + w.v_vector.x * b,
+                    y: w.insertion_point.y + w.u_vector.y * a + w.v_vector.y * b,
+                    bulge: 0.0,
+                }
+            })
+            .collect();
+        (ring.len() >= 3 && ring.iter().all(|v| v.x.is_finite() && v.y.is_finite())).then_some(ring)
     }
 
     /// The unit of the drawing's coordinates, read from the header's `$INSUNITS`.
@@ -1155,6 +1214,47 @@ impl DwgProvider for AcadrustProvider {
         Ok(out)
     }
 
+    fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
+        let EntityType::MText(m) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let scale = if m.background_scale.is_finite() && m.background_scale >= 1.0 {
+            m.background_scale
+        } else {
+            1.5
+        };
+        match m.background_fill_flags {
+            0 => None,
+            f if f & 2 != 0 => Some((scale, None)),
+            _ => {
+                let (r, g, b) = m.background_color.rgb()?;
+                Some((scale, Some(u32::from_be_bytes([r, g, b, 255]))))
+            }
+        }
+    }
+
+    fn sort_handles(
+        &self,
+        scope: &EntityScope,
+    ) -> Result<BTreeMap<ItemHandle, u64>, ProviderError> {
+        let (record, _) = self.resolve(scope)?;
+        let mut out = BTreeMap::new();
+        for object in self.doc.objects.values() {
+            if let ObjectType::SortEntitiesTable(table) = object
+                && table.block_owner_handle == record.handle
+            {
+                for entry in table.entries() {
+                    if let (Some(e), s) =
+                        (item_handle(entry.entity_handle), entry.sort_handle.value())
+                    {
+                        out.insert(e, s);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn viewports(&self) -> Result<Vec<ViewportEntity>, ProviderError> {
         let mut out = Vec::new();
         for layout in self.layouts.iter().filter(|l| l.kind == LayoutKind::Paper) {
@@ -1333,7 +1433,135 @@ impl DwgProvider for AcadrustProvider {
             visible: img.is_visible(),
             clip,
             clip_inverted: img.clip_boundary.clip_mode == acr::entities::ClipMode::Inside,
+            adjust: [img.brightness, img.contrast, img.fade],
+            transparent: img
+                .flags
+                .contains(acr::entities::ImageDisplayFlags::TRANSPARENCY_ON),
+            loaded: img
+                .definition_handle
+                .and_then(|h| self.doc.objects.get(&h))
+                .is_none_or(|o| !matches!(o, ObjectType::ImageDefinition(d) if !d.is_loaded)),
         })
+    }
+
+    fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
+        use acr::entities::UnderlayType as T;
+        let EntityType::Underlay(u) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let definition = match self.doc.objects.get(&u.definition_handle) {
+            Some(ObjectType::UnderlayDefinition(d)) => Some(d),
+            _ => None,
+        };
+        let (s, c) = u.rotation.sin_cos();
+        let flat = u.normal.x == 0.0 && u.normal.y == 0.0 && u.normal.z > 0.0;
+        Some(UnderlayFact {
+            kind: match u.underlay_type {
+                T::Pdf => UnderlayKind::Pdf,
+                T::Dwf => UnderlayKind::Dwf,
+                T::Dgn => UnderlayKind::Dgn,
+            },
+            file_name: definition.map(|d| d.file_path.clone()).unwrap_or_default(),
+            page: definition.map(|d| d.page_name.clone()).unwrap_or_default(),
+            on: u.is_on(),
+            unloaded: definition.is_some_and(|d| d.unloaded),
+            map: flat.then(|| {
+                [
+                    u.x_scale * c,
+                    u.x_scale * s,
+                    -u.y_scale * s,
+                    u.y_scale * c,
+                    u.insertion_point.x,
+                    u.insertion_point.y,
+                ]
+            }),
+            elevation: u.insertion_point.z,
+            clip: if u.is_clipping() {
+                u.clip_boundary_vertices
+                    .iter()
+                    .map(|v| [v.x, v.y])
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            clip_inverted: u.clip_inverted
+                || u.flags
+                    .contains(acr::entities::UnderlayDisplayFlags::CLIP_INSIDE),
+        })
+    }
+
+    fn insert_clip(&self, handle: ItemHandle) -> Option<InsertClip> {
+        let EntityType::Insert(ins) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let dictionary = |h: acr::Handle, key: &str| -> Option<acr::Handle> {
+            match self.doc.objects.get(&h)? {
+                ObjectType::Dictionary(d) => d
+                    .entries
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                    .map(|(_, v)| *v),
+                _ => None,
+            }
+        };
+        let filters = dictionary(ins.common.xdictionary_handle?, "ACAD_FILTER")?;
+        let ObjectType::SpatialFilter(s) =
+            self.doc.objects.get(&dictionary(filters, "SPATIAL")?)?
+        else {
+            return None;
+        };
+        if !s.display_enabled {
+            return None;
+        }
+        let corners: Vec<[f64; 2]> = match s.boundary_points.as_slice() {
+            [a, b] => vec![[a.x, a.y], [b.x, a.y], [b.x, b.y], [a.x, b.y]],
+            many if many.len() >= 3 => many.iter().map(|p| [p.x, p.y]).collect(),
+            _ => return None,
+        };
+        // The boundary is in the clip's own system: its transform, then the inverse block
+        // transform, lands it in the block definition's.
+        let boundary = corners
+            .into_iter()
+            .map(|[x, y]| {
+                let q = s
+                    .clip_bound_transform
+                    .transform_point(acr::Vector3::new(x, y, 0.0));
+                let w = s.inverse_block_transform.transform_point(q);
+                [w.x, w.y]
+            })
+            .collect();
+        Some(InsertClip {
+            boundary,
+            planes_ignored: s.front_clip.is_some() || s.back_clip.is_some(),
+        })
+    }
+
+    fn has_insert_clips(&self) -> bool {
+        self.doc
+            .objects
+            .values()
+            .any(|o| matches!(o, ObjectType::SpatialFilter(_)))
+    }
+
+    fn xclip_frame(&self) -> u8 {
+        u8::try_from(self.doc.header.xclip_frame.clamp(0, 2)).unwrap_or(0)
+    }
+
+    fn retains_xref_layer_state(&self) -> bool {
+        self.doc.header.retain_xref_visibility
+    }
+
+    fn image_files(&self) -> Vec<String> {
+        self.doc
+            .objects
+            .values()
+            .filter_map(|o| match o {
+                ObjectType::ImageDefinition(d) if !d.file_name.is_empty() => {
+                    Some(d.file_name.clone())
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     fn sheet_notes(&self, layout: &str) -> Vec<String> {
@@ -1564,6 +1792,35 @@ impl DwgProvider for AcadrustProvider {
         Some(out)
     }
 
+    fn hyperlink(&self, handle: ItemHandle) -> Option<EntityHyperlink> {
+        use acr::xdata::XDataValue as V;
+        // AutoCAD writes the address as the first string, then the description between braces.
+        let entity = self.doc.get_entity(acr::Handle::new(handle.get()))?;
+        let record = entity.common().extended_data.get_record("PE_URL")?;
+        let (mut uri, mut description, mut braced) = (None, String::new(), false);
+        for v in &record.values {
+            match v {
+                V::String(s) if uri.is_none() => uri = Some(s.clone()),
+                V::ControlString(c) if c == "{" => braced = true,
+                V::String(s) if braced && description.is_empty() => description = s.clone(),
+                _ => {}
+            }
+        }
+        Some(EntityHyperlink {
+            uri: uri?,
+            description,
+        })
+    }
+
+    fn hyperlink_base(&self) -> String {
+        let info = &self.doc.summary_info.hyperlink_base;
+        if info.is_empty() {
+            self.doc.header.hyperlink_base.clone()
+        } else {
+            info.clone()
+        }
+    }
+
     fn ole_frame(&self, handle: ItemHandle) -> Option<OleFrame> {
         use acr::entities::OlePresentation as P;
         let EntityType::Ole2Frame(o) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
@@ -1619,6 +1876,9 @@ impl DwgProvider for AcadrustProvider {
                 let (h, gap) = self.tolerance_size(t);
                 out = tolerance_frame(t, h, gap);
             }
+            // WIPEOUTFRAME is not read from the header yet, so the frame is drawn as AutoCAD's
+            // own default (1: shown and plotted) has it.
+            Some(EntityType::Wipeout(w)) => out = self.annotation_lines_wipeout(w),
             _ => {}
         }
         out
@@ -1885,6 +2145,19 @@ impl DwgProvider for AcadrustProvider {
                             })
                             .collect()
                     },
+                })
+            }
+            EntityType::Wipeout(w) => {
+                let ring = self.wipeout_ring(w)?;
+                Some(Annotation::Fill {
+                    elevation: w.insertion_point.z,
+                    rings: vec![ring],
+                    normal: [0.0, 0.0, 1.0],
+                    pattern: None,
+                    // The paper colour. The plot style table never touches it.
+                    rgba: 0xFFFF_FFFF,
+                    unread_loops: 0,
+                    pattern_lines: Vec::new(),
                 })
             }
             EntityType::Solid(s) => {

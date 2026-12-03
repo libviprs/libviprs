@@ -55,9 +55,6 @@ pub mod dwg_basic;
 #[cfg(feature = "pvec-normalized")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pvec-normalized")))]
 pub mod emf;
-#[cfg(feature = "pvec-normalized")]
-#[cfg_attr(docsrs, doc(cfg(feature = "pvec-normalized")))]
-pub mod wmf;
 pub mod fidelity;
 pub mod fill_policy;
 #[cfg(feature = "pvec-normalized")]
@@ -112,6 +109,9 @@ pub mod transform;
 pub mod units;
 pub mod view;
 pub mod view_profile;
+#[cfg(feature = "pvec-normalized")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pvec-normalized")))]
+pub mod wmf;
 #[cfg(feature = "pvec-write")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pvec-write")))]
 pub mod writer;
@@ -166,12 +166,13 @@ pub use pdf_vector::{
 };
 pub use provider::{
     Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
-    EntityScope, EntityStyle, Facet, FacetCap, FacetSource, ImageFrame, InstancePath, InstanceStep,
-    LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState,
-    OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError,
-    ProxyDrawn, ProxyStroke, RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact,
-    SourceLinetype, SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef, ViewportClip,
-    ViewportEntity, XrefAttachment,
+    EntityHyperlink, EntityScope, EntityStyle, Facet, FacetCap, FacetSource, ImageFrame,
+    InsertClip, InstancePath, InstanceStep, LayerState, LayerStateMask, LayoutId, LayoutKind,
+    LayoutPlot, LayoutState, NamedLayerState, OleFrame, OlePreview, PatternLine, Point3,
+    ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry,
+    RawVertex, SourceColour, SourceFact, SourceLinetype, SourceLineweight, SourceTransform,
+    TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind, ViewportClip, ViewportEntity,
+    XrefAttachment,
 };
 pub use text_policy::{
     DwgTextCounts, PdfTextOperatorCounts, TextFontOutcome, TextReport, shx_outcome,
