@@ -35,7 +35,9 @@ use crate::pvec::SourceLimits;
 use crate::pvec::components::StreamSelection;
 use crate::pvec::publish::{open_published, report_path};
 use crate::pvec::report::SheetSummary;
-use crate::pvec::view_profile::{SpaceSelection, ViewProfileError};
+use crate::pvec::view_profile::{
+    LayerOverride, LayerStateRule, SpaceSelection, ViewProfileError, ViewportFreezeRule,
+};
 use crate::pvec::writer::metres_per_unit;
 use crate::pvec::{DwgProvider, LayoutKind, SourceUnit, ViewProfile};
 
@@ -67,7 +69,9 @@ pub struct PdfPlot<'a> {
     texts: bool,
     fills: bool,
     images: Option<PathBuf>,
+    xrefs: Option<PathBuf>,
     ole_previews: bool,
+    all_layers: bool,
     paint_order: bool,
     embedded_font: bool,
     hairline_below_mm: f64,
@@ -93,7 +97,9 @@ impl<'a> PdfPlot<'a> {
             texts: false,
             fills: false,
             images: None,
+            xrefs: None,
             ole_previews: false,
+            all_layers: false,
             paint_order: true,
             embedded_font: true,
             hairline_below_mm: 0.0,
@@ -196,10 +202,54 @@ impl<'a> PdfPlot<'a> {
         self
     }
 
+    /// Every file the drawing names, where the lookup found each and what the loader makes of it,
+    /// with the notes a plot would carry for them (#1746). Nothing is written.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError`](crate::pvec::ProviderError) when the drawing does not open.
+    pub fn references(&self) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
+        self.references_with::<crate::pvec::dwg_acadrust::AcadrustProvider>()
+    }
+
+    /// As [`references`](Self::references), with provider `P`.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError`](crate::pvec::ProviderError) when the drawing does not open.
+    pub fn references_with<P: crate::pvec::DwgProvider>(
+        &self,
+    ) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
+        super::references::open_and_collect::<P>(
+            self.source,
+            self.images.as_deref(),
+            self.xrefs.as_deref(),
+            !self.ole_previews,
+        )
+    }
+
+    /// Draw the drawings the host's xref blocks name, found under `dir` as
+    /// [`PvecConversion::xrefs`] does (#1741).
+    #[must_use]
+    pub fn xrefs(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.xrefs = Some(dir.into());
+        self
+    }
+
     /// Draw an OLE2FRAME from its cached preview, as [`PvecConversion::ole_previews`] does (#1705).
     #[must_use]
     pub fn ole_previews(mut self, on: bool) -> Self {
         self.ole_previews = on;
+        self
+    }
+
+    /// Plot with every layer on, thawed and printing (#1738): the off, frozen and no-plot flags and the
+    /// freezes of the viewports are ignored, every layer of the table is forced visible (an xref's
+    /// `xref|LAYER` ones too), and the overrides and layer state the profile carries are dropped. Off by
+    /// default.
+    #[must_use]
+    pub fn all_layers(mut self, on: bool) -> Self {
+        self.all_layers = on;
         self
     }
 
@@ -290,6 +340,20 @@ impl<'a> PdfPlot<'a> {
             .unit
             .or_else(|| file_unit(&provider))
             .ok_or(PvecConvertError::UnitRequired)?;
+        // The xrefs the caller's directory holds are opened once for the whole plot and charged to
+        // its budget; the same wrapper cuts blocks to their XCLIP boundary (#1741).
+        let xref_note: Arc<Mutex<super::xref::XrefNote>> = Arc::default();
+        let provider = match &self.xrefs {
+            Some(dir) => super::xref::attach(
+                provider,
+                &[],
+                Some(dir),
+                self.limits.unwrap_or(self.profile.limits).max_block_depth,
+                xref_note.clone(),
+                (ceiling, opened),
+            )?,
+            None => super::xref::XrefProvider::clipped(provider, xref_note.clone()),
+        };
         let paper: Vec<String> = provider
             .layouts()
             .map_err(|e| PvecConvertError::View(e.into()))?
@@ -379,6 +443,26 @@ impl<'a> PdfPlot<'a> {
             });
             let mut profile = self.profile.clone();
             profile.space = SpaceSelection::PaperLayout((*name).clone());
+            if self.all_layers {
+                // Every flag that hides a layer is ignored, and every layer of the table (an xref's
+                // `xref|LAYER` too) is forced Visible, which also thaws it in the viewports (#1738).
+                let layers = &mut profile.layers;
+                layers.off = LayerStateRule::Ignore;
+                layers.frozen = LayerStateRule::Ignore;
+                layers.no_plot = LayerStateRule::Ignore;
+                layers.frozen_text = LayerStateRule::Ignore;
+                layers.no_plot_text = LayerStateRule::Ignore;
+                layers.frozen_in_viewport = ViewportFreezeRule::IgnoreAndReport;
+                layers.overrides = provider
+                    .layers()
+                    .map_err(|e| PvecConvertError::View(e.into()))?
+                    .into_iter()
+                    .map(|l| (l.name, LayerOverride::Visible))
+                    .collect();
+                layers.state_overrides.clear();
+                layers.state_frozen.clear();
+                layers.viewport_overrides.clear();
+            }
             let file = temp.work.join(format!("{n}.pvec"));
             let mut conversion = PvecConversion::new(self.source, &file)
                 .view_profile(profile)
@@ -402,6 +486,7 @@ impl<'a> PdfPlot<'a> {
             if let Some(dir) = &self.images {
                 conversion = conversion.images(dir.clone());
             }
+            conversion.xref_note = xref_note.clone();
             if let Some(limits) = self.limits {
                 conversion = conversion.limits(limits);
             }
