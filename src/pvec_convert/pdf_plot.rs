@@ -212,7 +212,8 @@ impl<'a> PdfPlot<'a> {
 
     /// Set text in the fonts its style names, read from `dir` as [`PvecConversion::fonts`] does
     /// (#1744): SHX and big fonts are drawn as strokes, TrueType faces are embedded. A font that is not
-    /// there is a note and the built-in face. Off by default.
+    /// there is a note and the built-in face. The shape and linetype shape files a drawing names are
+    /// looked up there too (#1751). Off by default.
     #[must_use]
     pub fn fonts(mut self, dir: impl Into<PathBuf>) -> Self {
         self.fonts = Some(dir.into());

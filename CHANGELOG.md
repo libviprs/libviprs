@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A SHAPE and the text and shape elements of a complex linetype are plotted** (issue #1751). `PdfPlot::fonts(dir)` and `PvecConversion::fonts(dir)` name the directory the compiled shape files are looked up in (the lookup of #1746). A SHAPE is stroked from the shape its style names, at its size, width factor, oblique angle and rotation. A complex linetype puts each text and shape element along the pattern where the table lists it, at its offset, scale and rotation (from the line, or absolute, or upright), times the entity's linetype scale and the header's, on lines, arcs, circles and polylines (a polyline with PLINEGEN off starts the pattern on each side). A shape file that is not in the directory is the note `shape-file-not-found <file>` for a SHAPE and `linetype-shape-not-drawn <linetype>` for a linetype, which then keeps its dashes; `shape-not-in-file <file> <number>` says a file lacks the shape. A text or shape element no longer draws a dot in the dash pattern. New provider hooks `DwgProvider::shape_fact` and `DwgProvider::complex_linetype` (defaults: none), with `ShapeFact`, `ComplexLinetype`, `LinetypeSymbol` and `SymbolContent`. The acadrust pin moves to the SHX reader. Tests in `tests/pvec_1751_shapes.rs`.
+
 ### Fixed
 
 - **A PDF image behind an `ASCII85Decode` or `ASCIIHexDecode` stage is baked, not refused** (issue #1732). The image filter chain now reads those two stages around the Flate stage, in the image's own stream and in its `/SMask`, so an AutoCAD site plan whose RGB regions carry a `[/FlateDecode /ASCII85Decode]` soft mask keeps its colour instead of every picture coming back as `unsupported-filter:ASCII85Decode`. The stages go through the reader the content streams already use, they can only shrink, and the pixel and stream limits hold as before. A `/Predictor` under an ASCII stage is a refusal. Tests in `tests/pvec_1732_pdf_image_ascii85.rs`.
