@@ -203,9 +203,10 @@ PDFium through `js-sys` instead. It is the only mechanical trace either pdfium
 feature leaves anywhere.
 
 **Dev-dependencies** get the same rule applied one notch looser, since they
-never reach a consumer. The only thing they add today is `generator` 0.8.9,
-which `loom` pulls and which assembles 10 `.s` stack-switching files through
-`cc`. Vendored, so clause 3 covers it.
+never reach a consumer. They add nothing to that table today. `generator`, which `loom` pulls, assembled
+10 `.s` stack-switching files through `cc` in 0.8.9 (vendored, so clause 3 would
+cover it), but 0.8.13 ships no native source, and `Cargo.lock` is not committed,
+so a fresh resolve gets the newer one (#1764).
 
 ### `packfile` is a carve-out, on purpose
 
