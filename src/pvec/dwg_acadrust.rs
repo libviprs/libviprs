@@ -1895,6 +1895,39 @@ impl DwgProvider for AcadrustProvider {
         }
     }
 
+    fn text_style(&self, handle: ItemHandle) -> Option<TextStyleRef> {
+        let name = match self.doc.get_entity(acr::Handle::new(handle.get()))? {
+            EntityType::Text(t) => &t.style,
+            EntityType::MText(m) => &m.style,
+            _ => return None,
+        };
+        let entry = self.doc.text_styles.get(name).or_else(|| {
+            self.doc
+                .text_styles
+                .iter()
+                .find(|s| s.name.eq_ignore_ascii_case(name))
+        });
+        Some(TextStyleRef {
+            style_name: name.clone(),
+            font_file: entry.map(|s| s.font_file.clone()).unwrap_or_default(),
+            big_font_file: entry.map(|s| s.big_font_file.clone()).unwrap_or_default(),
+            true_type_font: entry.map(|s| s.true_type_font.clone()).unwrap_or_default(),
+        })
+    }
+
+    fn text_style_table(&self) -> Vec<TextStyleRef> {
+        self.doc
+            .text_styles
+            .iter()
+            .map(|s| TextStyleRef {
+                style_name: s.name.clone(),
+                font_file: s.font_file.clone(),
+                big_font_file: s.big_font_file.clone(),
+                true_type_font: s.true_type_font.clone(),
+            })
+            .collect()
+    }
+
     fn ole_frame(&self, handle: ItemHandle) -> Option<OleFrame> {
         use acr::entities::OlePresentation as P;
         let EntityType::Ole2Frame(o) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {

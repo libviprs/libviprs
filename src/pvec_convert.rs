@@ -61,6 +61,7 @@ use std::sync::{Arc, Mutex};
 mod calibration;
 mod capability;
 mod dwg_image;
+mod fonts;
 mod georef;
 mod hyperlink;
 mod layouts;
@@ -71,6 +72,7 @@ mod pdf_plot;
 mod underlay;
 pub use pdf_plot::{PdfPlot, PdfPlotOutput};
 mod references;
+pub use fonts::TextFace;
 mod shapes;
 pub use references::{MAX_NOTES, PlotReferences, ReferencedFile, SupportKind};
 #[cfg(feature = "pvec-raster")]
@@ -303,6 +305,10 @@ pub struct PvecConversionOutput {
     /// hatch stream keeps only a pattern's name, angle and scale, so a plot draws the pattern from
     /// these. Empty without `fills(true)` and the component streams.
     pub hatch_patterns: BTreeMap<u32, Vec<PlacedPatternLine>>,
+    /// The style, anchor and width of each text whose style the conversion read (with
+    /// [`PvecConversion::fonts`]), keyed by the index of the text's carrier in the artifact. A plot
+    /// sets each text in the font its style names from these (#1744).
+    pub text_faces: BTreeMap<u32, TextFace>,
     /// The solid hatch records (by place in the hatch stream) that are a wipeout's paper colour: a plot
     /// fills them in white whatever the plot style table says, and does not stroke their edge (#1743).
     pub hatch_backgrounds: std::collections::BTreeSet<u32>,
@@ -357,7 +363,9 @@ pub struct PvecConversion<'a> {
     xref_note: Arc<Mutex<xref::XrefNote>>,
     /// The directory a DWG IMAGE's file is read from (#1667); `None` places no image.
     images: Option<PathBuf>,
-    /// The directory the shape, font and linetype shape files a drawing names are read from (#1751).
+    /// The directory the fonts a drawing's text styles name (#1744), and the shape and linetype
+    /// shape files it names (#1751), are read from; `None` draws every text in the built-in face and
+    /// no shape, as before.
     fonts: Option<PathBuf>,
     /// Where a PDF underlay's file is read from (#1742).
     underlays: Option<PathBuf>,
@@ -525,8 +533,14 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
-    /// Look the shape files a drawing names (a SHAPE's, a complex linetype's) up in `dir`, by the
-    /// lookup of [`images`](Self::images) (#1751). Without it no shape is drawn and the plot says so.
+    /// Read the fonts the drawing's text styles name from `dir` (#1744), by the same lookup and
+    /// confinement as [`images`](Self::images). A style's SHX font, big font or TrueType face that is
+    /// in `dir` is the font a text is set in; one that is not is a note on the sheet
+    /// (`font-substituted <name>`, `big-font-not-found <name>`) and the text is set in the built-in
+    /// face. A font that is there and cannot be used stops the conversion with
+    /// [`PvecConvertError::PlotFile`]. The shape files a SHAPE or a complex linetype names are looked
+    /// up in the same directory (#1751); without it no shape is drawn and the plot says so. Off by
+    /// default.
     #[must_use]
     pub fn fonts(mut self, dir: impl Into<PathBuf>) -> Self {
         self.fonts = Some(dir.into());
@@ -553,6 +567,7 @@ impl<'a> PvecConversion<'a> {
             self.source,
             self.images.as_deref(),
             self.xrefs_dir.as_deref(),
+            self.fonts.as_deref(),
             !self.ole_previews,
         )
     }
@@ -1273,6 +1288,9 @@ impl<'a> PvecConversion<'a> {
                     // The PC3 fills what the layout leaves empty and never replaces what it says
                     // (#1673): a paper of no size takes the device's.
                     let device = plot_settings.device.as_ref();
+                    if let Some(pmp) = device.and_then(|d| d.pmp.as_ref()) {
+                        summary.notes.push(format!("pmp-not-read {pmp}"));
+                    }
                     let layout_paper = if sized(p.paper_width) && sized(p.paper_height) {
                         [p.paper_width, p.paper_height]
                     } else {
@@ -2039,6 +2057,11 @@ impl<'a> PvecConversion<'a> {
         let mut support = images
             .as_deref()
             .and_then(|d| crate::cad::support_files::SupportDir::open(d).ok());
+        // The fonts the texts' styles name, for the notes and the refusal of a bad one (#1744).
+        let mut font_set = match fonts.as_deref() {
+            Some(d) => Some(fonts::FontSet::open(d).map_err(PvecConvertError::PlotFile)?),
+            None => None,
+        };
         // OLE2FRAMEs met while the previews are off, for `ole-previews-off` (#1746).
         let mut ole_off = 0usize;
         let (tx, rx) = bounded::<Outcome>(*queue_capacity);
@@ -2485,8 +2508,7 @@ impl<'a> PvecConversion<'a> {
                             overridden |= cold(parent) && by_override(parent);
                         }
                     }
-                    let frozen =
-                        through_cold || model_layer(&flat_key(f)).is_some_and(|layer| cold(layer));
+                    let frozen = through_cold || model_layer(&flat_key(f)).is_some_and(cold);
                     overridden |= model_layer(&flat_key(f))
                         .is_some_and(|layer| cold(layer) && by_override(layer));
                     if frozen {
@@ -3254,7 +3276,20 @@ impl<'a> PvecConversion<'a> {
                             failure = Some(e);
                             break;
                         }
-                        Ok(Some((mut pieces, body))) => {
+                        Ok(Some((mut pieces, mut body))) => {
+                            // The style a text names, and the font it asks for (#1744).
+                            if let (Some(set), Some(h), Body::Text(lines)) =
+                                (font_set.as_mut(), raw.provenance.handle, &mut body)
+                                && let Some(style) = provider.text_style(h)
+                            {
+                                if let Err(e) = set.face(&style) {
+                                    failure = Some(PvecConvertError::PlotFile(e));
+                                    break;
+                                }
+                                for line in lines.iter_mut() {
+                                    line.style = Some(style.clone());
+                                }
+                            }
                             // What the stream does not carry of the entity (#1658).
                             let left_out = match class {
                                 _ if dimension => Some(
@@ -3708,6 +3743,9 @@ impl<'a> PvecConversion<'a> {
         if ole_off > 0 {
             picture_notes.push(format!("ole-previews-off {ole_off}"));
         }
+        if let Some(set) = &font_set {
+            picture_notes.extend(set.notes().iter().cloned());
+        }
         for n in shape_ctx.notes {
             if !picture_notes.contains(&n) {
                 picture_notes.push(n);
@@ -4004,6 +4042,8 @@ impl<'a> PvecConversion<'a> {
         // open call returns, whether it succeeded or not, and the report is built without it.
         let hatch_backgrounds: std::cell::RefCell<std::collections::BTreeSet<u32>> =
             std::cell::RefCell::new(std::collections::BTreeSet::new());
+        let text_faces: std::cell::RefCell<BTreeMap<u32, TextFace>> =
+            std::cell::RefCell::new(BTreeMap::new());
         let hatch_patterns: std::cell::RefCell<BTreeMap<u32, Vec<PlacedPatternLine>>> =
             std::cell::RefCell::new(BTreeMap::new());
         let written_links: std::cell::RefCell<Vec<EntityLink>> =
@@ -4094,6 +4134,8 @@ impl<'a> PvecConversion<'a> {
                     annotation_streams(&texts, &fills, &open.source_ids)
                         .map_err(PvecConvertError::Components)?;
                 *hatch_patterns.borrow_mut() = patterns;
+                *text_faces.borrow_mut() =
+                    crate::pvec::components::text_faces(&texts, &open.source_ids);
                 *hatch_backgrounds.borrow_mut() = anchors.2.clone();
                 // A link names the artifact's entities by place: the writer's order is the way back.
                 let place: BTreeMap<EntityId, u32> = open
@@ -4308,6 +4350,7 @@ impl<'a> PvecConversion<'a> {
             written,
             peak_queue_depth,
             hatch_patterns: hatch_patterns.into_inner(),
+            text_faces: text_faces.into_inner(),
             hatch_backgrounds: hatch_backgrounds.into_inner(),
             links: written_links.into_inner(),
             #[cfg(feature = "pvec-raster-thumbnail")]
@@ -5276,6 +5319,7 @@ impl ModelPass {
     /// Walks model space under `key`'s rules. `carried` is what the plot already holds (the opened
     /// drawing): the walks are bounded by what is left of the allocation ceiling, and one that passes it
     /// is refused as the budget's own refusal naming `layout`.
+    #[allow(clippy::too_many_arguments)]
     fn build<P: DwgProvider>(
         provider: &P,
         ole_previews: bool,

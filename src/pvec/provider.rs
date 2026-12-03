@@ -1799,6 +1799,18 @@ pub trait DwgProvider {
         0
     }
 
+    /// The text style the `TEXT` or `MTEXT` entity with this handle names, with the fonts its table
+    /// entry points at (#1744), or `None` for any other entity. The default has none.
+    fn text_style(&self, handle: ItemHandle) -> Option<TextStyleRef> {
+        let _ = handle;
+        None
+    }
+
+    /// Every text style of the drawing's style table (#1744). The default has none.
+    fn text_style_table(&self) -> Vec<TextStyleRef> {
+        Vec::new()
+    }
+
     /// The file paths the drawing's image definitions carry, verbatim and in no particular order
     /// (#1746). A definition counts whether or not an entity uses it. The default has none.
     fn image_files(&self) -> Vec<String> {

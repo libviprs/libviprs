@@ -197,6 +197,9 @@ pub(crate) fn map(
                     height: scaled(height),
                     rotation: dy.atan2(dx),
                     text: (*line).to_owned(),
+                    style: None,
+                    anchor: anchor.0,
+                    width: width * scaled(height) / height,
                 });
             }
             if records.is_empty() {

@@ -174,16 +174,15 @@ fn every_fixture_is_listed_in_its_readme() {
                 "{family}/{f} is not listed in {family}/README.md"
             );
         }
-        for (name, floor) in [(family, FAMILIES.iter().find(|x| x.0 == family).unwrap().1)] {
-            let dxfs = all_files(&fam)
-                .iter()
-                .filter(|f| f.ends_with(".dxf"))
-                .count();
-            assert!(
-                dxfs >= floor,
-                "{name} holds {dxfs} DXF files, wants at least {floor}"
-            );
-        }
+        let (name, floor) = (family, FAMILIES.iter().find(|x| x.0 == family).unwrap().1);
+        let dxfs = all_files(&fam)
+            .iter()
+            .filter(|f| f.ends_with(".dxf"))
+            .count();
+        assert!(
+            dxfs >= floor,
+            "{name} holds {dxfs} DXF files, wants at least {floor}"
+        );
         for line in ["Reference", "Licence"] {
             assert!(
                 readme.contains(line),

@@ -654,7 +654,9 @@ fn issue_1749_proxy_counts_against_entity_limit() {
     let at_limit = metafile(vec![C::PopTransform; 65_536]);
     let (out, _, _) = convert(&sheet_with(None, vec![proxy(Some(at_limit))]), "limit");
     assert!(proxy_notes(&sheet_notes(&out)).is_empty());
-    let over = metafile(vec![C::PopTransform; 65_537]);
+    // acadrust's encoder refuses more than the cap now, so the header's record count is raised by one.
+    let mut over = metafile(vec![C::PopTransform; 65_536]);
+    over[4..8].copy_from_slice(&65_537u32.to_le_bytes());
     let (out, curves, _) = convert(&sheet_with(None, vec![proxy(Some(over))]), "over");
     assert_eq!(curves.len(), 1, "an entity over the cap draws nothing");
     assert_eq!(
@@ -684,5 +686,149 @@ fn issue_1749_proxy_counts_against_entity_limit() {
     assert!(
         res.is_err(),
         "4 x 64 primitives and a rule are over 100 entities"
+    );
+}
+
+// The records acadrust#81 decodes as typed commands (issue #1749, pin move): before it, each of them
+// came back as an unknown record and was counted as skipped.
+
+fn v3(x: f64, y: f64) -> Vector3 {
+    Vector3::new(x, y, 0.0)
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1749_pin_mesh_draws_its_rows_and_columns() {
+    let bytes = sheet_with(
+        None,
+        vec![proxy(Some(metafile(vec![C::Mesh {
+            rows: 2,
+            columns: 3,
+            vertices: vec![
+                v3(10.0, 10.0),
+                v3(20.0, 10.0),
+                v3(30.0, 10.0),
+                v3(10.0, 20.0),
+                v3(20.0, 20.0),
+                v3(30.0, 20.0),
+            ],
+            traits: Vec::new(),
+        }])))],
+    );
+    let (out, curves, _) = convert(&bytes, "pin-mesh");
+    // The sheet's rule, two row lines and three column lines.
+    assert_eq!(curves.len(), 6, "{curves:?}");
+    assert!(
+        through(&curves, [30.0, 20.0]) && through(&curves, [10.0, 20.0]),
+        "{curves:?}"
+    );
+    assert_eq!(proxy_notes(&sheet_notes(&out)), Vec::<&str>::new());
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1749_pin_shell_draws_the_outline_of_each_face() {
+    let bytes = sheet_with(
+        None,
+        vec![proxy(Some(metafile(vec![C::Shell {
+            vertices: vec![
+                v3(10.0, 10.0),
+                v3(30.0, 10.0),
+                v3(30.0, 30.0),
+                v3(10.0, 30.0),
+            ],
+            face_list: vec![4, 0, 1, 2, 3],
+            traits: Vec::new(),
+        }])))],
+    );
+    let (out, curves, _) = convert(&bytes, "pin-shell");
+    assert_eq!(curves.len(), 2, "the rule and one face: {curves:?}");
+    assert!(through(&curves, [30.0, 30.0]), "{curves:?}");
+    assert_eq!(proxy_notes(&sheet_notes(&out)), Vec::<&str>::new());
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1749_pin_lwpolyline_draws_with_its_bulges() {
+    use acadrust::entities::ProxyLwPolyline;
+    let bytes = sheet_with(
+        None,
+        vec![proxy(Some(metafile(vec![C::LwPolyline(Box::new(
+            ProxyLwPolyline {
+                flags: 0,
+                const_width: None,
+                elevation: None,
+                thickness: None,
+                extrusion: None,
+                points: vec![[100.0, 100.0], [140.0, 100.0]],
+                bulges: vec![1.0, 0.0],
+                vertex_ids: Vec::new(),
+                widths: Vec::new(),
+            },
+        ))])))],
+    );
+    let (out, _, _) = convert(&bytes, "pin-lw-notes");
+    assert_eq!(proxy_notes(&sheet_notes(&out)), Vec::<&str>::new());
+    // A bulge of one is a half turn: the plot passes through the far side of the arc.
+    let pdf = plot_pdf(&bytes, "pin-lw");
+    let points = pdf_points(&pdf);
+    assert!(has(&points, [140.0, 100.0]), "{points:?}");
+    assert!(
+        has(&points, [120.0, 80.0]),
+        "the apex of the half turn: {points:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1749_pin_xline_ray_and_clips_are_named_not_drawn() {
+    let bytes = sheet_with(
+        None,
+        vec![proxy(Some(metafile(vec![
+            C::Polyline(vec![v3(10.0, 10.0), v3(20.0, 10.0)]),
+            C::XLine([v3(0.0, 0.0), v3(1.0, 1.0)]),
+            C::Ray([v3(0.0, 0.0), v3(1.0, 0.0)]),
+            C::PushClip(vec![0; 4]),
+            C::Polyline(vec![v3(30.0, 10.0), v3(40.0, 10.0)]),
+            C::PopClip,
+            C::PlotStyleName(vec![0; 4]),
+        ])))],
+    );
+    let (out, curves, _) = convert(&bytes, "pin-skipped");
+    assert!(
+        through(&curves, [20.0, 10.0]) && through(&curves, [40.0, 10.0]),
+        "{curves:?}"
+    );
+    assert_eq!(
+        proxy_notes(&sheet_notes(&out)),
+        [
+            "proxy-graphics-record-skipped 12",
+            "proxy-graphics-record-skipped 13",
+            "proxy-graphics-record-skipped 27",
+            "proxy-graphics-record-skipped 28",
+        ]
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1749_pin_second_form_transform_push_pairs_with_its_pop() {
+    let bytes = sheet_with(
+        None,
+        vec![proxy(Some(metafile(vec![
+            C::PushTransform2(vec![0; 4]),
+            C::Polyline(vec![v3(10.0, 10.0), v3(20.0, 10.0)]),
+            C::PopTransform,
+            C::Polyline(vec![v3(30.0, 10.0), v3(40.0, 10.0)]),
+        ])))],
+    );
+    let (out, curves, _) = convert(&bytes, "pin-push2");
+    assert!(
+        through(&curves, [20.0, 10.0]) && through(&curves, [40.0, 10.0]),
+        "{curves:?}"
+    );
+    assert_eq!(
+        proxy_notes(&sheet_notes(&out)),
+        ["proxy-graphics-record-skipped 30"]
     );
 }
