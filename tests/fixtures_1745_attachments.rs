@@ -107,10 +107,17 @@ fn generator_is_reproducible() {
     let dir = root();
     let manifest = read_manifest(&dir);
     let files = generated(&dir);
-    assert!(!files.is_empty(), "no generated fixtures under {}", dir.display());
+    assert!(
+        !files.is_empty(),
+        "no generated fixtures under {}",
+        dir.display()
+    );
     let listed: Vec<&String> = manifest.keys().collect();
     let found: Vec<&String> = files.iter().collect();
-    assert_eq!(listed, found, "MANIFEST.sha256 lists exactly the generated files");
+    assert_eq!(
+        listed, found,
+        "MANIFEST.sha256 lists exactly the generated files"
+    );
     for f in &files {
         let bytes = fs::read(dir.join(f)).unwrap();
         assert_eq!(sha(&bytes), manifest[f], "{f} differs from the manifest");
@@ -133,7 +140,11 @@ fn generator_is_reproducible() {
             .status()
             .expect("run generate.py");
         assert!(status.success(), "generate.py failed");
-        assert_eq!(generated(&scratch), files, "the rerun writes the same file set");
+        assert_eq!(
+            generated(&scratch),
+            files,
+            "the rerun writes the same file set"
+        );
         for f in &files {
             assert_eq!(
                 fs::read(scratch.join(f)).unwrap(),
@@ -158,14 +169,26 @@ fn every_fixture_is_listed_in_its_readme() {
                 continue;
             }
             let name = f.rsplit('/').next().unwrap();
-            assert!(readme.contains(name), "{family}/{f} is not listed in {family}/README.md");
+            assert!(
+                readme.contains(name),
+                "{family}/{f} is not listed in {family}/README.md"
+            );
         }
         for (name, floor) in [(family, FAMILIES.iter().find(|x| x.0 == family).unwrap().1)] {
-            let dxfs = all_files(&fam).iter().filter(|f| f.ends_with(".dxf")).count();
-            assert!(dxfs >= floor, "{name} holds {dxfs} DXF files, wants at least {floor}");
+            let dxfs = all_files(&fam)
+                .iter()
+                .filter(|f| f.ends_with(".dxf"))
+                .count();
+            assert!(
+                dxfs >= floor,
+                "{name} holds {dxfs} DXF files, wants at least {floor}"
+            );
         }
         for line in ["Reference", "Licence"] {
-            assert!(readme.contains(line), "{family}/README.md has no \"{line}\" line");
+            assert!(
+                readme.contains(line),
+                "{family}/README.md has no \"{line}\" line"
+            );
         }
     }
     // No stray family directory, no stray file at the root.
@@ -190,12 +213,18 @@ fn fixture_set_is_small() {
         let len = fs::metadata(dir.join(&f)).unwrap().len();
         assert!(len <= 64 * 1024, "{f} is {len} bytes, the cap is 65536");
         if f.ends_with(".png") {
-            assert!(len <= 4 * 1024, "{f} is {len} bytes, a PNG stays under 4096");
+            assert!(
+                len <= 4 * 1024,
+                "{f} is {len} bytes, a PNG stays under 4096"
+            );
         }
         total += len;
     }
     assert!(total > 0, "the set is empty");
-    assert!(total <= 1024 * 1024, "the set is {total} bytes, the cap is 1048576");
+    assert!(
+        total <= 1024 * 1024,
+        "the set is {total} bytes, the cap is 1048576"
+    );
 }
 
 #[test]
@@ -205,8 +234,12 @@ fn every_dxf_opens_through_the_acadrust_provider() {
     let mut opened = 0;
     for f in all_files(&dir).iter().filter(|f| f.ends_with(".dxf")) {
         let path = dir.join(f);
-        assert!(AcadrustProvider::probe(CadSource::Path(&path)).unwrap(), "{f}: not sniffed as a drawing");
-        let p = AcadrustProvider::open(CadSource::Path(&path)).unwrap_or_else(|e| panic!("{f}: {e}"));
+        assert!(
+            AcadrustProvider::probe(CadSource::Path(&path)).unwrap(),
+            "{f}: not sniffed as a drawing"
+        );
+        let p =
+            AcadrustProvider::open(CadSource::Path(&path)).unwrap_or_else(|e| panic!("{f}: {e}"));
         let layouts = p.layouts().unwrap();
         let model = layouts
             .iter()
