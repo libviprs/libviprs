@@ -2581,7 +2581,7 @@ impl<'a> PvecConversion<'a> {
                 // lineweight, so a polyline's own width laid over it below still wins (#1723).
                 let monochrome = self.monochrome;
                 // The ACI the stroke is drawn in, through BYLAYER and BYBLOCK; a true colour has none.
-                let own_paint = underlay_stroke_paint(&raw);
+                let own_paint = underlay_stroke_paint(raw);
                 let effective_aci = match own_paint
                     .as_ref()
                     .or_else(|| paint_of(&leaf_key_of(&raw.provenance)))
