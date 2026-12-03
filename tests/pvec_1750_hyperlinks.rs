@@ -232,7 +232,12 @@ fn issue_1750_link_rect_cut_to_viewport() {
         "",
     ))
     .unwrap();
-    let (pdf, _) = plot_with(doc, vec![EntityType::Viewport(Box::new(v))], "viewport", |p| p);
+    let (pdf, _) = plot_with(
+        doc,
+        vec![EntityType::Viewport(Box::new(v))],
+        "viewport",
+        |p| p,
+    );
     let l = links(&pdf);
     assert_eq!(l.len(), 1, "{l:?}");
     // Paper x from 160 (model -50) to 310 (model 100), the window's right edge.

@@ -62,6 +62,7 @@ mod calibration;
 mod capability;
 mod dwg_image;
 mod georef;
+mod hyperlink;
 mod layouts;
 mod manifest;
 mod ole_preview;
@@ -293,6 +294,9 @@ pub struct PvecConversionOutput {
     /// hatch stream keeps only a pattern's name, angle and scale, so a plot draws the pattern from
     /// these. Empty without `fills(true)` and the component streams.
     pub hatch_patterns: BTreeMap<u32, Vec<PlacedPatternLine>>,
+    /// The kept hyperlinks of the entities, in drawing order (#1750). Empty unless
+    /// [`PvecConversion::hyperlinks`] is on and the component streams are.
+    pub links: Vec<EntityLink>,
     /// The sheet as a PNG, when [`PvecConversion::thumbnail`] asked for one (#1629).
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub thumbnail: Option<Vec<u8>>,
@@ -346,6 +350,8 @@ pub struct PvecConversion<'a> {
     arc_sides: bool,
     /// Whether an OLE2FRAME is drawn from its cached preview (#1705).
     ole_previews: bool,
+    /// Whether the entities' hyperlinks are collected into [`PvecConversionOutput::links`] (#1750).
+    hyperlinks: bool,
 }
 
 /// What a paper sheet plots (issue #1628, spec section 6 of the CAD import): the choices a caller
@@ -469,7 +475,20 @@ impl<'a> PvecConversion<'a> {
             images: None,
             arc_sides: false,
             ole_previews: false,
+            hyperlinks: false,
         }
+    }
+
+    /// Collect each entity's hyperlink (`PE_URL` in a DWG) into [`PvecConversionOutput::links`], for a
+    /// caller that writes them (the PDF plot does, #1750). Only `http`, `https` and `mailto` links
+    /// are kept, a relative one is joined to the drawing's HYPERLINKBASE when that is a web address, a
+    /// URI is at most 2048 bytes and a sheet keeps at most 10,000 links. Every refusal is a note on
+    /// the sheet (`hyperlink-refused <scheme>`, `hyperlinks-capped <n>`). Off by default; it needs the
+    /// component streams, which are what say which written entities an entity became.
+    #[must_use]
+    pub fn hyperlinks(mut self, on: bool) -> Self {
+        self.hyperlinks = on;
+        self
     }
 
     /// Place a DWG IMAGE as a raster (#1667). The file its definition names is looked up by file
@@ -920,6 +939,7 @@ impl<'a> PvecConversion<'a> {
             images,
             arc_sides,
             ole_previews,
+            hyperlinks,
             ..
         } = self;
         let observer = observer.as_deref();
@@ -3361,6 +3381,52 @@ impl<'a> PvecConversion<'a> {
             let consumed = consumer.join().expect("the consumer thread does not panic");
             failure.map_or(Ok(consumed), Err)
         })?;
+        // The hyperlinks (#1750): each linked entity with the entities it was written as, in drawing
+        // order, kept or refused by what the address says.
+        let mut links: Vec<PendingLink> = Vec::new();
+        if *hyperlinks {
+            let base = provider.hyperlink_base();
+            let mut written: BTreeMap<u64, Vec<EntityId>> = BTreeMap::new();
+            for (id, side) in &consumed.sides {
+                if let Some(h) = side.stub.handle {
+                    written.entry(h.get()).or_default().push(*id);
+                }
+            }
+            let mut capped = 0u64;
+            for (handle, entities) in written {
+                let Some(link) = provider.hyperlink(crate::cad::ItemHandle::new(handle)) else {
+                    continue;
+                };
+                if link.uri.trim().is_empty() {
+                    continue;
+                }
+                match hyperlink::target(&link.uri, &base) {
+                    Ok(_) if links.len() >= hyperlink::MAX_PER_PAGE => capped += 1,
+                    Ok(uri) => {
+                        let mut description = link.description;
+                        let mut end = description.len().min(hyperlink::MAX_DESCRIPTION);
+                        while !description.is_char_boundary(end) {
+                            end -= 1;
+                        }
+                        description.truncate(end);
+                        links.push(PendingLink {
+                            uri,
+                            description,
+                            entities,
+                        });
+                    }
+                    Err(why) => {
+                        let note = format!("hyperlink-refused {why}");
+                        if !picture_notes.contains(&note) {
+                            picture_notes.push(note);
+                        }
+                    }
+                }
+            }
+            if capped > 0 {
+                picture_notes.push(format!("hyperlinks-capped {capped}"));
+            }
+        }
         let encountered = next_id;
         let sheet = sheet.map(|mut s| {
             let layout = s.summary.layout.clone();
@@ -3463,6 +3529,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth: consumed.peak,
             sides: consumed.sides,
+            links,
             walls,
             wall_source,
             labels,
@@ -3503,6 +3570,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth,
             sides,
+            links,
             walls,
             wall_source,
             labels,
@@ -3627,6 +3695,8 @@ impl<'a> PvecConversion<'a> {
         // open call returns, whether it succeeded or not, and the report is built without it.
         let hatch_patterns: std::cell::RefCell<BTreeMap<u32, Vec<PlacedPatternLine>>> =
             std::cell::RefCell::new(BTreeMap::new());
+        let written_links: std::cell::RefCell<Vec<EntityLink>> =
+            std::cell::RefCell::new(Vec::new());
         let open = |geometries: Vec<(EntityId, Normalized2DGeometry)>,
                     spill: Option<&SpillConfig>,
                     on_chunk: &mut dyn FnMut(u64, u64)|
@@ -3713,6 +3783,28 @@ impl<'a> PvecConversion<'a> {
                     annotation_streams(&texts, &fills, &open.source_ids)
                         .map_err(PvecConvertError::Components)?;
                 *hatch_patterns.borrow_mut() = patterns;
+                // A link names the artifact's entities by place: the writer's order is the way back.
+                let place: BTreeMap<EntityId, u32> = open
+                    .source_ids
+                    .iter()
+                    .enumerate()
+                    .map(|(n, id)| (*id, u32::try_from(n).unwrap_or(u32::MAX)))
+                    .collect();
+                *written_links.borrow_mut() = links
+                    .iter()
+                    .filter_map(|l| {
+                        let entities: Vec<u32> = l
+                            .entities
+                            .iter()
+                            .filter_map(|id| place.get(id).copied())
+                            .collect();
+                        (!entities.is_empty()).then(|| EntityLink {
+                            uri: l.uri.clone(),
+                            description: l.description.clone(),
+                            entities,
+                        })
+                    })
+                    .collect();
                 streams.extend(carried);
                 for d in &dropped {
                     *made
@@ -3881,10 +3973,29 @@ impl<'a> PvecConversion<'a> {
             written,
             peak_queue_depth,
             hatch_patterns: hatch_patterns.into_inner(),
+            links: written_links.into_inner(),
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
         })
     }
+}
+
+/// A hyperlink that is kept, before the writer has said which entities it kept (#1750).
+struct PendingLink {
+    uri: String,
+    description: String,
+    entities: Vec<EntityId>,
+}
+
+/// A hyperlink on the artifact's entities (#1750): the address a click on any of them follows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntityLink {
+    /// The address: `http`, `https` or `mailto`, at most 2048 bytes.
+    pub uri: String,
+    /// The description the drawing gave it, at most 1024 bytes, possibly empty.
+    pub description: String,
+    /// The artifact's entities, by index, that the linked drawing entity was written as.
+    pub entities: Vec<u32>,
 }
 
 /// What `classify` hands on: one record and one row per entity, and the counts that check them.
@@ -3901,6 +4012,8 @@ struct Classified {
     peak_queue_depth: u32,
     /// What the component streams need of each written entity; empty when they are off.
     sides: Vec<(EntityId, Side)>,
+    /// The hyperlinks that are kept, with the ids of the entities each was written as (#1750).
+    links: Vec<PendingLink>,
     /// The straight wall leaves and the text anchors the regions step reads; empty when it is off.
     walls: Vec<WallEdge>,
     /// `geometry` when the walls are every straight line because no rule matched, else `layers`.
