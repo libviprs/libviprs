@@ -15,6 +15,7 @@ use acadrust::entities::{EntityCommon, Underlay, UnderlayDefinition, UnderlayTyp
 use acadrust::objects::{
     ClassObject, ClassObjectData, NavisworksModelDefinition, ObjectType, PointCloudDefinition,
 };
+use acadrust::plot_style::PlotStyleTable;
 use acadrust::types::Vector3;
 use acadrust::{CadDocument, DwgWriter, EntityType, Handle};
 use libviprs::cad::CadSource;
@@ -122,6 +123,7 @@ fn plot(tag: &str, dir: &Path, bytes: &[u8]) -> (Vec<String>, Vec<[f64; 3]>, usi
         .view_profile(ViewProfile::print_profile(SHEET))
         .layouts([SHEET])
         .underlays(dir)
+        .plot_style_table(PlotStyleTable::identity("own.ctb"))
         .convert_with::<AcadrustProvider>()
         .unwrap_or_else(|e| panic!("the sheet plots: {e:?}"));
     let pdf = Document::load(&dest).unwrap();
