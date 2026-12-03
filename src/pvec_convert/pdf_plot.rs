@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::PlacedPatternLine;
+use super::fonts::Face;
 use super::pdf_hatch;
 use acadrust::plot_style::PlotStyleTable;
 use flate2::{Compression, write::ZlibEncoder};
@@ -70,6 +71,7 @@ pub struct PdfPlot<'a> {
     texts: bool,
     fills: bool,
     images: Option<PathBuf>,
+    fonts: Option<PathBuf>,
     xrefs: Option<PathBuf>,
     underlays: Option<PathBuf>,
     ole_previews: bool,
@@ -100,6 +102,7 @@ impl<'a> PdfPlot<'a> {
             texts: false,
             fills: false,
             images: None,
+            fonts: None,
             xrefs: None,
             underlays: None,
             ole_previews: false,
@@ -207,6 +210,16 @@ impl<'a> PdfPlot<'a> {
         self
     }
 
+    /// Set text in the fonts its style names, read from `dir` as [`PvecConversion::fonts`] does
+    /// (#1744): SHX and big fonts are drawn as strokes, TrueType faces are embedded. A font that is not
+    /// there is a note and the built-in face. The shape and linetype shape files a drawing names are
+    /// looked up there too (#1751). Off by default.
+    #[must_use]
+    pub fn fonts(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.fonts = Some(dir.into());
+        self
+    }
+
     /// Every file the drawing names, where the lookup found each and what the loader makes of it,
     /// with the notes a plot would carry for them (#1746). Nothing is written.
     ///
@@ -229,6 +242,7 @@ impl<'a> PdfPlot<'a> {
             self.source,
             self.images.as_deref(),
             self.xrefs.as_deref(),
+            self.fonts.as_deref(),
             !self.ole_previews,
         )
     }
@@ -449,6 +463,10 @@ impl<'a> PdfPlot<'a> {
             }
         };
         let mut out = PdfOut::new(&temp.pdf, self.embedded_font).map_err(io)?;
+        let mut font_set = match &self.fonts {
+            Some(d) => Some(super::fonts::FontSet::open(d).map_err(PvecConvertError::PlotFile)?),
+            None => None,
+        };
         // The model walked once for the plot, and kept for the sheets that read it the same way.
         let model_cache: Arc<Mutex<Option<Arc<ModelPass>>>> = Arc::new(Mutex::new(None));
         let mut kids: Vec<u32> = Vec::new();
@@ -509,6 +527,9 @@ impl<'a> PdfPlot<'a> {
             if let Some(dir) = &self.images {
                 conversion = conversion.images(dir.clone());
             }
+            if let Some(dir) = &self.fonts {
+                conversion = conversion.fonts(dir.clone());
+            }
             conversion.xref_note = xref_note.clone();
             if let Some(dir) = &self.underlays {
                 conversion = conversion.underlays(dir.clone());
@@ -536,6 +557,7 @@ impl<'a> PdfPlot<'a> {
                         rotate: 0,
                         content,
                         text: false,
+                        faces: Vec::new(),
                         images: Vec::new(),
                         notes: Vec::new(),
                         links: Vec::new(),
@@ -563,6 +585,8 @@ impl<'a> PdfPlot<'a> {
                         &done.hatch_patterns,
                         &done.hatch_backgrounds,
                         &done.links,
+                        &done.text_faces,
+                        font_set.as_mut(),
                         &self,
                         &cancel,
                         &mut out,
@@ -602,6 +626,11 @@ impl<'a> PdfPlot<'a> {
         }
         if cancel.is_cancelled() {
             return Err(stopped());
+        }
+        for note in font_set.iter().flat_map(|s| s.notes()) {
+            if !notes.contains(note) {
+                notes.push(note.clone());
+            }
         }
         let count = kids.len() as u32;
         // The PDF goes to a name of the plot's own and is renamed over the destination only once it is
@@ -682,7 +711,10 @@ struct PageRef {
     rotate: i64,
     /// The object number of the content stream.
     content: u32,
+    /// The built-in face is used on the page.
     text: bool,
+    /// The TrueType faces the page uses, as `/F<key + 2>` and the object they are.
+    faces: Vec<(usize, u32)>,
     /// The object numbers of the rasters the content draws as `/Im<n>`.
     images: Vec<u32>,
     /// What the page could not draw as asked, in the vocabulary of the sheet report's notes.
@@ -757,6 +789,8 @@ fn read_page(
     patterns: &BTreeMap<u32, Vec<PlacedPatternLine>>,
     backgrounds: &BTreeSet<u32>,
     links: &[EntityLink],
+    text_faces: &BTreeMap<u32, super::TextFace>,
+    fonts: Option<&mut super::fonts::FontSet>,
     plot: &PdfPlot<'_>,
     cancel: &CancelToken,
     pdf: &mut PdfOut,
@@ -941,6 +975,27 @@ fn read_page(
     };
     let mut notes: Vec<String> = Vec::new();
     let mut text = false;
+    // The font each text asks for, and the TrueType faces it needs written before the content (an
+    // object cannot be written in the middle of a stream) (#1744).
+    let mut chosen: std::collections::HashMap<u32, (Face, &super::TextFace)> =
+        std::collections::HashMap::new();
+    let mut faces: Vec<(usize, u32)> = Vec::new();
+    if let Some(set) = fonts {
+        for t in texts.iter().flat_map(|t| &t.records) {
+            let Some(tf) = text_faces.get(&t.entity.index()) else {
+                continue;
+            };
+            let face = set.face(&tf.style).map_err(PvecConvertError::PlotFile)?;
+            if let Face::TrueType(key, f, name) = &face
+                && !faces.iter().any(|(k, _)| k == key)
+            {
+                faces.push((*key, pdf.truetype(*key, f, name)?));
+            }
+            chosen.insert(t.entity.index(), (face, tf));
+        }
+    }
+    // Points of SHX strokes one page may still hold.
+    let mut text_points = MAX_PAGE_TEXT_POINTS;
     // What the page draws, in the order it draws it (#1747). The paint order stream says it; an
     // artifact with none, or a plot told to ignore it, is painted in the stages it always was:
     // the rasters under, every fill, every stroke, the rasters over, every text.
@@ -1183,22 +1238,65 @@ fn read_page(
                 }
                 Step::Text(at) => {
                     let t = text_records[at];
-                let word = paint
-                    .as_ref()
-                    .and_then(|p| p.colour_of(t.entity))
-                    .filter(|_| !monochrome)
-                    .unwrap_or(0x0000_00ff);
-                let (x, y) = to_pt(t.x, t.y);
-                let (s, c) = t.rotation.sin_cos();
-                content.push_str(&format!(
-                    "BT\n/F1 {:.4} Tf\n{} rg\n{c:.6} {s:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
-                    // A text's height is the height of a capital, and Helvetica's stand 0.716 em high.
-                    t.height * k / 0.716,
-                    rgb(word),
-                    -s,
-                    pdf_string(&t.text)
-                ));
-                text = true;
+                    let word = paint
+                        .as_ref()
+                        .and_then(|p| p.colour_of(t.entity))
+                        .filter(|_| !monochrome)
+                        .unwrap_or(0x0000_00ff);
+                    let (x, y) = to_pt(t.x, t.y);
+                    let (s, c) = t.rotation.sin_cos();
+                    match chosen.get(&t.entity.index()) {
+                        Some((Face::Shx(font, big), tf)) => {
+                            let above = f64::from(font.info.as_ref().map_or(0, |i| i.above).max(1));
+                            let (lines, advance) =
+                                shx_run(font, big.as_deref(), &t.text, above, &mut text_points);
+                            // One font unit in sheet units, then in points.
+                            let unit = t.height / above;
+                            // The layout centred or right-aligned the run by Helvetica's widths: put
+                            // the start where the same anchor of this font's run sits.
+                            let shift = tf.anchor * (tf.width - advance * unit) * k;
+                            let (ox, oy) = (x + shift * c, y + shift * s);
+                            let pt = unit * k;
+                            content.push_str(&format!(
+                                "q\n{} RG\n{edge} w\n1 J 1 j\n[] 0 d\n",
+                                rgb(word)
+                            ));
+                            for line in lines {
+                                for (i, p) in line.iter().enumerate() {
+                                    let (lx, ly) = (p[0] * pt, p[1] * pt);
+                                    content.push_str(&format!(
+                                        "{:.4} {:.4} {}\n",
+                                        ox + c * lx - s * ly,
+                                        oy + s * lx + c * ly,
+                                        if i == 0 { "m" } else { "l" }
+                                    ));
+                                }
+                                content.push_str("S\n");
+                            }
+                            content.push_str("Q\n");
+                        }
+                        Some((Face::TrueType(key, face, _), _)) => {
+                            content.push_str(&format!(
+                                "BT\n/F{} {:.4} Tf\n{} rg\n{c:.6} {s:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
+                                key + 2,
+                                t.height * k / face.cap_ratio().max(0.3),
+                                rgb(word),
+                                -s,
+                                pdf_string(&t.text)
+                            ));
+                        }
+                        _ => {
+                            content.push_str(&format!(
+                                "BT\n/F1 {:.4} Tf\n{} rg\n{c:.6} {s:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
+                                // A text's height is the height of a capital, and Helvetica's stand 0.716 em high.
+                                t.height * k / 0.716,
+                                rgb(word),
+                                -s,
+                                pdf_string(&t.text)
+                            ));
+                            text = true;
+                        }
+                    }
                 }
             }
         }
@@ -1255,6 +1353,7 @@ fn read_page(
         rotate,
         content,
         text,
+        faces,
         images,
         notes,
         links: page_links,
@@ -1349,6 +1448,83 @@ fn pdf_string(text: &str) -> String {
             _ => "?".to_owned(),
         })
         .collect()
+}
+
+/// The most points of SHX strokes one page holds; past it the rest of the text is left undrawn.
+const MAX_PAGE_TEXT_POINTS: usize = 4_000_000;
+
+/// `text` set in `font` (and `big` for a character the font has no glyph for, looked up under the
+/// character's own code), as polylines in font units from a pen at the origin, and how far the pen
+/// moved. A character with no glyph in either leaves a gap of 0.6 of a capital.
+fn shx_run(
+    font: &acadrust::shx::ShxFont,
+    big: Option<&acadrust::shx::ShxFont>,
+    text: &str,
+    above: f64,
+    budget: &mut usize,
+) -> (Vec<Vec<[f64; 2]>>, f64) {
+    let mut lines: Vec<Vec<[f64; 2]>> = Vec::new();
+    let mut cursor = 0.0;
+    for ch in text.chars() {
+        let code = ch as u32;
+        let source = if font.glyph(code).is_some() {
+            Some(font)
+        } else {
+            big.filter(|b| b.glyph(code).is_some())
+        };
+        let Some(Ok(glyph)) = source.map(|f| f.strokes(code, false)) else {
+            cursor += above * 0.6;
+            continue;
+        };
+        let mut pen: Vec<[f64; 2]> = Vec::new();
+        let flush = |pen: &mut Vec<[f64; 2]>, lines: &mut Vec<Vec<[f64; 2]>>| {
+            if pen.len() >= 2 {
+                lines.push(std::mem::take(pen));
+            } else {
+                pen.clear();
+            }
+        };
+        for stroke in &glyph.strokes {
+            if !stroke.pen_down {
+                flush(&mut pen, &mut lines);
+                continue;
+            }
+            let points: Vec<[f64; 2]> = match stroke.arc {
+                Some(a) if a.radius.is_finite() && a.sweep.is_finite() => {
+                    let n = ((a.sweep.abs() / (std::f64::consts::PI / 16.0)).ceil() as usize)
+                        .clamp(1, 64);
+                    (0..=n)
+                        .map(|i| {
+                            let t = a.start_angle + a.sweep * i as f64 / n as f64;
+                            [
+                                cursor + a.center[0] + a.radius * t.cos(),
+                                a.center[1] + a.radius * t.sin(),
+                            ]
+                        })
+                        .collect()
+                }
+                _ => vec![
+                    [cursor + stroke.from[0], stroke.from[1]],
+                    [cursor + stroke.to[0], stroke.to[1]],
+                ],
+            };
+            let joins = pen.last().is_some_and(|p| {
+                (p[0] - points[0][0]).abs() < 1e-9 && (p[1] - points[0][1]).abs() < 1e-9
+            });
+            if !joins {
+                flush(&mut pen, &mut lines);
+                pen.push(points[0]);
+            }
+            *budget = budget.saturating_sub(points.len());
+            pen.extend_from_slice(&points[1..]);
+        }
+        flush(&mut pen, &mut lines);
+        cursor += glyph.end[0];
+        if *budget == 0 {
+            break;
+        }
+    }
+    (lines, cursor)
 }
 
 /// A PDF page is at most this many points on a side.
@@ -1529,6 +1705,8 @@ struct PdfOut {
     /// Where object `n + 1` starts.
     offsets: Vec<u64>,
     font: u32,
+    /// The TrueType faces already written, by key.
+    faces: std::collections::HashMap<usize, u32>,
 }
 
 /// The object number of the page tree, reserved first so every page can name its parent.
@@ -1561,6 +1739,7 @@ impl PdfOut {
             pos: 0,
             offsets: vec![0],
             font: 0,
+            faces: std::collections::HashMap::new(),
         };
         out.put(b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n")?;
         out.font = if embedded {
@@ -1587,6 +1766,44 @@ impl PdfOut {
             )?
         };
         Ok(out)
+    }
+
+    /// Writes a TrueType face as an embedded simple font with WinAnsi codes, once, and gives its object.
+    fn truetype(
+        &mut self,
+        key: usize,
+        face: &crate::cad::plot_files::TrueTypeFace,
+        name: &str,
+    ) -> Result<u32, PvecConvertError> {
+        if let Some(id) = self.faces.get(&key) {
+            return Ok(*id);
+        }
+        let program = self.stream(&format!("/Length1 {}", face.bytes().len()), |w| {
+            w.write_all(face.bytes()).map_err(publish_io)
+        })?;
+        let ([x0, y0, x1, y1], ascent, descent, cap) = face.metrics();
+        let base = format!(
+            "AAAAA{}+{}",
+            (b'B' + (key % 24) as u8) as char,
+            if name.is_empty() { "Font" } else { name }
+        );
+        let descriptor = self
+            .object(&format!(
+                "<< /Type /FontDescriptor /FontName /{base} /Flags 32 /FontBBox [{x0} {y0} {x1} {y1}] \
+                 /ItalicAngle 0 /Ascent {ascent} /Descent {descent} /CapHeight {cap} /StemV 80 \
+                 /FontFile2 {program} 0 R >>"
+            ))
+            .map_err(publish_io)?;
+        let widths: Vec<String> = face.widths().iter().map(i64::to_string).collect();
+        let id = self
+            .object(&format!(
+                "<< /Type /Font /Subtype /TrueType /BaseFont /{base} /FirstChar 32 /LastChar 255 \
+                 /Widths [{}] /FontDescriptor {descriptor} 0 R /Encoding /WinAnsiEncoding >>",
+                widths.join(" ")
+            ))
+            .map_err(publish_io)?;
+        self.faces.insert(key, id);
+        Ok(id)
     }
 
     fn put(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -1649,10 +1866,17 @@ impl PdfOut {
         } else {
             [page.size[1], page.size[0]]
         };
-        let font = if page.text {
-            format!("/Font << /F1 {} 0 R >> ", self.font)
-        } else {
+        let mut entries = Vec::new();
+        if page.text {
+            entries.push(format!("/F1 {} 0 R", self.font));
+        }
+        for (key, obj) in &page.faces {
+            entries.push(format!("/F{} {obj} 0 R", key + 2));
+        }
+        let font = if entries.is_empty() {
             String::new()
+        } else {
+            format!("/Font << {} >> ", entries.join(" "))
         };
         let xobjects = if page.images.is_empty() {
             String::new()

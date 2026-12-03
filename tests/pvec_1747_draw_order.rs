@@ -148,6 +148,7 @@ fn drawn(pdf: &[u8]) -> Vec<String> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1747_a_later_hatch_covers_an_earlier_line() {
     let mut doc = new_sheet();
     doc.add_entity_to_layout(line(10.0), SHEET).unwrap();
@@ -157,6 +158,7 @@ fn issue_1747_a_later_hatch_covers_an_earlier_line() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1747_sortents_moves_an_entity_within_its_block() {
     let mut doc = new_sheet();
     let first = doc.add_entity_to_layout(line(10.0), SHEET).unwrap();
@@ -172,6 +174,7 @@ fn issue_1747_sortents_moves_an_entity_within_its_block() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1747_an_insert_is_drawn_where_it_sits_in_its_block() {
     let mut doc = new_sheet();
     let mut record = BlockRecord::new("COVER");
@@ -192,6 +195,7 @@ fn issue_1747_an_insert_is_drawn_where_it_sits_in_its_block() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1747_what_a_viewport_shows_is_drawn_where_the_viewport_is() {
     let mut doc = new_sheet();
     doc.add_entity(EntityType::Line(Line::from_coords(
@@ -208,6 +212,7 @@ fn issue_1747_what_a_viewport_shows_is_drawn_where_the_viewport_is() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1747_a_text_is_drawn_with_the_entity_it_hangs_on() {
     let mut doc = new_sheet();
     doc.add_entity_to_layout(line(10.0), SHEET).unwrap();
@@ -221,6 +226,7 @@ fn issue_1747_a_text_is_drawn_with_the_entity_it_hangs_on() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1747_a_dwg_sheet_writes_the_paint_order_stream() {
     let mut doc = new_sheet();
     doc.add_entity_to_layout(line(10.0), SHEET).unwrap();
@@ -255,6 +261,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1747_an_artifact_without_the_stream_plots_as_before() {
     let mut doc = new_sheet();
     doc.add_entity_to_layout(line(10.0), SHEET).unwrap();

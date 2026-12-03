@@ -99,18 +99,21 @@ fn lines_drawn(all: bool, tag: &str) -> usize {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1738_without_the_option_the_hidden_layers_stay_hidden() {
     // The plain paper line, and the one model line the viewport shows.
     assert_eq!(lines_drawn(false, "default"), 2);
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1738_all_layers_draws_a_line_on_every_off_frozen_no_plot_and_xref_layer() {
     // Five on the sheet, and the three model lines through the viewport.
     assert_eq!(lines_drawn(true, "all"), 8);
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1738_all_layers_thaws_a_layer_frozen_in_the_viewport_only() {
     assert!(lines_drawn(true, "vp") > lines_drawn(false, "vp-base") + 3);
 }

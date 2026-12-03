@@ -2,8 +2,9 @@
 //!
 //! The page is read from the directory the caller gave, by the tail of the path the drawing stores
 //! (the shared lookup of #1746), through the PDF vector reader and its limits. Each stroked path
-//! becomes a polyline (a Bezier is cut into 12 chords) in the plane of the underlay entity, with the entity's own colour and
-//! lineweight: the page's own stroke colours are not carried. A point of the page lands at
+//! becomes a polyline (a Bezier is cut into 12 chords) in the plane of the underlay entity, with the
+//! entity's own lineweight and the colour the page strokes it with (grey, then faded toward white,
+//! when the entity says). A point of the page lands at
 //! `insertion + R(rotation) * (scale * point)`, so a scale of 1 is one PDF point to a drawing unit and
 //! the scale AutoCAD stores already holds the unit conversion. The clip, in page units, keeps what is
 //! inside it (or outside, when it is inverted). A path that only fills, and the page's images and
@@ -12,10 +13,11 @@
 use std::path::Path;
 
 use super::dwg_image::MAX_FILE_BYTES;
+use crate::cad::plot_files::PlotFileError;
 use crate::cad::support_files::{Lookup, SupportDir};
 use crate::pvec::{
     PdfPathSegment, PdfVectorError, PdfVectorLimits, RawGeometry, RawVertex, UnderlayFact,
-    extract_page_paths_from_bytes,
+    extract_page_paths_from_bytes, pdf_layers::pdf_manifest,
 };
 
 /// The most polylines one underlay adds to a sheet.
@@ -29,14 +31,21 @@ pub(super) enum Refused {
     NotFound,
     /// The file has no such page.
     Page,
-    /// The file is there and unreadable, encrypted or over a limit.
+    /// The file is there and unreadable or encrypted.
     Unreadable,
+    /// The file is over the size limit.
+    OverLimits,
 }
 
 /// What an underlay's page draws: the polylines, and whether the page holds more than strokes.
 pub(super) struct Drawn {
-    /// The strokes, in the drawing's coordinates.
-    pub lines: Vec<RawGeometry>,
+    /// The strokes in the drawing's coordinates, each with its colour (the page's own, faded and
+    /// greyed as the entity says).
+    pub lines: Vec<(RawGeometry, [u8; 3])>,
+    /// The file's size, which counts against the drawing's total.
+    pub bytes: u64,
+    /// The PDF has optional content, whose layer overrides are not applied.
+    pub layers: bool,
     /// A path was only filled, or the page holds an image or text, none of which is drawn.
     pub left_out: bool,
 }
@@ -106,6 +115,18 @@ fn clip_polyline(
     runs
 }
 
+/// A page colour as the entity shows it: grey by luminance (Rec. 601) when it is monochrome, then
+/// faded toward white by its fade percent.
+fn shade(rgb: [u8; 3], fact: &UnderlayFact) -> [u8; 3] {
+    let mut c = rgb.map(f64::from);
+    if fact.monochrome {
+        let y = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        c = [y; 3];
+    }
+    let f = f64::from(fact.fade.min(80)) / 100.0;
+    c.map(|v| (v + (255.0 - v) * f).round().clamp(0.0, 255.0) as u8)
+}
+
 /// The strokes of the page `fact` names, read from `dir`.
 pub(super) fn draw(
     dir: Option<&Path>,
@@ -121,7 +142,11 @@ pub(super) fn draw(
     };
     let bytes = support
         .read(&found, MAX_FILE_BYTES as usize)
-        .map_err(|_| Refused::Unreadable)?;
+        .map_err(|e| match e {
+            PlotFileError::TooLarge(_) => Refused::OverLimits,
+            _ => Refused::Unreadable,
+        })?;
+    let layers = pdf_manifest(&bytes).is_ok_and(|m| !m.layers.is_empty());
     let digits: String = fact.page.chars().filter(char::is_ascii_digit).collect();
     let page = digits
         .parse::<usize>()
@@ -149,7 +174,10 @@ pub(super) fn draw(
     };
     let mut lines = Vec::new();
     let mut left_out = !page.images.is_empty() || !page.texts.is_empty();
-    let emit = |run: Vec<[f64; 2]>, closed: bool, lines: &mut Vec<RawGeometry>| {
+    let emit = |run: Vec<[f64; 2]>,
+                closed: bool,
+                rgb: [u8; 3],
+                lines: &mut Vec<(RawGeometry, [u8; 3])>| {
         if run.len() < 2 {
             return;
         }
@@ -162,12 +190,15 @@ pub(super) fn draw(
             vec![(run, closed)]
         };
         for (piece, closed) in pieces {
-            lines.push(RawGeometry::Polyline {
-                vertices: piece.into_iter().map(to_world).collect(),
-                closed,
-                elevation: fact.elevation,
-                normal: [0.0, 0.0, 1.0],
-            });
+            lines.push((
+                RawGeometry::Polyline {
+                    vertices: piece.into_iter().map(to_world).collect(),
+                    closed,
+                    elevation: fact.elevation,
+                    normal: [0.0, 0.0, 1.0],
+                },
+                rgb,
+            ));
         }
     };
     'entities: for entity in &page.entities {
@@ -175,12 +206,13 @@ pub(super) fn draw(
             left_out |= entity.paint.fill.is_some();
             continue;
         }
+        let rgb = shade(entity.stroke_colour, fact);
         let (mut run, mut closed, mut at): (Vec<[f64; 2]>, bool, [f64; 2]) =
             (Vec::new(), false, [0.0, 0.0]);
         for segment in &entity.segments {
             match *segment {
                 PdfPathSegment::MoveTo(p) => {
-                    emit(std::mem::take(&mut run), closed, &mut lines);
+                    emit(std::mem::take(&mut run), closed, rgb, &mut lines);
                     closed = false;
                     run.push(p);
                     at = p;
@@ -209,8 +241,13 @@ pub(super) fn draw(
                 break 'entities;
             }
         }
-        emit(run, closed, &mut lines);
+        emit(run, closed, rgb, &mut lines);
     }
     lines.truncate(MAX_POLYLINES);
-    Ok(Drawn { lines, left_out })
+    Ok(Drawn {
+        lines,
+        bytes: bytes.len() as u64,
+        layers,
+        left_out,
+    })
 }

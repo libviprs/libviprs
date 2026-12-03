@@ -64,13 +64,14 @@ use acr::{DwgReader, DxfReader, EntityType};
 
 use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
 use crate::pvec::provider::{
-    Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
-    EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InsertClip,
-    InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState,
-    NamedLayerState, OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps,
-    ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry, RawVertex, SourceColour,
-    SourceFact, SourceLinetype, SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef,
-    UnderlayFact, UnderlayKind, ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
+    Annotation, ArrayGrid, AttachmentKind, Availability, BlockRef, ComplexLinetype, DwgProvider,
+    EntityCursor, EntityFacts, EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource,
+    ImageFrame, InsertClip, InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind,
+    LayoutPlot, LayoutState, LinetypeSymbol, NamedLayerState, OleFrame, OlePreview, PatternLine,
+    Point3, ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke, RawEntity,
+    RawGeometry, RawVertex, ShapeFact, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
+    SourceTransform, SymbolContent, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind,
+    ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
 };
 use crate::pvec::units::SourceUnit;
 
@@ -608,6 +609,20 @@ impl AcadrustProvider {
 
     /// The frame of a wipeout as one closed polyline (#1743).
     fn annotation_lines_wipeout(&self, w: &acr::entities::Wipeout) -> Vec<RawGeometry> {
+        // WIPEOUTFRAME lives in the WIPEOUTVARIABLES object: 1 shown and plotted, 0 hidden, 2 shown
+        // on screen but not plotted. A drawing with no such object has AutoCAD's default, 1 (#1763).
+        let mode = self
+            .doc
+            .objects
+            .values()
+            .find_map(|o| match o {
+                acr::objects::ObjectType::WipeoutVariables(v) => Some(v.display_frame),
+                _ => None,
+            })
+            .unwrap_or(1);
+        if mode != 1 {
+            return Vec::new();
+        }
         self.wipeout_ring(w)
             .map(|ring| {
                 let points: Vec<Point3> = ring
@@ -1215,7 +1230,30 @@ impl DwgProvider for AcadrustProvider {
     }
 
     fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
-        let EntityType::MText(m) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+        let entity = self.doc.get_entity(acr::Handle::new(handle.get()))?;
+        // A dimension's text fill (#1763): DIMTFILL 1 is the drawing's background, 2 is DIMTFILLCLR.
+        // The box grows by the dimension gap on every side, which is 1.5 for the default style.
+        if let EntityType::Dimension(d) = entity {
+            let b = d.base();
+            let style = self.doc.dim_styles.get(&b.style_name)?;
+            let scale = if style.dimtxt > 0.0 && style.dimgap.is_finite() {
+                1.0 + 2.0 * style.dimgap.abs() / style.dimtxt
+            } else {
+                1.5
+            };
+            return match style.dimtfill {
+                1 => Some((scale, None)),
+                2 => {
+                    let c = style
+                        .dimtfillclr_true_color
+                        .unwrap_or_else(|| acr::Color::from_index(style.dimtfillclr));
+                    let (r, g, b) = c.rgb()?;
+                    Some((scale, Some(u32::from_be_bytes([r, g, b, 255]))))
+                }
+                _ => None,
+            };
+        }
+        let EntityType::MText(m) = entity else {
             return None;
         };
         let scale = if m.background_scale.is_finite() && m.background_scale >= 1.0 {
@@ -1231,6 +1269,20 @@ impl DwgProvider for AcadrustProvider {
                 Some((scale, Some(u32::from_be_bytes([r, g, b, 255]))))
             }
         }
+    }
+
+    fn hatch_background(&self, handle: ItemHandle) -> Option<u32> {
+        let EntityType::Hatch(h) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        // XDATA app HATCHBACKGROUNDCOLOR holds one 1071 value: 0xC2 in the top byte (a true colour),
+        // then red, green and blue. Any other tag byte is not read (#1763).
+        let record = h.common.extended_data.get_record("HATCHBACKGROUNDCOLOR")?;
+        let value = record.values.iter().find_map(|v| match v {
+            acr::xdata::XDataValue::Integer32(i) => Some(*i as u32),
+            _ => None,
+        })?;
+        (value >> 24 == 0xC2).then_some((value << 8) | 0xFF)
     }
 
     fn sort_handles(
@@ -1398,6 +1450,79 @@ impl DwgProvider for AcadrustProvider {
         )
     }
 
+    fn shape_fact(&self, handle: ItemHandle) -> Option<ShapeFact> {
+        let EntityType::Shape(s) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        // The style by name, then by the handle the DWG stores.
+        let style = self.doc.text_styles.get(&s.style_name).or_else(|| {
+            let h = s.style_handle?;
+            self.doc.text_styles.iter().find(|t| t.handle == h)
+        });
+        Some(ShapeFact {
+            position: p3(s.insertion_point),
+            size: s.size,
+            rotation: s.rotation,
+            x_scale: if s.relative_x_scale > 0.0 {
+                s.relative_x_scale
+            } else {
+                1.0
+            },
+            oblique: s.oblique_angle,
+            number: u32::try_from(s.shape_number).unwrap_or(0),
+            name: s.shape_name.clone(),
+            file: style.map(|t| t.font_file.clone()).unwrap_or_default(),
+            normal: p3(s.normal),
+        })
+    }
+
+    fn complex_linetype(&self, name: &str) -> Option<ComplexLinetype> {
+        use acr::tables::LineTypeComplexContent as C;
+        let lt = self.doc.line_types.get(name)?;
+        let (mut at, mut symbols, mut pen) = (0.0_f64, Vec::new(), Vec::new());
+        for e in &lt.elements {
+            let Some(c) = &e.complex else {
+                at += e.length.abs();
+                pen.push(e.length);
+                continue;
+            };
+            let style = self
+                .doc
+                .text_styles
+                .iter()
+                .find(|t| t.handle == c.style_handle);
+            let content = match &c.content {
+                C::Shape { shape_number } => {
+                    SymbolContent::Shape(u32::try_from(*shape_number).unwrap_or(0))
+                }
+                C::Text { text } => SymbolContent::Text(text.clone()),
+            };
+            symbols.push(LinetypeSymbol {
+                at,
+                content,
+                file: style.map(|t| t.font_file.clone()).unwrap_or_default(),
+                style_height: style.map_or(0.0, |t| t.height),
+                width_factor: style.map_or(1.0, |t| {
+                    if t.width_factor > 0.0 {
+                        t.width_factor
+                    } else {
+                        1.0
+                    }
+                }),
+                scale: c.scale,
+                rotation: c.rotation,
+                absolute: c.absolute_rotation,
+                upright: c.upright,
+                offset: c.offset,
+            });
+        }
+        (!symbols.is_empty()).then_some(ComplexLinetype {
+            period: at,
+            pen,
+            symbols,
+        })
+    }
+
     fn image_frame(&self, handle: ItemHandle) -> Option<ImageFrame> {
         let EntityType::RasterImage(img) = self.doc.get_entity(acr::Handle::new(handle.get()))?
         else {
@@ -1487,6 +1612,8 @@ impl DwgProvider for AcadrustProvider {
             clip_inverted: u.clip_inverted
                 || u.flags
                     .contains(acr::entities::UnderlayDisplayFlags::CLIP_INSIDE),
+            fade: u.fade.min(80),
+            monochrome: u.is_monochrome(),
         })
     }
 
@@ -1621,6 +1748,43 @@ impl DwgProvider for AcadrustProvider {
             notes.push(format!("viewport-shadeplot-not-applied {layout}"));
         }
         notes
+    }
+
+    fn attachment(&self, handle: ItemHandle) -> Option<(AttachmentKind, String)> {
+        use acr::entities::ExtendedEntityData as D;
+        use acr::objects::ClassObjectData as C;
+        let EntityType::Extended(e) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let definition = |h: acr::Handle| match self.doc.objects.get(&h) {
+            Some(ObjectType::ClassObject(o)) => match &o.data {
+                C::PointCloudDefinition(d) | C::PointCloudDefinitionEx(d) => {
+                    Some(d.source_filename.clone())
+                }
+                C::NavisworksModelDefinition(d) => Some(d.path.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        match &e.data {
+            D::PointCloud(d) => Some((
+                AttachmentKind::PointCloud,
+                d.source_files
+                    .first()
+                    .cloned()
+                    .or_else(|| definition(d.definition_handle))
+                    .unwrap_or_else(|| d.saved_filename.clone()),
+            )),
+            D::PointCloudEx(d) => Some((
+                AttachmentKind::PointCloud,
+                definition(d.definition_handle).unwrap_or_default(),
+            )),
+            D::CoordinationModel(d) => Some((
+                AttachmentKind::CoordinationModel,
+                definition(d.definition_handle).unwrap_or_default(),
+            )),
+            _ => None,
+        }
     }
 
     fn proxy_graphics(&self, handle: ItemHandle) -> Option<ProxyDrawn> {
@@ -1821,6 +1985,39 @@ impl DwgProvider for AcadrustProvider {
         }
     }
 
+    fn text_style(&self, handle: ItemHandle) -> Option<TextStyleRef> {
+        let name = match self.doc.get_entity(acr::Handle::new(handle.get()))? {
+            EntityType::Text(t) => &t.style,
+            EntityType::MText(m) => &m.style,
+            _ => return None,
+        };
+        let entry = self.doc.text_styles.get(name).or_else(|| {
+            self.doc
+                .text_styles
+                .iter()
+                .find(|s| s.name.eq_ignore_ascii_case(name))
+        });
+        Some(TextStyleRef {
+            style_name: name.clone(),
+            font_file: entry.map(|s| s.font_file.clone()).unwrap_or_default(),
+            big_font_file: entry.map(|s| s.big_font_file.clone()).unwrap_or_default(),
+            true_type_font: entry.map(|s| s.true_type_font.clone()).unwrap_or_default(),
+        })
+    }
+
+    fn text_style_table(&self) -> Vec<TextStyleRef> {
+        self.doc
+            .text_styles
+            .iter()
+            .map(|s| TextStyleRef {
+                style_name: s.name.clone(),
+                font_file: s.font_file.clone(),
+                big_font_file: s.big_font_file.clone(),
+                true_type_font: s.true_type_font.clone(),
+            })
+            .collect()
+    }
+
     fn ole_frame(&self, handle: ItemHandle) -> Option<OleFrame> {
         use acr::entities::OlePresentation as P;
         let EntityType::Ole2Frame(o) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
@@ -1876,8 +2073,6 @@ impl DwgProvider for AcadrustProvider {
                 let (h, gap) = self.tolerance_size(t);
                 out = tolerance_frame(t, h, gap);
             }
-            // WIPEOUTFRAME is not read from the header yet, so the frame is drawn as AutoCAD's
-            // own default (1: shown and plotted) has it.
             Some(EntityType::Wipeout(w)) => out = self.annotation_lines_wipeout(w),
             _ => {}
         }
@@ -2634,7 +2829,13 @@ impl AcadrustCursor<'_> {
                 Some(n) => self.doc.line_types.get(n).map_or(SourceFact::Absent, |t| {
                     SourceFact::Present(SourceLinetype::Pattern {
                         name: n.to_owned(),
-                        elements: t.elements.iter().map(|e| e.length).collect(),
+                        // A text or shape element has no length of its own: it is not a dot.
+                        elements: t
+                            .elements
+                            .iter()
+                            .filter(|e| e.complex.is_none())
+                            .map(|e| e.length)
+                            .collect(),
                         scale: common.linetype_scale,
                     })
                 }),
