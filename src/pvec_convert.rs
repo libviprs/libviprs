@@ -2974,7 +2974,7 @@ impl<'a> PvecConversion<'a> {
                             .and_then(|a| {
                                 // An MTEXT with a background blanks a box behind its text (#1743).
                                 let mask = (class == "MTEXT")
-                                    .then(|| raw.provenance.handle)
+                                    .then_some(raw.provenance.handle)
                                     .flatten()
                                     .and_then(|h| provider.text_background(h))
                                     .and_then(|(scale, colour)| {
