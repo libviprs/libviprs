@@ -611,10 +611,6 @@ fn publish_io(e: io::Error) -> PvecConvertError {
     PvecConvertError::Publish(crate::pvec::publish::PublishError::Io(e))
 }
 
-/// Reads a scratch artifact into a page written to `pdf`: the frame is the paper, the curves are
-/// the strokes. The content goes through Flate into the file as it is made, and each raster is
-/// written and dropped before the next is decoded, so the page never exists in memory as a whole.
-#[allow(clippy::too_many_arguments)]
 /// One thing a page draws, by its place in the artifact (#1747).
 #[derive(Clone, Copy)]
 enum Step {
@@ -626,6 +622,10 @@ enum Step {
     Text(usize),
 }
 
+/// Reads a scratch artifact into a page written to `pdf`: the frame is the paper, the curves are
+/// the strokes. The content goes through Flate into the file as it is made, and each raster is
+/// written and dropped before the next is decoded, so the page never exists in memory as a whole.
+#[allow(clippy::too_many_arguments)]
 fn read_page(
     budget: &Budget<'_>,
     artifact: &Path,
