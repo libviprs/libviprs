@@ -55,6 +55,9 @@ pub mod dwg_basic;
 #[cfg(feature = "pvec-normalized")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pvec-normalized")))]
 pub mod emf;
+#[cfg(feature = "pvec-normalized")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pvec-normalized")))]
+pub mod wmf;
 pub mod fidelity;
 pub mod fill_policy;
 #[cfg(feature = "pvec-normalized")]
