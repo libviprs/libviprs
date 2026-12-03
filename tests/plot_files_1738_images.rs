@@ -111,6 +111,7 @@ fn issue_1738_a_refused_image_charges_nothing() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1738_the_images_directory_is_a_stored_default_by_its_absolute_path() {
     let config = scratch("config");
     let images = scratch("images");
@@ -136,6 +137,7 @@ fn issue_1738_the_images_directory_is_a_stored_default_by_its_absolute_path() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1738_a_relative_or_nul_path_is_not_stored_as_the_images_default() {
     let config = scratch("config-bad");
     for bad in [&b"relative/dir"[..], b"/with\0nul", b"", &vec![b'/'; 5000]] {
@@ -156,6 +158,7 @@ fn issue_1738_a_relative_or_nul_path_is_not_stored_as_the_images_default() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1738_the_stored_images_dir_is_its_canonical_path() {
     let config = scratch("config-canon");
     let images = scratch("images-canon");
@@ -175,6 +178,7 @@ fn issue_1738_the_stored_images_dir_is_its_canonical_path() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1738_a_missing_or_file_path_is_not_stored_as_the_images_default() {
     let config = scratch("config-notdir");
     let dir = scratch("notdir");
@@ -197,6 +201,7 @@ fn issue_1738_a_missing_or_file_path_is_not_stored_as_the_images_default() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1738_a_stored_images_dir_that_is_now_a_file_is_unreadable() {
     let config = scratch("config-now-file");
     let images = scratch("images-now-file");
