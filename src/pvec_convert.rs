@@ -115,7 +115,7 @@ use crate::pvec::bounds::BoundsReport;
 use crate::pvec::classify::{ElementClass, ElementRules};
 use crate::pvec::components::{
     ComponentSource, ComponentsError, FillBody, PlacedPatternLine, StreamSelection, TextBody,
-    annotation_streams, build_streams,
+    annotation_streams, build_streams, paint_order_stream,
 };
 use crate::pvec::curve_clip::{CurveClip, CurveClipError, clip_curve};
 use crate::pvec::diagnostics::{Diagnostic, DiagnosticCode};
@@ -1806,6 +1806,68 @@ impl<'a> PvecConversion<'a> {
                 .then_with(|| key_cmp(key(a), key(b)))
         });
 
+        // Draw order (#1747): where each item comes in the drawing's own paint order, for a sheet.
+        // An item's key is the rank of what it hangs on in each block it is reached through, outermost
+        // first (the block's ACAD_SORTENTS sort handle, else the handle), and what a viewport shows
+        // hangs on the viewport's own rank. A rank is the item's place in that order.
+        let paint_rank: Option<Vec<u32>> = sheet.is_some().then(|| {
+            let mut tables = SortTables::new();
+            let model = layouts
+                .iter()
+                .find(|l| l.kind == LayoutKind::Model)
+                .map(|l| l.id);
+            let keys: Vec<Vec<(u64, u64)>> = (0..items.len())
+                .map(|i| {
+                    let (root, path, handle, vp) = match &items[i] {
+                        Item::Leaf(f) => (
+                            layout.id,
+                            &f.entity.provenance.block_path,
+                            f.entity.provenance.handle,
+                            None,
+                        ),
+                        Item::Model(p, n) => (
+                            model.unwrap_or(layout.id),
+                            p.path_of(*n),
+                            p.handle_of(*n),
+                            via[i].1.map(|k| windows[k].0.handle),
+                        ),
+                        Item::Excluded(x) => (layout.id, &x.block_path, x.handle, None),
+                        Item::Skipped(s) => (layout.id, &s.block_path, s.insert_handle, None),
+                        Item::Unplaced(u) => (
+                            layout.id,
+                            &u.entity.provenance.block_path,
+                            u.entity.provenance.handle,
+                            None,
+                        ),
+                    };
+                    let mut key = Vec::with_capacity(path.steps().len() + 2);
+                    if let Some(vp) = vp {
+                        key.push(tables.rank(provider, EntityScope::Layout(layout.id), Some(vp)));
+                    }
+                    let mut scope = EntityScope::Layout(root);
+                    for step in path.steps() {
+                        key.push(tables.rank(provider, scope, Some(step.insert_handle)));
+                        scope = EntityScope::BlockDefinition {
+                            name: step.block_name.clone(),
+                            reached_via: crate::pvec::InstancePath::root(),
+                        };
+                    }
+                    key.push(tables.rank(provider, scope, handle));
+                    key
+                })
+                .collect();
+            let mut order: Vec<usize> = (0..keys.len()).collect();
+            order.sort_by(|&a, &b| keys[a].cmp(&keys[b]).then(a.cmp(&b)));
+            let mut rank = vec![0u32; keys.len()];
+            for (n, i) in order.into_iter().enumerate() {
+                rank[i] = u32::try_from(n).unwrap_or(u32::MAX);
+            }
+            rank
+        });
+        // The rank of each id written, in id order, and of each raster placed.
+        let mut id_rank: Vec<u32> = Vec::new();
+        let mut raster_rank: Vec<u32> = Vec::new();
+
         // The classifying side produces, a consumer thread turns each outcome into a row, a
         // record, a diagnostic and a tally entry. They meet in a bounded queue, so a slow consumer
         // makes the producer wait instead of letting outcomes pile up.
@@ -3092,6 +3154,7 @@ impl<'a> PvecConversion<'a> {
                         Ok(pyramid) => {
                             placed_pixels += u64::from(pyramid.width) * u64::from(pyramid.height);
                             rasters.push(pyramid);
+                            raster_rank.push(paint_rank.as_ref().map_or(0, |r| r[at]));
                             done.warnings
                                 .push(format!("IMAGE: placed as a raster from {named}"));
                         }
@@ -3176,6 +3239,7 @@ impl<'a> PvecConversion<'a> {
                         Ok(pyramid) => {
                             placed_pixels += u64::from(pyramid.width) * u64::from(pyramid.height);
                             rasters.push(pyramid);
+                            raster_rank.push(paint_rank.as_ref().map_or(0, |r| r[at]));
                             done.warnings
                                 .push("OLE2FRAME: placed as a raster from its preview".to_owned());
                         }
@@ -3197,6 +3261,9 @@ impl<'a> PvecConversion<'a> {
                     }
                     let id = EntityId::at(next_id);
                     next_id += 1;
+                    if let Some(r) = &paint_rank {
+                        id_rank.push(r[at]);
+                    }
                     if pending.is_some() {
                         carried_ids.push(id);
                     }
@@ -3511,6 +3578,10 @@ impl<'a> PvecConversion<'a> {
             fills,
             annotation_counts,
             rasters,
+            paint: paint_rank.map(|_| PaintRanks {
+                ids: id_rank,
+                rasters: raster_rank,
+            }),
             sheet,
         })
     }
@@ -3558,6 +3629,7 @@ impl<'a> PvecConversion<'a> {
             fills,
             annotation_counts,
             rasters,
+            paint,
             sheet,
         } = self.classify(provider, Some(unit))?;
         #[cfg(feature = "pvec-raster-thumbnail")]
@@ -3757,11 +3829,34 @@ impl<'a> PvecConversion<'a> {
                         .insert("line-style.bad-style".to_owned(), style_bad);
                 }
                 streams = built.streams;
-                let (carried, dropped, patterns) =
+                let (carried, dropped, patterns, anchors) =
                     annotation_streams(&texts, &fills, &open.source_ids)
                         .map_err(PvecConvertError::Components)?;
                 *hatch_patterns.borrow_mut() = patterns;
                 streams.extend(carried);
+                // A sheet says what covers what (#1747): the plot paints by this stream.
+                if let (Some(p), true) = (&paint, select.line_style) {
+                    let visible: BTreeMap<EntityId, bool> = sides
+                        .iter()
+                        .map(|(id, s)| (*id, s.style.as_ref().is_none_or(|c| c.visible)))
+                        .collect();
+                    let order = paint_order_stream(
+                        &open.source_ids,
+                        &fills,
+                        &anchors,
+                        &p.rasters,
+                        |id| visible.get(&id).copied().unwrap_or(false),
+                        |id| {
+                            usize::try_from(id.get())
+                                .ok()
+                                .and_then(|n| p.ids.get(n))
+                                .copied()
+                                .unwrap_or(0)
+                        },
+                    )
+                    .map_err(PvecConvertError::Components)?;
+                    streams.extend(order);
+                }
                 for d in &dropped {
                     *made
                         .dropped
@@ -3960,8 +4055,17 @@ struct Classified {
     annotation_counts: BTreeMap<String, u64>,
     /// The IMAGEs placed as rasters, written after the geometry (#1667).
     rasters: Vec<crate::raster_pvec::pyramid::RasterPyramid>,
+    /// Where each id written, and each raster, comes in the draw order; a sheet only (#1747).
+    paint: Option<PaintRanks>,
     /// The paper sheet, for a paper layout under the print profile.
     sheet: Option<Sheet>,
+}
+
+/// Where each thing written comes in the drawing's draw order (#1747): a rank per entity id and one
+/// per raster, the smaller drawn first.
+struct PaintRanks {
+    ids: Vec<u32>,
+    rasters: Vec<u32>,
 }
 
 /// The plot scale as the calibration record (P-9, #1562): `n` paper units to `d` drawing units,
@@ -4223,6 +4327,38 @@ enum Window {
         rect: [f64; 4],
         ring: Option<Vec<[f64; 2]>>,
     },
+}
+
+/// The ACAD_SORTENTS tables a conversion has asked the provider for, one per block, asked once.
+struct SortTables(BTreeMap<String, BTreeMap<crate::cad::ItemHandle, u64>>);
+
+impl SortTables {
+    fn new() -> Self {
+        Self(BTreeMap::new())
+    }
+
+    /// The place `handle` has in the block `scope` names: its sort handle, else its own handle,
+    /// then its own handle to break a tie.
+    fn rank<P: DwgProvider>(
+        &mut self,
+        provider: &P,
+        scope: EntityScope,
+        handle: Option<crate::cad::ItemHandle>,
+    ) -> (u64, u64) {
+        let name = match &scope {
+            EntityScope::Layout(id) => format!("layout {}", id.0),
+            EntityScope::BlockDefinition { name, .. } => format!("block {name}"),
+        };
+        let table = self
+            .0
+            .entry(name)
+            .or_insert_with(|| provider.sort_handles(&scope).unwrap_or_default());
+        let own = handle.map_or(0, crate::cad::ItemHandle::get);
+        (
+            handle.and_then(|h| table.get(&h).copied()).unwrap_or(own),
+            own,
+        )
+    }
 }
 
 /// One entity's outcome on its way from the classifier to the consumer.

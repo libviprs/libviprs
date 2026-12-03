@@ -600,6 +600,14 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
         self.host.xclip_frame()
     }
 
+    fn sort_handles(
+        &self,
+        scope: &EntityScope,
+    ) -> Result<BTreeMap<ItemHandle, u64>, ProviderError> {
+        let r = self.route(scope)?;
+        r.provider.sort_handles(&r.scope)
+    }
+
     fn layers(&self) -> Result<Vec<LayerState>, ProviderError> {
         let mut out = self.host.layers()?;
         let mut at: BTreeMap<String, usize> = out

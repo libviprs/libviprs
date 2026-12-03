@@ -1446,6 +1446,23 @@ pub trait DwgProvider {
         Err(ProviderError::CannotReport(Facet::EntityVisibility))
     }
 
+    /// The draw order the block's ACAD_SORTENTS table gives (#1747): an entity's handle to its sort
+    /// handle. An entity with no entry sorts by its own handle. Empty when the block has no table.
+    ///
+    /// The default says there is none, so a provider that does not read the table draws in handle
+    /// order.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError::NoSuchScope`] as for [`entities`](Self::entities).
+    fn sort_handles(
+        &self,
+        scope: &EntityScope,
+    ) -> Result<BTreeMap<ItemHandle, u64>, ProviderError> {
+        let _ = scope;
+        Ok(BTreeMap::new())
+    }
+
     /// Every viewport entity of every paper layout, in storage order.
     ///
     /// The default says the provider cannot report them.
