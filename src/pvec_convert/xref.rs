@@ -17,7 +17,12 @@ use super::{OPENED_BYTES_PER_SOURCE_BYTE, PvecConvertError};
 use crate::cad::plot_files::PlotFileError;
 use crate::cad::support_files::{Lookup, SupportDir};
 use crate::cad::{CadSource, ItemHandle};
-use crate::pvec::{Annotation, DwgProvider, EntityCursor, EntityFacts, EntityHyperlink, EntityScope, ImageFrame, InsertClip, InstancePath, LayerState, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState, OleFrame, ProviderCaps, ProviderError, ProxyDrawn, RawEntity, RawGeometry, SourceFact, SourceUnit, TextStyleRef, UnderlayFact, ViewportEntity, XrefAttachment};
+use crate::pvec::{
+    Annotation, DwgProvider, EntityCursor, EntityFacts, EntityHyperlink, EntityScope, ImageFrame,
+    InsertClip, InstancePath, LayerState, LayoutId, LayoutKind, LayoutPlot, LayoutState,
+    NamedLayerState, OleFrame, ProviderCaps, ProviderError, ProxyDrawn, RawEntity, RawGeometry,
+    SourceFact, SourceUnit, TextStyleRef, UnderlayFact, ViewportEntity, XrefAttachment,
+};
 
 /// What a conversion learned about its xrefs, for the report.
 #[derive(Debug, Default)]
