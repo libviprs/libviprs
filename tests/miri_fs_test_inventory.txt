@@ -1961,3 +1961,8 @@ annotated   fs-detected  tests/pvec_1750_hyperlinks.rs::issue_1750_link_rect_cut
 annotated   fs-detected  tests/pvec_1750_hyperlinks.rs::issue_1750_links_capped_per_page
 annotated   fs-detected  tests/pvec_1750_hyperlinks.rs::issue_1750_pe_url_becomes_link_annotation
 annotated   fs-detected  tests/pvec_1750_hyperlinks.rs::issue_1750_uri_over_2048_refused
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_mesh_draws_its_rows_and_columns
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_shell_draws_the_outline_of_each_face
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_lwpolyline_draws_with_its_bulges
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_xline_ray_and_clips_are_named_not_drawn
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_second_form_transform_push_pairs_with_its_pop

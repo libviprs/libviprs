@@ -946,7 +946,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1726 adds 4: the four `tests/pvec_1726_plot_budget.rs` cells that plot a synthetic drawing into a temp dir under a counting allocator. It said 1586 before this line moved.
 /// #1705 adds 13: the `tests/pvec_1705_ole2frame.rs` cells that convert or plot a drawing with an OLE2FRAME in a temp dir, the hostile compound file of `tests/pvec_1705_hostile_cfb.rs`, and the owner-only `tests/pvec_1705_owner_ole.rs`. It said 1590 before this line moved.
 /// EPIC D (#1740, hygiene #1769) adds 115: #1738 8 (`plot_files_1738_images`, `pvec_1738_plot_all_layers`), #1745 4, #1746 21 (`plot_files_1746_lookup`, `pvec_1746_references`), #1741 24 (`pvec_1741_xref_dir`, `pvec_1741_xclip`), #1742 12, #1743 9, #1747 7, #1748 10 (`pvec_1748_notes`, `pvec_1748_table`), #1749 10, #1750 7, and 3 in `pvec_1670_plot_pdf`. The cells plot or convert a synthetic drawing, or list a directory, in a temp dir. It said 1603 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1718;
+/// #1766 adds 5: the `issue_1749_pin_*` cells of `tests/pvec_1749_proxy.rs`, which plot a drawing written in memory into a temp dir. It said 1718 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1723;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {
