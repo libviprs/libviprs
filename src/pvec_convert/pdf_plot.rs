@@ -1476,7 +1476,7 @@ fn shx_run(
             continue;
         };
         let mut pen: Vec<[f64; 2]> = Vec::new();
-        let mut flush = |pen: &mut Vec<[f64; 2]>, lines: &mut Vec<Vec<[f64; 2]>>| {
+        let flush = |pen: &mut Vec<[f64; 2]>, lines: &mut Vec<Vec<[f64; 2]>>| {
             if pen.len() >= 2 {
                 lines.push(std::mem::take(pen));
             } else {
