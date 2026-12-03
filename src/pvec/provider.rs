@@ -1446,6 +1446,15 @@ pub trait DwgProvider {
         Err(ProviderError::CannotReport(Facet::EntityVisibility))
     }
 
+    /// The background an MTEXT blanks behind its text (#1743): the border scale and the colour, `None`
+    /// for the drawing's own background (the paper). `None` when it has no background fill.
+    ///
+    /// The default says there is none.
+    fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
+        let _ = handle;
+        None
+    }
+
     /// The draw order the block's ACAD_SORTENTS table gives (#1747): an entity's handle to its sort
     /// handle. An entity with no entry sorts by its own handle. Empty when the block has no table.
     ///

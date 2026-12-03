@@ -534,6 +534,7 @@ impl<'a> PdfPlot<'a> {
                         rotation,
                         paper_frame(sheet.as_ref(), unit),
                         &done.hatch_patterns,
+                        &done.hatch_backgrounds,
                         &self,
                         &cancel,
                         &mut out,
@@ -716,6 +717,7 @@ fn read_page(
     rotation: i16,
     frame: Option<([f64; 2], [f64; 2])>,
     patterns: &BTreeMap<u32, Vec<PlacedPatternLine>>,
+    backgrounds: &BTreeSet<u32>,
     plot: &PdfPlot<'_>,
     cancel: &CancelToken,
     pdf: &mut PdfOut,
@@ -1018,8 +1020,9 @@ fn read_page(
                 }
                 // The hatch's own colour, not its boundary's stroke colour, thinned toward the white paper
                 // by its transparency.
+                let background = backgrounds.contains(&u32::try_from(at).unwrap_or(u32::MAX));
                 let [r, g, b, a] = rgba.to_be_bytes();
-                let [r, g, b] = if monochrome { [0; 3] } else { [r, g, b] };
+                let [r, g, b] = if monochrome && !background { [0; 3] } else { [r, g, b] };
                 let thin =
                     |c: u8| (255.0 - (255.0 - f64::from(c)) * f64::from(a) / 255.0).round() as u8;
                 let word = u32::from_be_bytes([thin(r), thin(g), thin(b), 255]);
@@ -1078,7 +1081,8 @@ fn read_page(
                     push_path(&mut content, &runs, true);
                     content.push_str("f*\n");
                     // A solid fill is filled and stroked: its edge, in its own colour, at the thinnest line.
-                    if solid_fill {
+                    // A wipeout has no edge of its own: its frame is a stroke of the entity (#1743).
+                    if solid_fill && !background {
                         content.push_str(&format!("{edge} w\n{} RG\n[] 0 d\n1 J 1 j\n", rgb(word)));
                         push_path(&mut content, &runs, true);
                         content.push_str("S\n");

@@ -152,8 +152,8 @@ use crate::pvec::{
     Annotation, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity, FidelityClass,
     LayerStateRule, LayoutKind, Limit, LimitError, PolicyReason, ProvenanceStub, ProviderError,
     RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits, SourceUnit,
-    SpaceSelection, ViewProfile, ViewProfileError, ViewportClip, ViewportClipping, ViewportEntity,
-    ViewportFreezeRule, select_layout,
+    SpaceSelection, TextAnchorV, ViewProfile, ViewProfileError, ViewportClip, ViewportClipping,
+    ViewportEntity, ViewportFreezeRule, select_layout,
 };
 use crate::pvec::{LeafPaint, Normalized2DGeometry, ViewedEntity};
 use crate::sync_queue::bounded;
@@ -300,6 +300,9 @@ pub struct PvecConversionOutput {
     /// hatch stream keeps only a pattern's name, angle and scale, so a plot draws the pattern from
     /// these. Empty without `fills(true)` and the component streams.
     pub hatch_patterns: BTreeMap<u32, Vec<PlacedPatternLine>>,
+    /// The solid hatch records (by place in the hatch stream) that are a wipeout's paper colour: a plot
+    /// fills them in white whatever the plot style table says, and does not stroke their edge (#1743).
+    pub hatch_backgrounds: std::collections::BTreeSet<u32>,
     /// The sheet as a PNG, when [`PvecConversion::thumbnail`] asked for one (#1629).
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub thumbnail: Option<Vec<u8>>,
@@ -2957,6 +2960,8 @@ impl<'a> PvecConversion<'a> {
                 // hidden. On a sheet or through a viewport a text is kept line by line when its
                 // start is inside what it is cut to, and a fill is not carried at all.
                 let mut pending: Option<Body> = None;
+                // The text run carries an MTEXT background mask (#1743): its fill has no edge of its own.
+                let mut mask_here = false;
                 // Texts and fills are two choices (#1624): a class whose choice is off stays
                 // unmapped and says so, so a caller that asked for one never gets the other. A
                 // MULTILEADER's or TOLERANCE's text is a text too, and so is a DIMENSION's when it
@@ -2969,7 +2974,7 @@ impl<'a> PvecConversion<'a> {
                             class_name,
                             "TEXT" | "MTEXT" | "ATTDEF" | "MULTILEADER" | "TOLERANCE"
                         ),
-                    matches!(class_name, "HATCH" | "SOLID"),
+                    matches!(class_name, "HATCH" | "SOLID" | "WIPEOUT"),
                 );
                 if annotate
                     && matches!(item, Item::Leaf(_))
@@ -3051,7 +3056,24 @@ impl<'a> PvecConversion<'a> {
                                 _ => provider.annotation(h),
                             })
                             .ok_or("it draws nothing the provider can report")
-                            .and_then(|a| annotation::map(f, a, &keep, cut_to)),
+                            .and_then(|a| {
+                                // An MTEXT with a background blanks a box behind its text (#1743).
+                                let mask = (class == "MTEXT")
+                                    .then_some(raw.provenance.handle)
+                                    .flatten()
+                                    .and_then(|h| provider.text_background(h))
+                                    .and_then(|(scale, colour)| {
+                                        // Without a plot style table the plot is monochrome, and a
+                                        // black box would hide its own text.
+                                        let paper = colour.is_none() || table.is_none();
+                                        mask_here = true;
+                                        text_mask(&a, scale, colour.filter(|_| !paper))
+                                    });
+                                match mask {
+                                    Some(m) => annotation::map_runs(f, vec![m, a], &keep, cut_to),
+                                    None => annotation::map(f, a, &keep, cut_to),
+                                }
+                            }),
                     };
                     let made_clipped = matches!(made, Err(annotation::CLIPPED));
                     let carried = match made {
@@ -3430,17 +3452,28 @@ impl<'a> PvecConversion<'a> {
                             let mine: Vec<EntityId> = ids.by_ref().take(n).collect();
                             match part {
                                 Body::Text(lines) => texts.extend(mine.into_iter().zip(lines)),
-                                Body::Fill(f) => fills.push((mine, f)),
+                                Body::Fill(mut f) => {
+                                    f.background = mask_here;
+                                    fills.push((mine, f));
+                                }
                                 Body::Runs(_) => {}
                             }
                         }
                     }
                     Some(Body::Fill(mut f)) => {
+                        // A wipeout blanks in the paper colour: no table maps it (#1743).
+                        f.background = raw.provenance.class_name == "WIPEOUT";
+                        if f.background
+                            && !picture_notes.iter().any(|n| n == "wipeout-as-paper-colour")
+                        {
+                            picture_notes.push("wipeout-as-paper-colour".to_owned());
+                        }
                         // The plot style table's colour and screening for the fill's ACI, as a stroke
                         // gets them: a table that plots ACI 9 black plots a fill in ACI 9 black (#1670).
-                        if let (Some(t), Some(LeafPaint::Colour(SourceColour::Aci(aci)))) =
-                            (table, paint_of(&leaf_key_of(&raw.provenance)))
-                        {
+                        if let (Some(t), Some(LeafPaint::Colour(SourceColour::Aci(aci)))) = (
+                            table.filter(|_| !f.background),
+                            paint_of(&leaf_key_of(&raw.provenance)),
+                        ) {
                             let [r, g, b, a] = f.rgba.to_be_bytes();
                             let [r, g, b] = t.resolve_color(*aci).map_or([r, g, b], |c| {
                                 c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
@@ -3745,6 +3778,8 @@ impl<'a> PvecConversion<'a> {
         // change a geometry block.
         // The writer takes what it keeps out of the geometry, so the geometry goes the moment the
         // open call returns, whether it succeeded or not, and the report is built without it.
+        let hatch_backgrounds: std::cell::RefCell<std::collections::BTreeSet<u32>> =
+            std::cell::RefCell::new(std::collections::BTreeSet::new());
         let hatch_patterns: std::cell::RefCell<BTreeMap<u32, Vec<PlacedPatternLine>>> =
             std::cell::RefCell::new(BTreeMap::new());
         let open = |geometries: Vec<(EntityId, Normalized2DGeometry)>,
@@ -3833,6 +3868,7 @@ impl<'a> PvecConversion<'a> {
                     annotation_streams(&texts, &fills, &open.source_ids)
                         .map_err(PvecConvertError::Components)?;
                 *hatch_patterns.borrow_mut() = patterns;
+                *hatch_backgrounds.borrow_mut() = anchors.2.clone();
                 streams.extend(carried);
                 // A sheet says what covers what (#1747): the plot paints by this stream.
                 if let (Some(p), true) = (&paint, select.line_style) {
@@ -4024,6 +4060,7 @@ impl<'a> PvecConversion<'a> {
             written,
             peak_queue_depth,
             hatch_patterns: hatch_patterns.into_inner(),
+            hatch_backgrounds: hatch_backgrounds.into_inner(),
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
         })
@@ -4329,6 +4366,76 @@ enum Window {
     },
 }
 
+/// The box an MTEXT blanks behind its text (#1743), as a fill: the text block's rectangle grown by
+/// `scale` about its centre, turned with the text. The width is the text's reference width, or the
+/// widest line by the same estimate the text is laid out with; a line is as high as the text and the
+/// lines stand five thirds of a height apart. `colour` is the fill, or the paper's white.
+fn text_mask(text: &Annotation, scale: f64, colour: Option<u32>) -> Option<Annotation> {
+    let Annotation::Text {
+        position,
+        height,
+        rotation,
+        content,
+        normal,
+        width_factor,
+        anchor,
+        block_width,
+        line_spacing,
+        ..
+    } = text
+    else {
+        return None;
+    };
+    let lines = content.split('\n').collect::<Vec<_>>();
+    let widest = lines
+        .iter()
+        .map(|l| crate::pvec::dwg_acadrust::run_advance(l))
+        .fold(0.0, f64::max)
+        * height
+        * width_factor;
+    let width = if *block_width > 0.0 {
+        *block_width
+    } else {
+        widest
+    };
+    let rows = lines.len() as f64;
+    let tall = height + (rows - 1.0) * height * line_spacing * 5.0 / 3.0;
+    let (x0, x1) = (-anchor.0 * width, (1.0 - anchor.0) * width);
+    let (y0, y1) = match anchor.1 {
+        TextAnchorV::Top => (-tall, 0.0),
+        TextAnchorV::Middle => (-tall / 2.0, tall / 2.0),
+        _ => (0.0, tall),
+    };
+    let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let (hw, hh) = ((x1 - x0) / 2.0 * scale, (y1 - y0) / 2.0 * scale);
+    if !(hw > 0.0 && hh > 0.0 && hw.is_finite() && hh.is_finite()) {
+        return None;
+    }
+    let (s, c) = rotation.sin_cos();
+    let corner = |dx: f64, dy: f64| {
+        let (x, y) = (cx + dx, cy + dy);
+        RawVertex {
+            x: position[0] + x * c - y * s,
+            y: position[1] + x * s + y * c,
+            bulge: 0.0,
+        }
+    };
+    Some(Annotation::Fill {
+        rings: vec![vec![
+            corner(-hw, -hh),
+            corner(hw, -hh),
+            corner(hw, hh),
+            corner(-hw, hh),
+        ]],
+        elevation: position[2],
+        normal: *normal,
+        pattern: None,
+        rgba: colour.unwrap_or(0xFFFF_FFFF),
+        unread_loops: 0,
+        pattern_lines: Vec::new(),
+    })
+}
+
 /// The ACAD_SORTENTS tables a conversion has asked the provider for, one per block, asked once.
 struct SortTables(BTreeMap<String, BTreeMap<crate::cad::ItemHandle, u64>>);
 
@@ -4520,7 +4627,7 @@ fn line_leaves<P: DwgProvider>(
     for f in leaves {
         let class = f.entity.provenance.class_name.as_str();
         if !matches!(f.entity.geometry, RawGeometry::Unmapped { .. })
-            || !matches!(class, "LEADER" | "MULTILEADER" | "TOLERANCE")
+            || !matches!(class, "LEADER" | "MULTILEADER" | "TOLERANCE" | "WIPEOUT")
         {
             continue;
         }

@@ -606,6 +606,65 @@ impl AcadrustProvider {
             .collect()
     }
 
+    /// The frame of a wipeout as one closed polyline (#1743).
+    fn annotation_lines_wipeout(&self, w: &acr::entities::Wipeout) -> Vec<RawGeometry> {
+        self.wipeout_ring(w)
+            .map(|ring| {
+                let points: Vec<Point3> = ring
+                    .iter()
+                    .map(|v| [v.x, v.y, w.insertion_point.z])
+                    .collect();
+                stroke(&points, true).into_iter().collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The outline of a wipeout in the drawing's coordinates, counter-clockwise or as stored (#1743).
+    /// The clip boundary is in pixel units, read as an IMAGE's is (top-left origin, y down, an edge is
+    /// a stored vertex plus one half), so a point is the insertion point plus `u` by its x and a half
+    /// and `v` by what is left of the height going up. Two
+    /// vertices are opposite corners of a rectangle. A wipeout with its clip off is the whole
+    /// picture. `None` for one that is switched off, or whose boundary is not a region.
+    fn wipeout_ring(&self, w: &acr::entities::Wipeout) -> Option<Vec<RawVertex>> {
+        use acr::entities::WipeoutDisplayFlags as F;
+        if !w.flags.contains(F::SHOW_IMAGE) {
+            return None;
+        }
+        let corners: Vec<[f64; 2]> = if w.clipping_enabled && w.clip_boundary_vertices.len() >= 2 {
+            let v: Vec<[f64; 2]> = w
+                .clip_boundary_vertices
+                .iter()
+                .map(|p| [p.x, p.y])
+                .collect();
+            if v.len() == 2 {
+                vec![
+                    [v[0][0], v[0][1]],
+                    [v[1][0], v[0][1]],
+                    [v[1][0], v[1][1]],
+                    [v[0][0], v[1][1]],
+                ]
+            } else {
+                v
+            }
+        } else {
+            let (sx, sy) = (w.size.x - 0.5, w.size.y - 0.5);
+            vec![[-0.5, -0.5], [sx, -0.5], [sx, sy], [-0.5, sy]]
+        };
+        let ring: Vec<RawVertex> = corners
+            .iter()
+            .map(|c| {
+                // Top-left origin, y down, as an IMAGE's clip is read (dwg_image.rs).
+                let (a, b) = (c[0] + 0.5, w.size.y - (c[1] + 0.5));
+                RawVertex {
+                    x: w.insertion_point.x + w.u_vector.x * a + w.v_vector.x * b,
+                    y: w.insertion_point.y + w.u_vector.y * a + w.v_vector.y * b,
+                    bulge: 0.0,
+                }
+            })
+            .collect();
+        (ring.len() >= 3 && ring.iter().all(|v| v.x.is_finite() && v.y.is_finite())).then_some(ring)
+    }
+
     /// The unit of the drawing's coordinates, read from the header's `$INSUNITS`.
     ///
     /// Header only: no inference from the coordinates and no default. The value is
@@ -1155,6 +1214,25 @@ impl DwgProvider for AcadrustProvider {
         Ok(out)
     }
 
+    fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
+        let EntityType::MText(m) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let scale = if m.background_scale.is_finite() && m.background_scale >= 1.0 {
+            m.background_scale
+        } else {
+            1.5
+        };
+        match m.background_fill_flags {
+            0 => None,
+            f if f & 2 != 0 => Some((scale, None)),
+            _ => {
+                let (r, g, b) = m.background_color.rgb()?;
+                Some((scale, Some(u32::from_be_bytes([r, g, b, 255]))))
+            }
+        }
+    }
+
     fn sort_handles(
         &self,
         scope: &EntityScope,
@@ -1487,6 +1565,9 @@ impl DwgProvider for AcadrustProvider {
                 let (h, gap) = self.tolerance_size(t);
                 out = tolerance_frame(t, h, gap);
             }
+            // WIPEOUTFRAME is not read from the header yet, so the frame is drawn as AutoCAD's
+            // own default (1: shown and plotted) has it.
+            Some(EntityType::Wipeout(w)) => out = self.annotation_lines_wipeout(w),
             _ => {}
         }
         out
@@ -1753,6 +1834,19 @@ impl DwgProvider for AcadrustProvider {
                             })
                             .collect()
                     },
+                })
+            }
+            EntityType::Wipeout(w) => {
+                let ring = self.wipeout_ring(w)?;
+                Some(Annotation::Fill {
+                    elevation: w.insertion_point.z,
+                    rings: vec![ring],
+                    normal: [0.0, 0.0, 1.0],
+                    pattern: None,
+                    // The paper colour. The plot style table never touches it.
+                    rgba: 0xFFFF_FFFF,
+                    unread_loops: 0,
+                    pattern_lines: Vec::new(),
                 })
             }
             EntityType::Solid(s) => {
