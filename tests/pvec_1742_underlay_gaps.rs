@@ -66,7 +66,8 @@ fn write_pdf(dir: &Path, name: &str, operations: Vec<Operation>, layers: bool) {
     );
     let mut catalog = dictionary! { "Type" => "Catalog", "Pages" => pages };
     if layers {
-        let layer = doc.add_object(dictionary! { "Type" => "OCG", "Name" => Object::string_literal("Walls") });
+        let layer = doc
+            .add_object(dictionary! { "Type" => "OCG", "Name" => Object::string_literal("Walls") });
         catalog.set(
             "OCProperties",
             dictionary! {
@@ -104,7 +105,8 @@ fn add_underlay(doc: &mut CadDocument, file: &str, set: impl FnOnce(&mut Underla
     let mut def = UnderlayDefinition::pdf(file, "1");
     def.handle = doc.allocate_handle();
     let handle = def.handle;
-    doc.objects.insert(handle, ObjectType::UnderlayDefinition(def));
+    doc.objects
+        .insert(handle, ObjectType::UnderlayDefinition(def));
     let mut e = Underlay::new(UnderlayType::Pdf);
     e.definition_handle = handle;
     e.insertion_point = Vector3::new(50.0, 50.0, 0.0);
@@ -139,7 +141,11 @@ fn plot(tag: &str, dir: &Path, bytes: &[u8]) -> (Vec<String>, Vec<[f64; 3]>, usi
     let (mut colours, mut strokes) = (Vec::new(), 0);
     for o in &ops {
         match o.operator.as_str() {
-            "RG" => colours.push([real(&o.operands[0]), real(&o.operands[1]), real(&o.operands[2])]),
+            "RG" => colours.push([
+                real(&o.operands[0]),
+                real(&o.operands[1]),
+                real(&o.operands[2]),
+            ]),
             "G" => {
                 let g = real(&o.operands[0]);
                 colours.push([g, g, g]);
@@ -176,8 +182,14 @@ fn issue_1742_a_page_stroke_keeps_its_own_colour() {
     let bytes = drawing(|d| add_underlay(d, "C:\\Plans\\under.pdf", |_| {}));
     let (_, colours, strokes) = plot("colour", &dir, &bytes);
     assert_eq!(strokes, 2, "{colours:?}");
-    assert!(has(&colours, [1.0, 0.0, 0.0]), "red is missing: {colours:?}");
-    assert!(has(&colours, [0.0, 0.0, 1.0]), "blue is missing: {colours:?}");
+    assert!(
+        has(&colours, [1.0, 0.0, 0.0]),
+        "red is missing: {colours:?}"
+    );
+    assert!(
+        has(&colours, [0.0, 0.0, 1.0]),
+        "blue is missing: {colours:?}"
+    );
 }
 
 #[test]
@@ -221,7 +233,9 @@ fn issue_1742_a_pdf_with_layers_says_its_layer_overrides_are_not_applied() {
     let (notes, _, strokes) = plot("layers", &dir, &bytes);
     assert_eq!(strokes, 1, "the page is still drawn, every layer on");
     assert!(
-        notes.iter().any(|n| n == "underlay-layers-not-applied under.pdf"),
+        notes
+            .iter()
+            .any(|n| n == "underlay-layers-not-applied under.pdf"),
         "{notes:?}"
     );
 }

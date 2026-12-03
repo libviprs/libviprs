@@ -159,13 +159,13 @@ pub use pdf_vector::{
     extract_page_paths_from_bytes,
 };
 pub use provider::{
-    Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
-    EntityScope, EntityStyle, Facet, FacetCap, FacetSource, ImageFrame, InstancePath, InstanceStep,
-    LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState,
-    OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError,
-    RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
-    SourceTransform, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind, ViewportClip,
-    ViewportEntity, XrefAttachment,
+    Annotation, ArrayGrid, AttachmentKind, Availability, BlockRef, DwgProvider, EntityCursor,
+    EntityFacts, EntityScope, EntityStyle, Facet, FacetCap, FacetSource, ImageFrame, InstancePath,
+    InstanceStep, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState,
+    NamedLayerState, OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps,
+    ProviderError, RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype,
+    SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind,
+    ViewportClip, ViewportEntity, XrefAttachment,
 };
 pub use text_policy::{
     DwgTextCounts, PdfTextOperatorCounts, TextFontOutcome, TextReport, shx_outcome,

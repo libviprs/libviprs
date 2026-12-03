@@ -147,11 +147,11 @@ use crate::pvec::writer::{
     open_geometry,
 };
 use crate::pvec::{
-    Annotation, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity, FidelityClass,
-    LayerStateRule, LayoutKind, Limit, LimitError, PolicyReason, ProvenanceStub, ProviderError,
-    RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits, SourceUnit,
-    SpaceSelection, UnderlayKind, ViewProfile, ViewProfileError, ViewportClip, ViewportClipping,
-    ViewportEntity, ViewportFreezeRule, select_layout,
+    Annotation, AttachmentKind, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity,
+    FidelityClass, LayerStateRule, LayoutKind, Limit, LimitError, PolicyReason, ProvenanceStub,
+    ProviderError, RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits,
+    SourceUnit, SpaceSelection, UnderlayKind, ViewProfile, ViewProfileError, ViewportClip,
+    ViewportClipping, ViewportEntity, ViewportFreezeRule, select_layout,
 };
 use crate::pvec::{LeafPaint, Normalized2DGeometry, ViewedEntity};
 use crate::sync_queue::bounded;
@@ -2581,7 +2581,11 @@ impl<'a> PvecConversion<'a> {
                 // lineweight, so a polyline's own width laid over it below still wins (#1723).
                 let monochrome = self.monochrome;
                 // The ACI the stroke is drawn in, through BYLAYER and BYBLOCK; a true colour has none.
-                let effective_aci = match paint_of(&leaf_key_of(&raw.provenance)) {
+                let own_paint = underlay_stroke_paint(&raw);
+                let effective_aci = match own_paint
+                    .as_ref()
+                    .or_else(|| paint_of(&leaf_key_of(&raw.provenance)))
+                {
                     Some(LeafPaint::Colour(SourceColour::Aci(i))) if table.is_some() => Some(*i),
                     _ => None,
                 };
@@ -3197,7 +3201,7 @@ impl<'a> PvecConversion<'a> {
                         };
                         // A carrier is never drawn, so it has no colour either.
                         let leaf_paint = if components.stroke_paint && pending.is_none() {
-                            paint_of(&leaf_key_of(&raw.provenance)).copied()
+                            own_paint.or_else(|| paint_of(&leaf_key_of(&raw.provenance)).copied())
                         } else {
                             None
                         };
@@ -4333,12 +4337,36 @@ fn underlay_leaves<P: DwgProvider>(
             notes.push(note);
         }
     };
+    // What the underlays of the drawing may take together (#1742).
+    const MAX_UNDERLAYS: usize = 64;
+    const MAX_UNDERLAY_BYTES: u64 = 1 << 30;
+    let (mut read, mut total) = (0usize, 0u64);
     for f in leaves {
+        if !matches!(f.entity.geometry, RawGeometry::Unmapped { .. }) {
+            continue;
+        }
+        // A point cloud or a coordination model is an extended entity whose class the provider names.
+        if f.entity.provenance.class_name == "EXTENDED_ENTITY" {
+            if let Some((kind, file)) = f
+                .entity
+                .provenance
+                .handle
+                .and_then(|h| provider.attachment(h))
+            {
+                let name = file.rsplit(['\\', '/']).next().unwrap_or_default();
+                say(match kind {
+                    AttachmentKind::PointCloud => format!("pointcloud-not-drawn {name}"),
+                    AttachmentKind::CoordinationModel => {
+                        format!("coordination-model-not-drawn {name}")
+                    }
+                });
+            }
+            continue;
+        }
         if !matches!(
             f.entity.provenance.class_name.as_str(),
             "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY"
-        ) || !matches!(f.entity.geometry, RawGeometry::Unmapped { .. })
-        {
+        ) {
             continue;
         }
         let Some(fact) = f
@@ -4361,19 +4389,31 @@ fn underlay_leaves<P: DwgProvider>(
             (UnderlayKind::Dgn, _) => say(format!("underlay-dgn-not-drawn {name}")),
             (UnderlayKind::Pdf, _) if fact.unloaded => say(format!("underlay-not-found {name}")),
             (UnderlayKind::Pdf, None) => say(format!("underlay-not-drawn {name}")),
+            (UnderlayKind::Pdf, Some(_)) if read >= MAX_UNDERLAYS || total > MAX_UNDERLAY_BYTES => {
+                say(format!("underlay-over-limits {name}"));
+            }
             (UnderlayKind::Pdf, Some(map)) => match underlay::draw(dir, &fact, map) {
                 Ok(drawn) => {
+                    read += 1;
+                    total += drawn.bytes;
                     if drawn.left_out {
                         say(format!("underlay-content-not-drawn {name}"));
                     }
-                    lines.extend(drawn.lines.into_iter().map(|geometry| {
+                    if drawn.layers {
+                        say(format!("underlay-layers-not-applied {name}"));
+                    }
+                    lines.extend(drawn.lines.into_iter().map(|(geometry, [r, g, b])| {
                         f.carrying(RawEntity {
                             geometry,
                             provenance: f.entity.provenance.clone(),
-                            style: f.entity.style.clone(),
+                            style: EntityStyle {
+                                colour: SourceFact::Present(SourceColour::True { r, g, b }),
+                                ..f.entity.style.clone()
+                            },
                         })
                     }));
                 }
+                Err(underlay::Refused::OverLimits) => say(format!("underlay-over-limits {name}")),
                 Err(underlay::Refused::NotFound) => say(format!("underlay-not-found {name}")),
                 Err(underlay::Refused::Page) => {
                     say(format!("underlay-page-not-found {name} {}", fact.page));
@@ -4383,6 +4423,17 @@ fn underlay_leaves<P: DwgProvider>(
         }
     }
     (lines, notes)
+}
+
+/// The colour a stroke of a PDF underlay's page carries (#1742): the page's own, which the view pass
+/// does not know, so it is not asked.
+fn underlay_stroke_paint(raw: &RawEntity) -> Option<LeafPaint> {
+    match (raw.provenance.class_name.as_str(), &raw.style.colour) {
+        ("PDFUNDERLAY", SourceFact::Present(c @ SourceColour::True { .. })) => {
+            Some(LeafPaint::Colour(*c))
+        }
+        _ => None,
+    }
 }
 
 /// A leaf's geometry in the least room that gives back the same [`RawGeometry`], bit for bit: a line,
