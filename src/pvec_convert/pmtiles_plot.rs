@@ -300,6 +300,27 @@ impl<'a> PmTilesPlot<'a> {
         self
     }
 
+    /// Every file the drawing names, where the lookup found each and what the loader makes of it,
+    /// with the notes a plot would carry for them (#1746). Nothing is written.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError`](crate::pvec::ProviderError) when the drawing does not open.
+    pub fn references(&self) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
+        self.references_with::<crate::pvec::dwg_acadrust::AcadrustProvider>()
+    }
+
+    /// As [`references`](Self::references), with provider `P`.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError`](crate::pvec::ProviderError) when the drawing does not open.
+    pub fn references_with<P: crate::pvec::DwgProvider>(
+        &self,
+    ) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
+        super::references::open_and_collect::<P>(self.source, None, None, true)
+    }
+
     /// Writes the archives with provider `P`.
     ///
     /// # Errors
