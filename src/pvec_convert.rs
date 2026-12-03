@@ -346,6 +346,8 @@ pub struct PvecConversion<'a> {
     xref_note: Arc<Mutex<xref::XrefNote>>,
     /// The directory a DWG IMAGE's file is read from (#1667); `None` places no image.
     images: Option<PathBuf>,
+    /// The directory the shape, font and linetype shape files a drawing names are read from (#1751).
+    fonts: Option<PathBuf>,
     /// A polyline with arc sides is written one record per side (#1717), for a caller (the PDF
     /// plot) that draws the sides and has no use for the polyline as one composite curve, which
     /// PVec's writer refuses (`WRT-08`). Off, a conversion keeps the stored geometry strict.
@@ -473,6 +475,7 @@ impl<'a> PvecConversion<'a> {
             xrefs: Vec::new(),
             xref_note: Arc::default(),
             images: None,
+            fonts: None,
             arc_sides: false,
             ole_previews: false,
         }
@@ -489,6 +492,14 @@ impl<'a> PvecConversion<'a> {
     #[must_use]
     pub fn images(mut self, dir: impl Into<PathBuf>) -> Self {
         self.images = Some(dir.into());
+        self
+    }
+
+    /// Look the shape files a drawing names (a SHAPE's, a complex linetype's) up in `dir`, by the
+    /// lookup of [`images`](Self::images) (#1751). Without it no shape is drawn and the plot says so.
+    #[must_use]
+    pub fn fonts(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.fonts = Some(dir.into());
         self
     }
 

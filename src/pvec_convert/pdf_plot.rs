@@ -66,6 +66,7 @@ pub struct PdfPlot<'a> {
     texts: bool,
     fills: bool,
     images: Option<PathBuf>,
+    fonts: Option<PathBuf>,
     ole_previews: bool,
     all_layers: bool,
     embedded_font: bool,
@@ -92,6 +93,7 @@ impl<'a> PdfPlot<'a> {
             texts: false,
             fills: false,
             images: None,
+            fonts: None,
             ole_previews: false,
             all_layers: false,
             embedded_font: true,
@@ -195,7 +197,15 @@ impl<'a> PdfPlot<'a> {
         self
     }
 
-/// Every file the drawing names, where the lookup found each and what the loader makes of it,
+    /// Look the shape, font and linetype shape files a drawing names up in `dir`, as
+    /// [`PvecConversion::fonts`] does (#1751).
+    #[must_use]
+    pub fn fonts(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.fonts = Some(dir.into());
+        self
+    }
+
+    /// Every file the drawing names, where the lookup found each and what the loader makes of it,
     /// with the notes a plot would carry for them (#1746). Nothing is written.
     ///
     /// # Errors
@@ -442,6 +452,9 @@ impl<'a> PdfPlot<'a> {
             conversion.carried = opened;
             if let Some(dir) = &self.images {
                 conversion = conversion.images(dir.clone());
+            }
+            if let Some(dir) = &self.fonts {
+                conversion = conversion.fonts(dir.clone());
             }
             if let Some(limits) = self.limits {
                 conversion = conversion.limits(limits);
