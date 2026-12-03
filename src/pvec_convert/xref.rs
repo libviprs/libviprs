@@ -629,6 +629,10 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
         self.host.text_background(handle)
     }
 
+    fn hatch_background(&self, handle: ItemHandle) -> Option<u32> {
+        self.host.hatch_background(handle)
+    }
+
     fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
         self.host.underlay(handle)
     }

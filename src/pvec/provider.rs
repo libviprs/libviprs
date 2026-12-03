@@ -1613,6 +1613,15 @@ pub trait DwgProvider {
         None
     }
 
+    /// The solid colour a hatch has under its pattern (#1763), as RGBA, from its
+    /// HATCHBACKGROUNDCOLOR XDATA. `None` when it has none.
+    ///
+    /// The default says there is none.
+    fn hatch_background(&self, handle: ItemHandle) -> Option<u32> {
+        let _ = handle;
+        None
+    }
+
     /// The draw order the block's ACAD_SORTENTS table gives (#1747): an entity's handle to its sort
     /// handle. An entity with no entry sorts by its own handle. Empty when the block has no table.
     ///

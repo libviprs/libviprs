@@ -950,7 +950,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1766 adds 5: the `issue_1749_pin_*` cells of `tests/pvec_1749_proxy.rs`, which plot a drawing written in memory into a temp dir. It said 1724 before this line moved.
 /// #1744 adds 13: the `tests/pvec_1744_fonts.rs` cells that plot a drawing with a fonts directory in a temp dir, and the two `tests/plot_files_1744_fonts.rs` cells that store the fonts default. It said 1729 before this line moved.
 /// #1751 adds 10: the `tests/pvec_1751_shapes.rs` cells that plot a drawing with a shape file in a temp dir. It said 1742 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1752;
+/// #1763 adds 9: the `tests/pvec_1763_frame_dimtfill_hatchbg.rs` cells that plot a drawing into a temp dir. It said 1752 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1761;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {

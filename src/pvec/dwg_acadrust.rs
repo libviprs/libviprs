@@ -609,6 +609,20 @@ impl AcadrustProvider {
 
     /// The frame of a wipeout as one closed polyline (#1743).
     fn annotation_lines_wipeout(&self, w: &acr::entities::Wipeout) -> Vec<RawGeometry> {
+        // WIPEOUTFRAME lives in the WIPEOUTVARIABLES object: 1 shown and plotted, 0 hidden, 2 shown
+        // on screen but not plotted. A drawing with no such object has AutoCAD's default, 1 (#1763).
+        let mode = self
+            .doc
+            .objects
+            .values()
+            .find_map(|o| match o {
+                acr::objects::ObjectType::WipeoutVariables(v) => Some(v.display_frame),
+                _ => None,
+            })
+            .unwrap_or(1);
+        if mode != 1 {
+            return Vec::new();
+        }
         self.wipeout_ring(w)
             .map(|ring| {
                 let points: Vec<Point3> = ring
@@ -1216,7 +1230,30 @@ impl DwgProvider for AcadrustProvider {
     }
 
     fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
-        let EntityType::MText(m) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+        let entity = self.doc.get_entity(acr::Handle::new(handle.get()))?;
+        // A dimension's text fill (#1763): DIMTFILL 1 is the drawing's background, 2 is DIMTFILLCLR.
+        // The box grows by the dimension gap on every side, which is 1.5 for the default style.
+        if let EntityType::Dimension(d) = entity {
+            let b = d.base();
+            let style = self.doc.dim_styles.get(&b.style_name)?;
+            let scale = if style.dimtxt > 0.0 && style.dimgap.is_finite() {
+                1.0 + 2.0 * style.dimgap.abs() / style.dimtxt
+            } else {
+                1.5
+            };
+            return match style.dimtfill {
+                1 => Some((scale, None)),
+                2 => {
+                    let c = style
+                        .dimtfillclr_true_color
+                        .unwrap_or_else(|| acr::Color::from_index(style.dimtfillclr));
+                    let (r, g, b) = c.rgb()?;
+                    Some((scale, Some(u32::from_be_bytes([r, g, b, 255]))))
+                }
+                _ => None,
+            };
+        }
+        let EntityType::MText(m) = entity else {
             return None;
         };
         let scale = if m.background_scale.is_finite() && m.background_scale >= 1.0 {
@@ -1232,6 +1269,20 @@ impl DwgProvider for AcadrustProvider {
                 Some((scale, Some(u32::from_be_bytes([r, g, b, 255]))))
             }
         }
+    }
+
+    fn hatch_background(&self, handle: ItemHandle) -> Option<u32> {
+        let EntityType::Hatch(h) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        // XDATA app HATCHBACKGROUNDCOLOR holds one 1071 value: 0xC2 in the top byte (a true colour),
+        // then red, green and blue. Any other tag byte is not read (#1763).
+        let record = h.common.extended_data.get_record("HATCHBACKGROUNDCOLOR")?;
+        let value = record.values.iter().find_map(|v| match v {
+            acr::xdata::XDataValue::Integer32(i) => Some(*i as u32),
+            _ => None,
+        })?;
+        (value >> 24 == 0xC2).then_some((value << 8) | 0xFF)
     }
 
     fn sort_handles(
@@ -1983,8 +2034,6 @@ impl DwgProvider for AcadrustProvider {
                 let (h, gap) = self.tolerance_size(t);
                 out = tolerance_frame(t, h, gap);
             }
-            // WIPEOUTFRAME is not read from the header yet, so the frame is drawn as AutoCAD's
-            // own default (1: shown and plotted) has it.
             Some(EntityType::Wipeout(w)) => out = self.annotation_lines_wipeout(w),
             _ => {}
         }

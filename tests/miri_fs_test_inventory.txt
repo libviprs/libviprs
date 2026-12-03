@@ -1995,3 +1995,12 @@ annotated   fs-detected  tests/pvec_1751_shapes.rs::complex_linetype_text_along_
 annotated   fs-detected  tests/pvec_1751_shapes.rs::shape_entity_stroked
 annotated   fs-detected  tests/pvec_1751_shapes.rs::shape_entity_takes_its_width_factor_and_rotation
 annotated   fs-detected  tests/pvec_1751_shapes.rs::shape_file_missing_noted
+annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_a_hatch_background_colour_is_a_fill_under_the_pattern
+annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_a_hatch_background_is_white_in_a_monochrome_plot
+annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_a_pattern_hatch_without_a_background_has_no_fill
+annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_dimtfill_0_draws_no_box
+annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_dimtfill_1_blanks_a_paper_box_before_the_text
+annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_dimtfill_2_blanks_in_dimtfillclr
+annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_wipeoutframe_0_draws_no_frame
+annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_wipeoutframe_1_draws_the_frame
+annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_wipeoutframe_2_is_not_plotted
