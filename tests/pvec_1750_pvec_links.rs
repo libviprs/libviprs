@@ -110,6 +110,7 @@ fn convert(
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1750_a_linked_line_is_an_entity_link_record() {
     let (out, stream) = convert(
         drawing(""),
@@ -150,6 +151,7 @@ fn issue_1750_a_linked_line_is_an_entity_link_record() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1750_the_records_ascend_whatever_order_the_links_were_made_in() {
     let paper: Vec<EntityType> = (0..6)
         .map(|n| {
@@ -172,6 +174,7 @@ fn issue_1750_the_records_ascend_whatever_order_the_links_were_made_in() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1750_a_relative_link_is_joined_to_an_http_base_in_the_record() {
     let (_, stream) = convert(
         drawing("https://plans.example.com/set/"),
@@ -186,6 +189,7 @@ fn issue_1750_a_relative_link_is_joined_to_an_http_base_in_the_record() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1750_a_refused_scheme_writes_no_record_and_says_so() {
     let (out, stream) = convert(
         drawing(""),
@@ -217,6 +221,7 @@ fn issue_1750_a_refused_scheme_writes_no_record_and_says_so() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1750_an_address_with_a_space_is_left_out_of_the_pvec_and_counted() {
     let (out, stream) = convert(
         drawing(""),
@@ -240,6 +245,7 @@ fn issue_1750_an_address_with_a_space_is_left_out_of_the_pvec_and_counted() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1750_a_conversion_that_did_not_ask_for_links_writes_no_stream_28() {
     let paper = || vec![linked(10.0, 10.0, 90.0, 10.0, "https://example.com", "")];
     let (out, stream) = convert(drawing(""), paper(), "default", None);
@@ -252,6 +258,7 @@ fn issue_1750_a_conversion_that_did_not_ask_for_links_writes_no_stream_28() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1750_a_sheet_with_no_links_writes_no_stream_28_even_when_asked() {
     let (_, stream) = convert(
         drawing(""),
