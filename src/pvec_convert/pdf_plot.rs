@@ -198,6 +198,13 @@ impl<'a> PdfPlot<'a> {
         self
     }
 
+    /// Write each entity's hyperlink as a `/Link` annotation (#1750). The plot does not read them yet.
+    #[must_use]
+    pub fn hyperlinks(self, on: bool) -> Self {
+        let _ = on;
+        self
+    }
+
     /// Draw a stroke thinner than `mm` as the thinnest line (`0 w`), as the owner's plotted PDF does
     /// for every line under some width. Off (0) by default.
     #[must_use]
