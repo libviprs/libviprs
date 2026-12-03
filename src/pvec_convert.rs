@@ -69,6 +69,7 @@ mod pdf_hatch;
 mod pdf_plot;
 pub use pdf_plot::{PdfPlot, PdfPlotOutput};
 mod references;
+mod shapes;
 pub use references::{MAX_NOTES, PlotReferences, ReferencedFile, SupportKind};
 #[cfg(feature = "pvec-raster")]
 mod pdf;
@@ -915,6 +916,7 @@ impl<'a> PvecConversion<'a> {
         let built = Arc::new(ModelPass::build(
             provider,
             self.ole_previews,
+            self.fonts.as_deref(),
             through,
             view_profile,
             model,
@@ -954,6 +956,7 @@ impl<'a> PvecConversion<'a> {
             plot_style,
             plot_settings,
             images,
+            fonts,
             arc_sides,
             ole_previews,
             ..
@@ -1456,7 +1459,13 @@ impl<'a> PvecConversion<'a> {
                 &mut LineageStore::new(),
             )
             .map_err(PvecConvertError::Flatten)?;
-        let (mut flat_lines, leader_lines) = line_leaves(provider, &flat.entities);
+        let (mut flat_lines, mut leader_lines) = line_leaves(provider, &flat.entities);
+        // A SHAPE's strokes and the shape elements of complex linetypes (#1751).
+        let mut shape_ctx = shapes::ShapeCtx::new(fonts.as_deref());
+        let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx);
+        let (shape_texts, shape_inherits) = (symbols.texts, symbols.inherits);
+        flat_lines.extend(symbols.leaves);
+        leader_lines.extend(symbols.replaced);
         // An OLE2FRAME's preview, when the caller asked for it (#1705): its lines join the leader
         // lines, and the rest of it waits here for its own leaf.
         let mut ole_drawn: BTreeMap<LeafKey, ole_preview::OleDrawn> = BTreeMap::new();
@@ -1469,19 +1478,29 @@ impl<'a> PvecConversion<'a> {
         // The leaves the profile kept. The view pass decides visibility and the flatten pass owns
         // the composed maps, so a flattened leaf is drawn when the view pass kept the same one.
         // Each is kept with its effective layer, which the layer stream names (#1633).
-        let kept: BTreeMap<(Option<u64>, String, String), String> = view
+        let mut kept: BTreeMap<(Option<u64>, String, String), String> = view
             .included
             .iter()
             .map(|e| (leaf_key(e), e.effective_layer.clone()))
             .collect();
         // The colour each kept leaf is drawn in, found by the view pass (#1638); what a viewport
         // shows is read from the model's own pass below.
-        let paints: BTreeMap<(Option<u64>, String, String), LeafPaint> = view
+        let mut paints: BTreeMap<(Option<u64>, String, String), LeafPaint> = view
             .included
             .iter()
             .map(|v| (leaf_key(v), v.paint))
             .collect();
         drop(view.included);
+        // A text element of a complex linetype is drawn on the layer and in the colour of the entity
+        // whose linetype it is (#1751).
+        for (new, host) in &shape_inherits {
+            if let Some(layer) = kept.get(host).cloned() {
+                kept.insert(new.clone(), layer);
+            }
+            if let Some(paint) = paints.get(host).copied() {
+                paints.insert(new.clone(), paint);
+            }
+        }
         // A DIMENSION the view pass expanded as an INSERT of its block has no row of its own
         // (#1658), so the report counts them under `DIMENSION.expanded`.
         let dimensions_expanded: u64 = view
@@ -1610,6 +1629,11 @@ impl<'a> PvecConversion<'a> {
                 &layout.name,
             )?;
             over("model pass", self.carried.saturating_add(built.held))?;
+            for n in &built.notes {
+                if !shape_ctx.notes.contains(n) {
+                    shape_ctx.notes.push(n.clone());
+                }
+            }
             pass = Some(built);
             if drawn
                 .iter()
@@ -2953,7 +2977,11 @@ impl<'a> PvecConversion<'a> {
                                 Some(via) if class == "ATTDEF" => {
                                     provider.inserted_attribute(h, via.insert_handle)
                                 }
-                                _ => provider.annotation(h),
+                                _ => shape_texts
+                                    .get(&h.get())
+                                    .or_else(|| pass.as_ref().and_then(|p| p.texts.get(&h.get())))
+                                    .cloned()
+                                    .or_else(|| provider.annotation(h)),
                             })
                             .ok_or("it draws nothing the provider can report")
                             .and_then(|a| annotation::map(f, a, &keep, cut_to)),
@@ -3365,6 +3393,11 @@ impl<'a> PvecConversion<'a> {
         let encountered = next_id;
         if ole_off > 0 {
             picture_notes.push(format!("ole-previews-off {ole_off}"));
+        }
+        for n in shape_ctx.notes {
+            if !picture_notes.contains(&n) {
+                picture_notes.push(n);
+            }
         }
         let sheet = sheet.map(|mut s| {
             s.summary.notes.extend(picture_notes);
@@ -4599,6 +4632,10 @@ pub(crate) struct ModelPass {
     decisions: Decisions,
     /// What the OLE2FRAME leaves among them draw besides lines (#1705).
     ole: BTreeMap<LeafKey, ole_preview::OleDrawn>,
+    /// What the shape files of its SHAPEs and complex linetypes gave (#1751).
+    notes: Vec<String>,
+    /// What the text elements of complex linetypes say, by the handle of their carrier (#1751).
+    texts: BTreeMap<u64, crate::pvec::Annotation>,
     /// The flattened leaves the profile keeps.
     shown: usize,
     /// What the pass holds, in bytes, counted from what it built.
@@ -4646,6 +4683,7 @@ impl ModelPass {
     fn build<P: DwgProvider>(
         provider: &P,
         ole_previews: bool,
+        fonts: Option<&Path>,
         key: ViewProfile,
         view_profile: &ViewProfile,
         model: &crate::pvec::LayoutState,
@@ -4699,7 +4737,27 @@ impl ModelPass {
                 &mut LineageStore::new(),
             )
             .map_err(|e| refused(PvecConvertError::Flatten(e)))?;
-        let (mut lines, leader_lines) = line_leaves(provider, &flat.entities);
+        let (mut lines, mut leader_lines) = line_leaves(provider, &flat.entities);
+        let mut shape_ctx = shapes::ShapeCtx::new(fonts);
+        let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx);
+        let texts = symbols.texts;
+        for (new, host) in &symbols.inherits {
+            if let Some(r) = decisions.row(host) {
+                let (path, layer, paint) = (r.path, r.layer, r.paint);
+                let class = decisions.name("TEXT");
+                decisions.rows.push(Row {
+                    has_handle: true,
+                    handle: new.0.unwrap_or(0),
+                    path,
+                    class,
+                    layer,
+                    paint,
+                });
+            }
+        }
+        decisions.rows.sort_by_key(Row::key);
+        lines.extend(symbols.leaves);
+        leader_lines.extend(symbols.replaced);
         let mut ole = BTreeMap::new();
         if ole_previews {
             let (ole_lines, drawn) = ole_leaves(provider, &flat.entities);
@@ -4846,6 +4904,8 @@ impl ModelPass {
             styles,
             decisions,
             ole,
+            notes: shape_ctx.notes,
+            texts,
             shown,
             held,
         })

@@ -12,12 +12,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use acadrust::entities::{Line, Shape, Text};
+use acadrust::entities::{Line, LwPolyline, Shape, Text};
 use acadrust::objects::ObjectType;
 use acadrust::tables::{
     LineType, LineTypeComplexContent, LineTypeComplexData, LineTypeElement, TextStyle,
 };
-use acadrust::types::{Handle, Vector3};
+use acadrust::types::{Handle, Vector2, Vector3};
 use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
 use libviprs::pvec::dwg_acadrust::AcadrustProvider;
@@ -342,6 +342,60 @@ fn complex_linetype_shape_is_scaled_and_turned_and_offset() {
     let e = extent(&first);
     for (got, want) in e.iter().zip([27.0, 103.0, 31.0, 107.0]) {
         assert!((got - want).abs() < 0.01, "{e:?}");
+    }
+}
+
+/// The 20 period shape linetype on a polyline through `points`, with PLINEGEN as given.
+fn polyline_fence(points: &[[f64; 2]], plinegen: bool) -> Vec<u8> {
+    drawing(|doc| {
+        let style = shape_style(doc);
+        let mut lt = LineType::new("FENCELINE1");
+        lt.elements = vec![
+            LineTypeElement::dash(10.0),
+            complex(LineTypeComplexContent::Shape { shape_number: 1 }, style, 1.0, 0.0, [0.0, 0.0]),
+            LineTypeElement::space(10.0),
+        ];
+        doc.line_types.add(lt).unwrap();
+        let mut p = LwPolyline::new();
+        for q in points {
+            p.add_point_with_bulge(Vector2::new(q[0], q[1]), 0.0);
+        }
+        p.plinegen = plinegen;
+        p.common.linetype = "FENCELINE1".into();
+        on_sheet(doc, EntityType::LwPolyline(p));
+    })
+}
+
+#[test]
+fn complex_linetype_runs_on_round_a_polyline_corner_with_plinegen_on() {
+    let fonts = fonts_dir("lt-corner-fonts", true);
+    let bytes = polyline_fence(&[[20.0, 100.0], [80.0, 100.0], [80.0, 160.0]], true);
+    let p = plot("lt-corner", &bytes, Some(&fonts));
+    // Boxes at 10, 30 and 50 along the first side, and the next at 70, which is 10 up the second
+    // side: turned a quarter, from (80, 110), so x from 78 to 80 and y from 110 to 112.
+    let past: Vec<_> = segments(&p.ops)
+        .into_iter()
+        .filter(|s| s[0][0] > 77.0 && s[0][0] < 81.0 && s[0][1] > 105.0 && s[1][1] < 115.0)
+        .collect();
+    let e = extent(&past);
+    for (got, want) in e.iter().zip([78.0, 110.0, 80.0, 112.0]) {
+        assert!((got - want).abs() < 0.01, "{e:?}");
+    }
+}
+
+#[test]
+fn complex_linetype_is_centred_on_a_plinegen_off_side_like_its_dashes() {
+    let fonts = fonts_dir("lt-centred-fonts", true);
+    let bytes = polyline_fence(&[[20.0, 100.0], [120.0, 100.0]], false);
+    let p = plot("lt-centred", &bytes, Some(&fonts));
+    // A side of 100 fits the 20 period five times with a last gap of 10, so 5 is left over at each
+    // end and the elements sit 5 later than on a line: 15, 35, 55, 75 and 95 along.
+    let mut xs: Vec<f64> = verticals(&p.ops).iter().map(|s| (s[0][0] * 10.0).round() / 10.0).collect();
+    xs.sort_by(f64::total_cmp);
+    let want = [35.0, 37.0, 55.0, 57.0, 75.0, 77.0, 95.0, 97.0, 115.0, 117.0];
+    assert_eq!(xs.len(), want.len(), "{xs:?}");
+    for (g, w) in xs.iter().zip(want) {
+        assert!((g - w).abs() < 0.05, "{xs:?}");
     }
 }
 

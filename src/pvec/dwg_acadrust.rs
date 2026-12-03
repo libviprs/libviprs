@@ -64,12 +64,12 @@ use acr::{DwgReader, DxfReader, EntityType};
 
 use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
 use crate::pvec::provider::{
-    Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
-    EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InstancePath, LayerState,
-    LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState, OleFrame,
-    OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, RawEntity,
-    RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
-    SourceTransform, TextAnchorV, TextStyleRef, ViewportClip, ViewportEntity, XrefAttachment,
+    Annotation, ArrayGrid, Availability, BlockRef, ComplexLinetype, DwgProvider, EntityCursor,
+    EntityFacts, EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InstancePath,
+    LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, LinetypeSymbol,
+    NamedLayerState, OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps,
+    ProviderError, RawEntity, RawGeometry, RawVertex, ShapeFact, SourceColour, SourceFact,
+    SourceLinetype, SourceLineweight, SymbolContent, SourceTransform, TextAnchorV, TextStyleRef, ViewportClip, ViewportEntity, XrefAttachment,
     z_axis_flip,
 };
 use crate::pvec::units::SourceUnit;
@@ -1298,6 +1298,59 @@ impl DwgProvider for AcadrustProvider {
         )
     }
 
+    fn shape_fact(&self, handle: ItemHandle) -> Option<ShapeFact> {
+        let EntityType::Shape(s) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        // The style by name, then by the handle the DWG stores.
+        let style = self.doc.text_styles.get(&s.style_name).or_else(|| {
+            let h = s.style_handle?;
+            self.doc.text_styles.iter().find(|t| t.handle == h)
+        });
+        Some(ShapeFact {
+            position: p3(s.insertion_point),
+            size: s.size,
+            rotation: s.rotation,
+            x_scale: if s.relative_x_scale > 0.0 { s.relative_x_scale } else { 1.0 },
+            oblique: s.oblique_angle,
+            number: u32::try_from(s.shape_number).unwrap_or(0),
+            name: s.shape_name.clone(),
+            file: style.map(|t| t.font_file.clone()).unwrap_or_default(),
+            normal: p3(s.normal),
+        })
+    }
+
+    fn complex_linetype(&self, name: &str) -> Option<ComplexLinetype> {
+        use acr::tables::LineTypeComplexContent as C;
+        let lt = self.doc.line_types.get(name)?;
+        let (mut at, mut symbols, mut pen) = (0.0_f64, Vec::new(), Vec::new());
+        for e in &lt.elements {
+            let Some(c) = &e.complex else {
+                at += e.length.abs();
+                pen.push(e.length);
+                continue;
+            };
+            let style = self.doc.text_styles.iter().find(|t| t.handle == c.style_handle);
+            let content = match &c.content {
+                C::Shape { shape_number } => SymbolContent::Shape(u32::try_from(*shape_number).unwrap_or(0)),
+                C::Text { text } => SymbolContent::Text(text.clone()),
+            };
+            symbols.push(LinetypeSymbol {
+                at,
+                content,
+                file: style.map(|t| t.font_file.clone()).unwrap_or_default(),
+                style_height: style.map_or(0.0, |t| t.height),
+                width_factor: style.map_or(1.0, |t| if t.width_factor > 0.0 { t.width_factor } else { 1.0 }),
+                scale: c.scale,
+                rotation: c.rotation,
+                absolute: c.absolute_rotation,
+                upright: c.upright,
+                offset: c.offset,
+            });
+        }
+        (!symbols.is_empty()).then_some(ComplexLinetype { period: at, pen, symbols })
+    }
+
     fn image_frame(&self, handle: ItemHandle) -> Option<ImageFrame> {
         let EntityType::RasterImage(img) = self.doc.get_entity(acr::Handle::new(handle.get()))?
         else {
@@ -2105,7 +2158,13 @@ impl AcadrustCursor<'_> {
                 Some(n) => self.doc.line_types.get(n).map_or(SourceFact::Absent, |t| {
                     SourceFact::Present(SourceLinetype::Pattern {
                         name: n.to_owned(),
-                        elements: t.elements.iter().map(|e| e.length).collect(),
+                        // A text or shape element has no length of its own: it is not a dot.
+                        elements: t
+                            .elements
+                            .iter()
+                            .filter(|e| e.complex.is_none())
+                            .map(|e| e.length)
+                            .collect(),
                         scale: common.linetype_scale,
                     })
                 }),
