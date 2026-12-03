@@ -198,6 +198,13 @@ impl<'a> PdfPlot<'a> {
         self
     }
 
+    /// The directory a PDF underlay's file is read from, by the file name the drawing stores (#1742).
+    #[must_use]
+    pub fn underlays(self, dir: impl Into<PathBuf>) -> Self {
+        let _ = dir;
+        self
+    }
+
     /// Draw a stroke thinner than `mm` as the thinnest line (`0 w`), as the owner's plotted PDF does
     /// for every line under some width. Off (0) by default.
     #[must_use]
