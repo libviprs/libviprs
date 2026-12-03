@@ -194,6 +194,7 @@ fn shape_drawing(size: f64, rotation: f64, x_scale: f64) -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn shape_entity_stroked() {
     let fonts = fonts_dir("shape-fonts", true);
     let p = plot("shape", &shape_drawing(5.0, 0.0, 1.0), Some(&fonts));
@@ -214,6 +215,7 @@ fn shape_entity_stroked() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn shape_entity_takes_its_width_factor_and_rotation() {
     let fonts = fonts_dir("shape-xscale-fonts", true);
     let wide = extent(&segments(
@@ -240,6 +242,7 @@ fn shape_entity_takes_its_width_factor_and_rotation() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn shape_file_missing_noted() {
     let empty = fonts_dir("shape-empty-fonts", false);
     let bytes = shape_drawing(5.0, 0.0, 1.0);
@@ -307,6 +310,7 @@ fn shape_fence() -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn complex_linetype_shape_along_pattern() {
     let fonts = fonts_dir("lt-shape-fonts", true);
     let p = plot("lt-shape", &shape_fence(), Some(&fonts));
@@ -329,6 +333,7 @@ fn complex_linetype_shape_along_pattern() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn complex_linetype_shape_missing_dashes_only() {
     let empty = fonts_dir("lt-empty-fonts", false);
     let p = plot("lt-missing", &shape_fence(), Some(&empty));
@@ -349,6 +354,7 @@ fn complex_linetype_shape_missing_dashes_only() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn complex_linetype_shape_is_scaled_and_turned_and_offset() {
     let fonts = fonts_dir("lt-shape-turn-fonts", true);
     // Scale 2 (a box 4 on a side), turned 90 degrees from the line, 1 along and 3 across.
@@ -409,6 +415,7 @@ fn polyline_fence(points: &[[f64; 2]], plinegen: bool) -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn complex_linetype_runs_on_round_a_polyline_corner_with_plinegen_on() {
     let fonts = fonts_dir("lt-corner-fonts", true);
     let bytes = polyline_fence(&[[20.0, 100.0], [80.0, 100.0], [80.0, 160.0]], true);
@@ -426,6 +433,7 @@ fn complex_linetype_runs_on_round_a_polyline_corner_with_plinegen_on() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn complex_linetype_is_centred_on_a_plinegen_off_side_like_its_dashes() {
     let fonts = fonts_dir("lt-centred-fonts", true);
     let bytes = polyline_fence(&[[20.0, 100.0], [120.0, 100.0]], false);
@@ -465,6 +473,7 @@ fn text_fence() -> Vec<u8> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn complex_linetype_text_along_pattern() {
     let p = plot("lt-text", &text_fence(), None);
     // One `Tm` for each "GAS": at 10, 30, 50, 70 and 90 along the line, 1.5 further on, 1 below it.
@@ -485,6 +494,7 @@ fn complex_linetype_text_along_pattern() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn a_plain_text_is_unaffected_by_the_shape_rules() {
     // The control: a TEXT entity still draws once, and the sheet notes nothing about shapes.
     let bytes = drawing(|doc| {

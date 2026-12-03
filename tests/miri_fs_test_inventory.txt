@@ -1985,3 +1985,13 @@ annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_shx_text_is_drawn_
 annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_without_a_fonts_directory_nothing_changes
 annotated   fs-detected  tests/plot_files_1744_fonts.rs::a_relative_fonts_default_is_refused
 annotated   fs-detected  tests/plot_files_1744_fonts.rs::the_fonts_directory_is_a_stored_default
+annotated   fs-detected  tests/pvec_1751_shapes.rs::a_plain_text_is_unaffected_by_the_shape_rules
+annotated   fs-detected  tests/pvec_1751_shapes.rs::complex_linetype_is_centred_on_a_plinegen_off_side_like_its_dashes
+annotated   fs-detected  tests/pvec_1751_shapes.rs::complex_linetype_runs_on_round_a_polyline_corner_with_plinegen_on
+annotated   fs-detected  tests/pvec_1751_shapes.rs::complex_linetype_shape_along_pattern
+annotated   fs-detected  tests/pvec_1751_shapes.rs::complex_linetype_shape_is_scaled_and_turned_and_offset
+annotated   fs-detected  tests/pvec_1751_shapes.rs::complex_linetype_shape_missing_dashes_only
+annotated   fs-detected  tests/pvec_1751_shapes.rs::complex_linetype_text_along_pattern
+annotated   fs-detected  tests/pvec_1751_shapes.rs::shape_entity_stroked
+annotated   fs-detected  tests/pvec_1751_shapes.rs::shape_entity_takes_its_width_factor_and_rotation
+annotated   fs-detected  tests/pvec_1751_shapes.rs::shape_file_missing_noted
