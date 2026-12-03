@@ -64,6 +64,7 @@ pub struct PdfPlot<'a> {
     texts: bool,
     fills: bool,
     images: Option<PathBuf>,
+    underlays: Option<PathBuf>,
     ole_previews: bool,
     embedded_font: bool,
     hairline_below_mm: f64,
@@ -89,6 +90,7 @@ impl<'a> PdfPlot<'a> {
             texts: false,
             fills: false,
             images: None,
+            underlays: None,
             ole_previews: false,
             embedded_font: true,
             hairline_below_mm: 0.0,
@@ -200,8 +202,8 @@ impl<'a> PdfPlot<'a> {
 
     /// The directory a PDF underlay's file is read from, by the file name the drawing stores (#1742).
     #[must_use]
-    pub fn underlays(self, dir: impl Into<PathBuf>) -> Self {
-        let _ = dir;
+    pub fn underlays(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.underlays = Some(dir.into());
         self
     }
 
@@ -394,6 +396,9 @@ impl<'a> PdfPlot<'a> {
             conversion.carried = opened;
             if let Some(dir) = &self.images {
                 conversion = conversion.images(dir.clone());
+            }
+            if let Some(dir) = &self.underlays {
+                conversion = conversion.underlays(dir.clone());
             }
             if let Some(limits) = self.limits {
                 conversion = conversion.limits(limits);

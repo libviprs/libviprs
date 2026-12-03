@@ -67,6 +67,7 @@ mod manifest;
 mod ole_preview;
 mod pdf_hatch;
 mod pdf_plot;
+mod underlay;
 pub use pdf_plot::{PdfPlot, PdfPlotOutput};
 #[cfg(feature = "pvec-raster")]
 mod pdf;
@@ -149,8 +150,8 @@ use crate::pvec::{
     Annotation, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity, FidelityClass,
     LayerStateRule, LayoutKind, Limit, LimitError, PolicyReason, ProvenanceStub, ProviderError,
     RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits, SourceUnit,
-    SpaceSelection, ViewProfile, ViewProfileError, ViewportClip, ViewportClipping, ViewportEntity,
-    ViewportFreezeRule, select_layout,
+    SpaceSelection, UnderlayKind, ViewProfile, ViewProfileError, ViewportClip, ViewportClipping,
+    ViewportEntity, ViewportFreezeRule, select_layout,
 };
 use crate::pvec::{LeafPaint, Normalized2DGeometry, ViewedEntity};
 use crate::sync_queue::bounded;
@@ -340,6 +341,8 @@ pub struct PvecConversion<'a> {
     xref_note: Arc<Mutex<xref::XrefNote>>,
     /// The directory a DWG IMAGE's file is read from (#1667); `None` places no image.
     images: Option<PathBuf>,
+    /// Where a PDF underlay's file is read from (#1742).
+    underlays: Option<PathBuf>,
     /// A polyline with arc sides is written one record per side (#1717), for a caller (the PDF
     /// plot) that draws the sides and has no use for the polyline as one composite curve, which
     /// PVec's writer refuses (`WRT-08`). Off, a conversion keeps the stored geometry strict.
@@ -467,6 +470,7 @@ impl<'a> PvecConversion<'a> {
             xrefs: Vec::new(),
             xref_note: Arc::default(),
             images: None,
+            underlays: None,
             arc_sides: false,
             ole_previews: false,
         }
@@ -483,6 +487,14 @@ impl<'a> PvecConversion<'a> {
     #[must_use]
     pub fn images(mut self, dir: impl Into<PathBuf>) -> Self {
         self.images = Some(dir.into());
+        self
+    }
+
+    /// Read the file of a PDF underlay from `dir`, by the last component of the path the drawing stores,
+    /// and draw the strokes of the page it names (#1742). Without it a PDF underlay is a note.
+    #[must_use]
+    pub fn underlays(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.underlays = Some(dir.into());
         self
     }
 
@@ -879,6 +891,7 @@ impl<'a> PvecConversion<'a> {
         let built = Arc::new(ModelPass::build(
             provider,
             self.ole_previews,
+            self.underlays.as_deref(),
             through,
             view_profile,
             model,
@@ -918,6 +931,7 @@ impl<'a> PvecConversion<'a> {
             plot_style,
             plot_settings,
             images,
+            underlays,
             arc_sides,
             ole_previews,
             ..
@@ -1429,6 +1443,10 @@ impl<'a> PvecConversion<'a> {
             flat_lines.extend(lines);
             ole_drawn = drawn;
         }
+        // A PDF underlay's strokes, or what it says (#1742).
+        let (underlay_lines, underlay_notes) =
+            underlay_leaves(provider, &flat.entities, underlays.as_deref());
+        flat_lines.extend(underlay_lines);
 
         // The leaves the profile kept. The view pass decides visibility and the flatten pass owns
         // the composed maps, so a flattened leaf is drawn when the view pass kept the same one.
@@ -1770,7 +1788,12 @@ impl<'a> PvecConversion<'a> {
         let mut placed_pixels = 0u64;
         // What the plot has to say about the pictures it could not draw (#1736): the rows that carry
         // the reason are not kept by a plot, so the sheet's notes do.
-        let mut picture_notes: Vec<String> = Vec::new();
+        let mut picture_notes: Vec<String> = underlay_notes;
+        for note in pass.iter().flat_map(|p| &p.notes) {
+            if !picture_notes.contains(note) {
+                picture_notes.push(note.clone());
+            }
+        }
         let (tx, rx) = bounded::<Outcome>(*queue_capacity);
         let sent = AtomicU64::new(0);
         /// The pieces of a line or straight polyline inside the sheet `b`, `[min x, min y, max x,
@@ -2988,7 +3011,10 @@ impl<'a> PvecConversion<'a> {
                     // What the conversion has left: a count and a total of pixels, so a drawing
                     // of many pictures cannot take the memory (#1667).
                     let left = dwg_image::MAX_TOTAL_PIXELS.saturating_sub(placed_pixels);
-                    let placed = if rasters.len() >= dwg_image::MAX_IMAGES {
+                    let unloaded = !frame.loaded;
+                    let placed = if unloaded {
+                        Err("its definition is unloaded".to_owned())
+                    } else if rasters.len() >= dwg_image::MAX_IMAGES {
                         Err(format!(
                             "the conversion already placed {} images",
                             dwg_image::MAX_IMAGES
@@ -3011,7 +3037,11 @@ impl<'a> PvecConversion<'a> {
                                 .push(format!("IMAGE: placed as a raster from {named}"));
                         }
                         Err(why) => {
-                            let note = format!("image-not-placed {named}");
+                            let note = if unloaded {
+                                format!("image-unloaded {named}")
+                            } else {
+                                format!("image-not-placed {named}")
+                            };
                             if !picture_notes.contains(&note) {
                                 picture_notes.push(note);
                             }
@@ -4289,6 +4319,72 @@ fn line_leaves<P: DwgProvider>(
     (lines, replaced)
 }
 
+/// The strokes the PDF underlays among `leaves` draw (#1742), each as a leaf of its own with the entity's
+/// provenance, style and placement, and the notes for the ones that draw nothing: a DWF or DGN, a file
+/// or page that is not there, a file that cannot be read. An underlay that is switched off says nothing.
+fn underlay_leaves<P: DwgProvider>(
+    provider: &P,
+    leaves: &[FlatEntity],
+    dir: Option<&Path>,
+) -> (Vec<FlatEntity>, Vec<String>) {
+    let (mut lines, mut notes) = (Vec::new(), Vec::new());
+    let mut say = |note: String| {
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    };
+    for f in leaves {
+        if !matches!(
+            f.entity.provenance.class_name.as_str(),
+            "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY"
+        ) || !matches!(f.entity.geometry, RawGeometry::Unmapped { .. })
+        {
+            continue;
+        }
+        let Some(fact) = f
+            .entity
+            .provenance
+            .handle
+            .and_then(|h| provider.underlay(h))
+            .filter(|u| u.on)
+        else {
+            continue;
+        };
+        let name = fact
+            .file_name
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        match (fact.kind, fact.map) {
+            (UnderlayKind::Dwf, _) => say(format!("underlay-dwf-not-drawn {name}")),
+            (UnderlayKind::Dgn, _) => say(format!("underlay-dgn-not-drawn {name}")),
+            (UnderlayKind::Pdf, _) if fact.unloaded => say(format!("underlay-not-found {name}")),
+            (UnderlayKind::Pdf, None) => say(format!("underlay-not-drawn {name}")),
+            (UnderlayKind::Pdf, Some(map)) => match underlay::draw(dir, &fact, map) {
+                Ok(drawn) => {
+                    if drawn.left_out {
+                        say(format!("underlay-content-not-drawn {name}"));
+                    }
+                    lines.extend(drawn.lines.into_iter().map(|geometry| {
+                        f.carrying(RawEntity {
+                            geometry,
+                            provenance: f.entity.provenance.clone(),
+                            style: f.entity.style.clone(),
+                        })
+                    }));
+                }
+                Err(underlay::Refused::NotFound) => say(format!("underlay-not-found {name}")),
+                Err(underlay::Refused::Page) => {
+                    say(format!("underlay-page-not-found {name} {}", fact.page));
+                }
+                Err(underlay::Refused::Unreadable(_)) => say(format!("underlay-unreadable {name}")),
+            },
+        }
+    }
+    (lines, notes)
+}
+
 /// A leaf's geometry in the least room that gives back the same [`RawGeometry`], bit for bit: a line,
 /// an arc or a circle in the drawing's plane and a polyline in it are held as their numbers alone,
 /// anything else as the value it is.
@@ -4519,6 +4615,8 @@ pub(crate) struct ModelPass {
     decisions: Decisions,
     /// What the OLE2FRAME leaves among them draw besides lines (#1705).
     ole: BTreeMap<LeafKey, ole_preview::OleDrawn>,
+    /// What the pass has to say about the underlays it met (#1742).
+    notes: Vec<String>,
     /// The flattened leaves the profile keeps.
     shown: usize,
     /// What the pass holds, in bytes, counted from what it built.
@@ -4566,6 +4664,7 @@ impl ModelPass {
     fn build<P: DwgProvider>(
         provider: &P,
         ole_previews: bool,
+        underlays: Option<&Path>,
         key: ViewProfile,
         view_profile: &ViewProfile,
         model: &crate::pvec::LayoutState,
@@ -4626,6 +4725,8 @@ impl ModelPass {
             lines.extend(ole_lines);
             ole = drawn;
         }
+        let (underlay_lines, notes) = underlay_leaves(provider, &flat.entities, underlays);
+        lines.extend(underlay_lines);
         let flattened = flat.entities.len();
         let total = flattened + lines.len();
 
@@ -4766,6 +4867,7 @@ impl ModelPass {
             styles,
             decisions,
             ole,
+            notes,
             shown,
             held,
         })

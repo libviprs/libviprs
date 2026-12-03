@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use acadrust::entities::{Underlay, UnderlayDefinition, UnderlayType};
-use acadrust::objects::{ObjectType};
+use acadrust::objects::ObjectType;
 use acadrust::types::Vector3;
 use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
@@ -86,7 +86,8 @@ fn drawing(u: &Under) -> Vec<u8> {
     };
     def.handle = doc.allocate_handle();
     let handle = def.handle;
-    doc.objects.insert(handle, ObjectType::UnderlayDefinition(def));
+    doc.objects
+        .insert(handle, ObjectType::UnderlayDefinition(def));
     let mut e = Underlay::new(u.kind);
     e.definition_handle = handle;
     e.insertion_point = Vector3::new(50.0, 50.0, 0.0);
@@ -126,8 +127,16 @@ fn plot(tag: &str, u: &Under, files: bool) -> (Vec<String>, Vec<[f64; 4]>) {
     let (mut strokes, mut at) = (Vec::new(), Vec::new());
     for o in &ops {
         match o.operator.as_str() {
-            "m" => at = vec![[real(&o.operands[0]) / PT_PER_MM, real(&o.operands[1]) / PT_PER_MM]],
-            "l" => at.push([real(&o.operands[0]) / PT_PER_MM, real(&o.operands[1]) / PT_PER_MM]),
+            "m" => {
+                at = vec![[
+                    real(&o.operands[0]) / PT_PER_MM,
+                    real(&o.operands[1]) / PT_PER_MM,
+                ]]
+            }
+            "l" => at.push([
+                real(&o.operands[0]) / PT_PER_MM,
+                real(&o.operands[1]) / PT_PER_MM,
+            ]),
             "S" => {
                 if at.len() == 2 {
                     strokes.push([at[0][0], at[0][1], at[1][0], at[1][1]]);
@@ -141,7 +150,12 @@ fn plot(tag: &str, u: &Under, files: bool) -> (Vec<String>, Vec<[f64; 4]>) {
 }
 
 fn pdf_under(page: &'static str, on: bool) -> Under {
-    Under { kind: UnderlayType::Pdf, file: "C:\\Plans\\under.pdf", page, on }
+    Under {
+        kind: UnderlayType::Pdf,
+        file: "C:\\Plans\\under.pdf",
+        page,
+        on,
+    }
 }
 
 #[test]
@@ -149,7 +163,10 @@ fn issue_1742_a_pdf_underlay_page_is_placed_scaled_and_rotated() {
     // The page line (0, 0) to (100, 0) at scale 0.5, turned 90 degrees, from (50, 50): it runs
     // straight up from (50, 50) to (50, 100).
     let (notes, strokes) = plot("placed", &pdf_under("1", true), true);
-    assert!(notes.iter().all(|n| !n.starts_with("underlay")), "{notes:?}");
+    assert!(
+        notes.iter().all(|n| !n.starts_with("underlay")),
+        "{notes:?}"
+    );
     assert_eq!(strokes.len(), 1, "{strokes:?}");
     let [x0, y0, x1, y1] = strokes[0];
     let near = |a: f64, b: f64| (a - b).abs() < 0.05;
@@ -164,29 +181,56 @@ fn issue_1742_a_pdf_underlay_page_is_placed_scaled_and_rotated() {
 fn issue_1742_an_underlay_that_is_off_draws_nothing_and_says_nothing() {
     let (notes, strokes) = plot("off", &pdf_under("1", false), true);
     assert!(strokes.is_empty(), "{strokes:?}");
-    assert!(notes.iter().all(|n| !n.starts_with("underlay")), "{notes:?}");
+    assert!(
+        notes.iter().all(|n| !n.starts_with("underlay")),
+        "{notes:?}"
+    );
 }
 
 #[test]
 fn issue_1742_a_missing_file_is_a_note_with_the_stored_name() {
     let (notes, strokes) = plot("nofile", &pdf_under("1", true), false);
     assert!(strokes.is_empty());
-    assert!(notes.iter().any(|n| n == "underlay-not-found under.pdf"), "{notes:?}");
+    assert!(
+        notes.iter().any(|n| n == "underlay-not-found under.pdf"),
+        "{notes:?}"
+    );
 }
 
 #[test]
 fn issue_1742_a_missing_page_is_a_note_with_the_page() {
     let (notes, strokes) = plot("nopage", &pdf_under("7", true), true);
     assert!(strokes.is_empty());
-    assert!(notes.iter().any(|n| n == "underlay-page-not-found under.pdf 7"), "{notes:?}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n == "underlay-page-not-found under.pdf 7"),
+        "{notes:?}"
+    );
 }
 
 #[test]
 fn issue_1742_a_dwf_or_dgn_underlay_is_a_note_with_its_file() {
-    let dwf = Under { kind: UnderlayType::Dwf, file: "plan.dwf", page: "Sheet1", on: true };
+    let dwf = Under {
+        kind: UnderlayType::Dwf,
+        file: "plan.dwf",
+        page: "Sheet1",
+        on: true,
+    };
     let (notes, _) = plot("dwf", &dwf, true);
-    assert!(notes.iter().any(|n| n == "underlay-dwf-not-drawn plan.dwf"), "{notes:?}");
-    let dgn = Under { kind: UnderlayType::Dgn, file: "plan.dgn", page: "Default", on: true };
+    assert!(
+        notes.iter().any(|n| n == "underlay-dwf-not-drawn plan.dwf"),
+        "{notes:?}"
+    );
+    let dgn = Under {
+        kind: UnderlayType::Dgn,
+        file: "plan.dgn",
+        page: "Default",
+        on: true,
+    };
     let (notes, _) = plot("dgn", &dgn, true);
-    assert!(notes.iter().any(|n| n == "underlay-dgn-not-drawn plan.dgn"), "{notes:?}");
+    assert!(
+        notes.iter().any(|n| n == "underlay-dgn-not-drawn plan.dgn"),
+        "{notes:?}"
+    );
 }

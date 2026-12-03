@@ -66,6 +66,9 @@ pub(super) fn draw(frame: OleFrame) -> OleDrawn {
             visible: true,
             clip: Vec::new(),
             clip_inverted: false,
+            adjust: [50, 50, 0],
+            transparent: false,
+            loaded: true,
         };
         out.picture = Some((image, bytes, dib));
     };

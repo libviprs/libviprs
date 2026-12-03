@@ -164,7 +164,8 @@ pub use provider::{
     LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState,
     OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError,
     RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
-    SourceTransform, TextAnchorV, TextStyleRef, ViewportClip, ViewportEntity, XrefAttachment,
+    SourceTransform, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind, ViewportClip,
+    ViewportEntity, XrefAttachment,
 };
 pub use text_policy::{
     DwgTextCounts, PdfTextOperatorCounts, TextFontOutcome, TextReport, shx_outcome,
