@@ -809,6 +809,62 @@ pub struct ImageFrame {
     pub clip: Vec<[f64; 2]>,
     /// Whether the clip keeps what is outside the boundary.
     pub clip_inverted: bool,
+    /// The brightness, contrast and fade the entity carries, 0 to 100; 50, 50 and 0 leave the picture
+    /// as it is (#1742).
+    pub adjust: [u8; 3],
+    /// The entity's transparency flag: a bitonal picture drops its white (#1742).
+    pub transparent: bool,
+    /// Whether the definition says the file is loaded; an unloaded one is not drawn (#1742).
+    pub loaded: bool,
+}
+
+/// Which file format an underlay is (#1742).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnderlayKind {
+    /// A PDF page.
+    Pdf,
+    /// A DWF sheet.
+    Dwf,
+    /// A DGN model.
+    Dgn,
+}
+
+/// What a `PDFUNDERLAY`, `DWFUNDERLAY` or `DGNUNDERLAY` says (#1742): the file and page it names, whether
+/// it is shown, and where a point of the page lands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnderlayFact {
+    /// The format.
+    pub kind: UnderlayKind,
+    /// The path the definition stores, as the drawing spells it.
+    pub file_name: String,
+    /// The page, sheet or model the definition names.
+    pub page: String,
+    /// Whether the entity is switched on (flag bit 2); AutoCAD shows nothing for one that is off.
+    pub on: bool,
+    /// Whether the definition is unloaded.
+    pub unloaded: bool,
+    /// From a point of the page to the drawing: `[a, b, c, d, tx, ty]` with `x' = a x + c y + tx` and
+    /// `y' = b x + d y + ty`, the insertion point, the scale and the rotation put together. `None` for an
+    /// underlay whose normal is not the Z axis.
+    pub map: Option<[f64; 6]>,
+    /// The height of the plane the page lies in.
+    pub elevation: f64,
+    /// The clip in page units: empty for none, two corners of a rectangle, or the vertices of a polygon.
+    pub clip: Vec<[f64; 2]>,
+    /// Whether the clip keeps what is outside it.
+    pub clip_inverted: bool,
+}
+
+/// An XCLIP boundary (#1741): the polygon an INSERT's block is cut to, in the block definition's own
+/// coordinates (a two point rectangle is already four corners). An inverted clip is stored as the
+/// polygon to keep, so it is the same shape.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct InsertClip {
+    /// The boundary vertices, at least three.
+    pub boundary: Vec<[f64; 2]>,
+    /// The clip also has a front or back plane, which a plan ignores.
+    pub planes_ignored: bool,
 }
 
 /// What an `OLE2FRAME` carries to draw (#1705): the two corners of the frame and the picture the
@@ -1434,6 +1490,32 @@ pub trait DwgProvider {
         Err(ProviderError::CannotReport(Facet::EntityVisibility))
     }
 
+    /// The background an MTEXT blanks behind its text (#1743): the border scale and the colour, `None`
+    /// for the drawing's own background (the paper). `None` when it has no background fill.
+    ///
+    /// The default says there is none.
+    fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
+        let _ = handle;
+        None
+    }
+
+    /// The draw order the block's ACAD_SORTENTS table gives (#1747): an entity's handle to its sort
+    /// handle. An entity with no entry sorts by its own handle. Empty when the block has no table.
+    ///
+    /// The default says there is none, so a provider that does not read the table draws in handle
+    /// order.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError::NoSuchScope`] as for [`entities`](Self::entities).
+    fn sort_handles(
+        &self,
+        scope: &EntityScope,
+    ) -> Result<BTreeMap<ItemHandle, u64>, ProviderError> {
+        let _ = scope;
+        Ok(BTreeMap::new())
+    }
+
     /// Every viewport entity of every paper layout, in storage order.
     ///
     /// The default says the provider cannot report them.
@@ -1555,6 +1637,44 @@ pub trait DwgProvider {
     fn image_frame(&self, handle: ItemHandle) -> Option<ImageFrame> {
         let _ = handle;
         None
+    }
+
+    /// The underlay the entity `handle` is, or `None` for any other entity (#1742). The default has none.
+    fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
+        let _ = handle;
+        None
+    }
+
+    /// Whether the drawing keeps the layer state of its xrefs (`VISRETAIN` 1, the default): then a
+    /// layer row `XREF|LAYER` of this drawing is what a plot shows, and with 0 the xref file's own row
+    /// is (#1741).
+    fn retains_xref_layer_state(&self) -> bool {
+        true
+    }
+
+    /// The XCLIP boundary of the INSERT with this handle, or `None` for an INSERT with none or a
+    /// clip that is switched off (#1741). The default has none.
+    fn insert_clip(&self, handle: ItemHandle) -> Option<InsertClip> {
+        let _ = handle;
+        None
+    }
+
+    /// Whether any INSERT of the drawing carries an XCLIP boundary, so a consumer that has to cut
+    /// to it knows to look (#1741). The default says no.
+    fn has_insert_clips(&self) -> bool {
+        false
+    }
+
+    /// `XCLIPFRAME`: 0 draws no clip frame, 1 draws and plots it, 2 draws it and does not plot
+    /// it (#1741). The default is 0.
+    fn xclip_frame(&self) -> u8 {
+        0
+    }
+
+    /// The file paths the drawing's image definitions carry, verbatim and in no particular order
+    /// (#1746). A definition counts whether or not an entity uses it. The default has none.
+    fn image_files(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// The frame and cached picture of the `OLE2FRAME` entity with this handle, or `None` for any
