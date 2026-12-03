@@ -516,7 +516,7 @@ fn issue_1749_proxy_fill_polygon() {
         .map(|c| c.annotations.clone())
         .unwrap_or_default();
     assert!(
-        hatches.get("ACAD_PROXY_ENTITY.proxy-graphics").is_some(),
+        hatches.contains_key("ACAD_PROXY_ENTITY.proxy-graphics"),
         "{hatches:?}"
     );
     // The filled square paints once in red in the plot, the other square only strokes.
