@@ -153,8 +153,8 @@ use crate::pvec::{
     Annotation, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity, FidelityClass,
     LayerStateRule, LayoutKind, Limit, LimitError, PolicyReason, ProvenanceStub, ProviderError,
     RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits, SourceUnit,
-    SpaceSelection, TextAnchorV, UnderlayKind, ViewProfile, ViewProfileError, ViewportClip, ViewportClipping,
-    ViewportEntity, ViewportFreezeRule, select_layout,
+    SpaceSelection, TextAnchorV, UnderlayKind, ViewProfile, ViewProfileError, ViewportClip,
+    ViewportClipping, ViewportEntity, ViewportFreezeRule, select_layout,
 };
 use crate::pvec::{LeafPaint, Normalized2DGeometry, ViewedEntity};
 use crate::sync_queue::bounded;
