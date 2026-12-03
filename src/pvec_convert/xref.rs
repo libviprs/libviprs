@@ -584,6 +584,14 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
         self.host.image_files()
     }
 
+    fn text_style(&self, handle: ItemHandle) -> Option<TextStyleRef> {
+        self.host.text_style(handle)
+    }
+
+    fn text_style_table(&self) -> Vec<TextStyleRef> {
+        self.host.text_style_table()
+    }
+
     fn retains_xref_layer_state(&self) -> bool {
         self.host.retains_xref_layer_state()
     }

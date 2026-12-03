@@ -222,6 +222,202 @@ fn inflation_within_bound(bytes: &[u8]) -> Result<(), PlotFileError> {
     Ok(())
 }
 
+/// The most bytes one font file may have: 16 MiB (#1744).
+pub const MAX_PLOT_FONT_BYTES: usize = 16 << 20;
+/// The most distinct font files a plot looks up (#1744).
+pub const MAX_PLOT_FONTS: usize = 64;
+
+/// A compiled SHX font read from bytes the caller holds (#1744), bounded by [`MAX_PLOT_FONT_BYTES`]
+/// and the reader's own glyph and stroke limits.
+///
+/// # Errors
+///
+/// `plot-file-too-large`, or `plot-file-unreadable` with the reader's reason.
+#[cfg(feature = "dwg-acadrust")]
+pub fn load_shx_font(bytes: &[u8]) -> Result<acadrust::shx::ShxFont, PlotFileError> {
+    if bytes.len() > MAX_PLOT_FONT_BYTES {
+        return Err(PlotFileError::TooLarge(bytes.len()));
+    }
+    acadrust::shx::ShxFont::parse(bytes).map_err(|e| PlotFileError::Unreadable(e.to_string()))
+}
+
+/// A TrueType face read from bytes the caller holds, with what a PDF font dictionary needs of it (#1744).
+#[derive(Debug, Clone)]
+pub struct TrueTypeFace {
+    bytes: std::sync::Arc<Vec<u8>>,
+    units_per_em: u16,
+    /// Advance widths in 1/1000 em for the WinAnsi codes 32 to 255 (0 where the face has no glyph).
+    widths: Vec<i64>,
+    bbox: [i64; 4],
+    ascent: i64,
+    descent: i64,
+    cap_height: i64,
+}
+
+impl TrueTypeFace {
+    /// The file, to embed.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Advance widths in 1/1000 em for the WinAnsi codes 32 to 255.
+    #[must_use]
+    pub fn widths(&self) -> &[i64] {
+        &self.widths
+    }
+
+    /// The height of a capital as a fraction of the em.
+    #[must_use]
+    pub fn cap_ratio(&self) -> f64 {
+        self.cap_height as f64 / 1000.0
+    }
+
+    /// `[xmin, ymin, xmax, ymax]`, ascent, descent and cap height in 1/1000 em, for the descriptor.
+    #[must_use]
+    pub fn metrics(&self) -> ([i64; 4], i64, i64, i64) {
+        (self.bbox, self.ascent, self.descent, self.cap_height)
+    }
+
+    /// The em, in font units.
+    #[must_use]
+    pub fn units_per_em(&self) -> u16 {
+        self.units_per_em
+    }
+}
+
+/// The Unicode value of each WinAnsi code from 0x80 to 0x9F (0 where there is none).
+const CP1252_HIGH: [u32; 32] = [
+    0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039,
+    0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC,
+    0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
+];
+
+/// A TrueType face (`glyf` outlines, a Unicode `cmap` of format 4) read from bytes the caller
+/// holds, bounded by [`MAX_PLOT_FONT_BYTES`] (#1744).
+///
+/// # Errors
+///
+/// `plot-file-too-large`, `plot-file-unrecognised` when the bytes are not a TrueType file and
+/// `plot-file-unreadable` when a table is cut short or the face has no usable character map.
+pub fn load_truetype(bytes: &[u8]) -> Result<TrueTypeFace, PlotFileError> {
+    if bytes.len() > MAX_PLOT_FONT_BYTES {
+        return Err(PlotFileError::TooLarge(bytes.len()));
+    }
+    if !(bytes.starts_with(&[0, 1, 0, 0]) || bytes.starts_with(b"true")) {
+        return Err(PlotFileError::Unrecognised);
+    }
+    let bad = |why: &str| PlotFileError::Unreadable(format!("TrueType: {why}"));
+    let u16_at = |at: usize| -> Option<u16> {
+        bytes
+            .get(at..at + 2)
+            .map(|b| u16::from_be_bytes([b[0], b[1]]))
+    };
+    let i16_at = |at: usize| u16_at(at).map(|v| v as i16);
+    let u32_at = |at: usize| -> Option<u32> {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let count = usize::from(u16_at(4).ok_or_else(|| bad("no table directory"))?);
+    if count > 256 {
+        return Err(bad("too many tables"));
+    }
+    let table = |tag: &[u8; 4]| -> Option<usize> {
+        (0..count).find_map(|i| {
+            let at = 12 + 16 * i;
+            (bytes.get(at..at + 4)? == tag).then(|| u32_at(at + 8).map(|o| o as usize))?
+        })
+    };
+    let head = table(b"head").ok_or_else(|| bad("no head table"))?;
+    let hhea = table(b"hhea").ok_or_else(|| bad("no hhea table"))?;
+    let hmtx = table(b"hmtx").ok_or_else(|| bad("no hmtx table"))?;
+    let cmap = table(b"cmap").ok_or_else(|| bad("no cmap table"))?;
+    let em = u16_at(head + 18)
+        .filter(|e| *e >= 16)
+        .ok_or_else(|| bad("bad units per em"))?;
+    let per = |v: i64| v * 1000 / i64::from(em);
+    let bbox = [36, 38, 40, 42].map(|o| i16_at(head + o).map_or(0, |v| per(i64::from(v))));
+    let ascent = per(i64::from(i16_at(hhea + 4).unwrap_or(0)));
+    let descent = per(i64::from(i16_at(hhea + 6).unwrap_or(0)));
+    let metrics = usize::from(u16_at(hhea + 34).ok_or_else(|| bad("no horizontal metrics"))?);
+    if metrics == 0 {
+        return Err(bad("no horizontal metrics"));
+    }
+    let cap_height = table(b"OS/2")
+        .filter(|o| u16_at(*o).is_some_and(|v| v >= 2))
+        .and_then(|o| i16_at(o + 88))
+        .filter(|c| *c > 0)
+        .map_or(700, |c| per(i64::from(c)));
+    // The Unicode map: platform 3 encoding 1, or platform 0, in format 4.
+    let n_sub = usize::from(u16_at(cmap + 2).ok_or_else(|| bad("no cmap"))?);
+    let sub = (0..n_sub.min(64))
+        .filter_map(|i| {
+            let at = cmap + 4 + 8 * i;
+            let (p, e) = (u16_at(at)?, u16_at(at + 2)?);
+            let off = cmap + u32_at(at + 4)? as usize;
+            ((p == 3 && e == 1) || p == 0).then_some(off)
+        })
+        .find(|o| u16_at(*o) == Some(4))
+        .ok_or_else(|| bad("no Unicode character map of format 4"))?;
+    let segs = usize::from(u16_at(sub + 6).ok_or_else(|| bad("cut cmap"))? / 2);
+    let glyph_of = |c: u32| -> Option<u32> {
+        let c = u16::try_from(c).ok()?;
+        let (ends, starts, deltas, ranges) = (
+            sub + 14,
+            sub + 16 + 2 * segs,
+            sub + 16 + 4 * segs,
+            sub + 16 + 6 * segs,
+        );
+        for s in 0..segs {
+            if c > u16_at(ends + 2 * s)? {
+                continue;
+            }
+            let start = u16_at(starts + 2 * s)?;
+            if c < start {
+                return None;
+            }
+            let delta = u16_at(deltas + 2 * s)?;
+            let range = u16_at(ranges + 2 * s)?;
+            let g = if range == 0 {
+                c.wrapping_add(delta)
+            } else {
+                let at = ranges + 2 * s + usize::from(range) + 2 * usize::from(c - start);
+                let g = u16_at(at)?;
+                if g == 0 { 0 } else { g.wrapping_add(delta) }
+            };
+            return (g != 0).then_some(u32::from(g));
+        }
+        None
+    };
+    let advance = |g: u32| -> Option<i64> {
+        let i = (g as usize).min(metrics - 1);
+        u16_at(hmtx + 4 * i).map(|a| per(i64::from(a)))
+    };
+    let widths = (32u32..256)
+        .map(|code| {
+            let uni = if (0x80..0xA0).contains(&code) {
+                CP1252_HIGH[(code - 0x80) as usize]
+            } else {
+                code
+            };
+            if uni == 0 {
+                return 0;
+            }
+            glyph_of(uni).and_then(advance).unwrap_or(0)
+        })
+        .collect();
+    Ok(TrueTypeFace {
+        bytes: std::sync::Arc::new(bytes.to_vec()),
+        units_per_em: em,
+        widths,
+        bbox,
+        ascent,
+        descent,
+        cap_height,
+    })
+}
+
 /// The built-in monochrome plot style table: all 255 colours plot black at 100 percent screening and
 /// lineweight 9 (0.25 mm), the table a plot with no table of its own is drawn with (issue #1670).
 #[cfg(feature = "dwg-acadrust")]
@@ -256,6 +452,8 @@ pub struct PlotDevice {
     pub raster_limit_dpi: Option<f64>,
     /// Text stays text rather than outlines (`Font_Capture`). `None` when the PC3 does not say.
     pub text_as_text: Option<bool>,
+    /// The PMP the PC3 names (its file name), when it names one (#1744). It is not read.
+    pub pmp: Option<String>,
 }
 
 impl PlotDevice {
@@ -274,6 +472,7 @@ impl PlotDevice {
                 Some("false") => Some(false),
                 _ => None,
             },
+            pmp: pc3.pmp_name(),
         })
     }
 }

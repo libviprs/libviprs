@@ -50,6 +50,9 @@ pub enum PlotDefaultFile {
     /// The directory the underlays (PDF, DWF, DGN) of a DWG are looked up in, stored as its absolute
     /// path (#1774).
     Underlays,
+    /// The directory the fonts a drawing's text styles name are read from, stored as its absolute
+    /// path (#1744).
+    Fonts,
 }
 
 /// Why a default was refused or could not be read or written.
@@ -129,6 +132,7 @@ fn file_name(which: PlotDefaultFile) -> &'static str {
         PlotDefaultFile::Images => "images.dir",
         PlotDefaultFile::Xrefs => "xrefs.dir",
         PlotDefaultFile::Underlays => "underlays.dir",
+        PlotDefaultFile::Fonts => "fonts.dir",
     }
 }
 
@@ -153,7 +157,10 @@ fn validate(which: PlotDefaultFile, bytes: &[u8]) -> Result<(), PlotDefaultsErro
             Pc3File::Binary(_) => return Err(PlotDefaultsError::NoDevice),
         },
         // The path of a directory: absolute, text, no NUL, and short enough to be one.
-        PlotDefaultFile::Images | PlotDefaultFile::Xrefs | PlotDefaultFile::Underlays => {
+        PlotDefaultFile::Images
+        | PlotDefaultFile::Xrefs
+        | PlotDefaultFile::Underlays
+        | PlotDefaultFile::Fonts => {
             let unreadable = |why: &str| PlotDefaultsError::Unreadable(why.to_owned());
             let text =
                 std::str::from_utf8(bytes).map_err(|_| unreadable("the path is not text"))?;
@@ -169,7 +176,10 @@ fn validate(which: PlotDefaultFile, bytes: &[u8]) -> Result<(), PlotDefaultsErro
 fn is_dir_kind(which: PlotDefaultFile) -> bool {
     matches!(
         which,
-        PlotDefaultFile::Images | PlotDefaultFile::Xrefs | PlotDefaultFile::Underlays
+        PlotDefaultFile::Images
+            | PlotDefaultFile::Xrefs
+            | PlotDefaultFile::Underlays
+            | PlotDefaultFile::Fonts
     )
 }
 
