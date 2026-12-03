@@ -381,12 +381,32 @@ fn issue_1670_without_unit_convert_with_still_asks_for_one() {
 /// A sheet like `A3` with a 4 x 4 pixel IMAGE of 10 mm a pixel, its lower-left corner at (50, 40), whose
 /// file is `logo.png` in the returned directory.
 fn image_plot(tag: &str, with_dir: bool) -> PathBuf {
+    image_plot_sized(tag, with_dir, true, (4, 4)).0
+}
+
+/// As [`image_plot`], with the picture `px` pixels across and up (the entity's own size stays 4 x 4, as
+/// the pixels fill the frame), written to the directory only when `with_file`. Also returns the plot's notes.
+fn image_plot_sized(
+    tag: &str,
+    with_dir: bool,
+    with_file: bool,
+    px: (u32, u32),
+) -> (PathBuf, Vec<String>) {
     let dir = scratch(tag);
-    image::RgbaImage::from_fn(4, 4, |x, y| {
-        image::Rgba([(60 * x + 30) as u8, (60 * y + 30) as u8, 128, 255])
-    })
-    .save(dir.join("logo.png"))
-    .unwrap();
+    if with_file {
+        // The left half is red and the right half blue, so a crop of one corner cannot pass for the picture.
+        image::RgbaImage::from_fn(px.0, px.1, |x, y| {
+            if px == (4, 4) {
+                image::Rgba([(60 * x + 30) as u8, (60 * y + 30) as u8, 128, 255])
+            } else if x < px.0 / 2 {
+                image::Rgba([255, 0, 0, 255])
+            } else {
+                image::Rgba([0, 0, 255, 255])
+            }
+        })
+        .save(dir.join("logo.png"))
+        .unwrap();
+    }
     let mut doc = CadDocument::new();
     doc.add_layout("A3").unwrap();
     set_plot(&mut doc, &Sheet("A3", 420.0, 297.0, 0));
@@ -414,8 +434,8 @@ fn image_plot(tag: &str, with_dir: bool) -> PathBuf {
     if with_dir {
         p = p.images(&dir);
     }
-    p.convert_with::<AcadrustProvider>().unwrap();
-    dest
+    let out = p.convert_with::<AcadrustProvider>().unwrap();
+    (dest, out.notes)
 }
 
 #[test]
@@ -466,6 +486,53 @@ fn issue_1670_a_placed_image_is_an_image_on_the_page() {
 fn issue_1670_without_an_image_directory_no_image_is_drawn() {
     let pdf = image_plot("noimage", false);
     assert_eq!(count(&ops(&pdf, 1), "Do"), 0);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1736_a_picture_wider_than_a_tile_is_drawn_whole() {
+    // 600 x 200 px is three levels of 256 px tiles; the page gets the whole picture.
+    let (pdf, _) = image_plot_sized("bigimage", true, true, (600, 200));
+    let doc = Document::load(&pdf).unwrap();
+    let page = doc.get_pages()[&1];
+    let (resources, _) = doc.get_page_resources(page).unwrap();
+    let xobjects = resources
+        .unwrap()
+        .get(b"XObject")
+        .unwrap()
+        .as_dict()
+        .unwrap();
+    let (_, id) = xobjects.iter().next().unwrap();
+    let image = doc
+        .get_object(id.as_reference().unwrap())
+        .unwrap()
+        .as_stream()
+        .unwrap();
+    let (w, h) = (
+        image.dict.get(b"Width").unwrap().as_i64().unwrap(),
+        image.dict.get(b"Height").unwrap().as_i64().unwrap(),
+    );
+    assert_eq!(
+        (w, h),
+        (600, 200),
+        "the picture is not cropped or shrunk to one tile"
+    );
+    let pixels = image.decompressed_content().unwrap();
+    let at = |x: usize, y: usize| &pixels[(y * 600 + x) * 3..(y * 600 + x) * 3 + 3];
+    assert_eq!(at(10, 10), [255, 0, 0], "left half is red");
+    assert_eq!(at(590, 190), [0, 0, 255], "the far corner is blue");
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1736_an_image_with_no_file_is_a_note() {
+    let (_, notes) = image_plot_sized("nofile", true, false, (4, 4));
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.starts_with("image-not-placed") && n.contains("logo.png")),
+        "{notes:?}"
+    );
 }
 
 // ---- fills behind a viewport ------------------------------------------------------------

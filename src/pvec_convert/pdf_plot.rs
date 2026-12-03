@@ -685,24 +685,33 @@ fn read_page(
                 .saturating_mul(u64::from(placement.height))
                 .saturating_mul(4),
         )?;
-        let top = u32::from(placement.levels).saturating_sub(1);
-        let Ok(Some(bytes)) = reader.raster_tile(id, top, 0, 0) else {
+        // The last level is the full resolution (#1736): the whole picture is its tiles side by
+        // side, each padded to the tile edge, so it is put together tile by tile and cut to size.
+        let full = u32::from(placement.levels).saturating_sub(1);
+        let edge = u32::from(placement.tile_edge).max(1);
+        let mut rgba = image::RgbaImage::new(placement.width, placement.height);
+        let mut whole = true;
+        'tiles: for row in 0..placement.height.div_ceil(edge) {
+            for col in 0..placement.width.div_ceil(edge) {
+                let Ok(Some(bytes)) = reader.raster_tile(id, full, col, row) else {
+                    whole = false;
+                    break 'tiles;
+                };
+                let Ok(tile) = image::load_from_memory(&bytes) else {
+                    whole = false;
+                    break 'tiles;
+                };
+                image::imageops::replace(
+                    &mut rgba,
+                    &tile.to_rgba8(),
+                    i64::from(col * edge),
+                    i64::from(row * edge),
+                );
+            }
+        }
+        if !whole {
             continue;
-        };
-        let Ok(decoded) = image::load_from_memory(&bytes) else {
-            continue;
-        };
-        // The tile is padded to the tile edge: the level's own pixels are its top-left corner.
-        let level_side = |n: u32| n.div_ceil(1u32 << top.min(31)).max(1);
-        let rgba = image::imageops::crop_imm(
-            &decoded.to_rgba8(),
-            0,
-            0,
-            level_side(placement.width),
-            level_side(placement.height),
-        )
-        .to_image();
-        drop(decoded);
+        }
         let (w, h) = (f64::from(placement.width), f64::from(placement.height));
         let [a, b, c, d, tx, ty] = placement.pixel_to_source;
         let [x0, y0, x1, y1] = placement.visible_box.map(f64::from);
