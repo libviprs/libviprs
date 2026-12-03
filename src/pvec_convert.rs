@@ -68,6 +68,8 @@ mod ole_preview;
 mod pdf_hatch;
 mod pdf_plot;
 pub use pdf_plot::{PdfPlot, PdfPlotOutput};
+mod references;
+pub use references::{MAX_NOTES, PlotReferences, ReferencedFile, SupportKind};
 #[cfg(feature = "pvec-raster")]
 mod pdf;
 #[cfg(feature = "pdfium")]
@@ -256,6 +258,10 @@ pub enum PvecConvertError {
         /// The ceiling in force.
         ceiling: u64,
     },
+    /// A support file the drawing names is there and is refused (#1746): too big, not an image, a
+    /// symlink out of its directory, a directory with too many entries. Nothing was written.
+    #[error("a plot file was refused: {0}")]
+    PlotFile(#[source] crate::cad::plot_files::PlotFileError),
     /// A page of a plot is not a PDF page (#1670): a side that is not finite or is over the PDF limit
     /// of 14400 points. Nothing was written.
     #[error("a page was refused: {reason}")]
@@ -484,6 +490,25 @@ impl<'a> PvecConversion<'a> {
     pub fn images(mut self, dir: impl Into<PathBuf>) -> Self {
         self.images = Some(dir.into());
         self
+    }
+
+    /// Every file the drawing names, where the lookup found each under [`images`](Self::images)
+    /// and what the loader makes of it, with the notes a plot would carry. Nothing is written.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError`] when the drawing does not open.
+    pub fn references(&self) -> Result<PlotReferences, ProviderError> {
+        self.references_with::<AcadrustProvider>()
+    }
+
+    /// As [`references`](Self::references), with provider `P`.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError`] when the drawing does not open.
+    pub fn references_with<P: DwgProvider>(&self) -> Result<PlotReferences, ProviderError> {
+        references::open_and_collect::<P>(self.source, self.images.as_deref(), !self.ole_previews)
     }
 
     /// Draw an OLE2FRAME from the preview it carries (#1705): an EMF is played as vectors (lines,
@@ -1771,6 +1796,14 @@ impl<'a> PvecConversion<'a> {
         // What the plot has to say about the pictures it could not draw (#1736): the rows that carry
         // the reason are not kept by a plot, so the sheet's notes do.
         let mut picture_notes: Vec<String> = Vec::new();
+        // The images directory, opened once so each directory is listed once (#1746). A directory
+        // that does not open was refused before the plot started, so none here is the same as none
+        // given.
+        let mut support = images
+            .as_deref()
+            .and_then(|d| crate::cad::support_files::SupportDir::open(d).ok());
+        // OLE2FRAMEs met while the previews are off, for `ole-previews-off` (#1746).
+        let mut ole_off = 0usize;
         let (tx, rx) = bounded::<Outcome>(*queue_capacity);
         let sent = AtomicU64::new(0);
         /// The pieces of a line or straight polyline inside the sheet `b`, `[min x, min y, max x,
@@ -2846,6 +2879,14 @@ impl<'a> PvecConversion<'a> {
                 }
                 // An OLE2FRAME's preview (#1705): the notes of its row, and its cells and text when
                 // the texts or fills choice lets them in.
+                if !*ole_previews
+                    && class_name == "OLE2FRAME"
+                    && !frozen_here
+                    && matches!(item, Item::Leaf(_))
+                    && matches!(raw.geometry, RawGeometry::Unmapped { .. })
+                {
+                    ole_off += 1;
+                }
                 let ole_here = (class_name == "OLE2FRAME"
                     && !frozen_here
                     && matches!(item, Item::Leaf(_))
@@ -2975,7 +3016,7 @@ impl<'a> PvecConversion<'a> {
                 }
                 // An IMAGE is placed as a raster when the caller said where its file is (#1667).
                 // Its row stays the unmapped one it always was, and says what became of the pixels.
-                if let (Some(dir), Item::Leaf(f), false) = (images.as_deref(), item, frozen_here)
+                if let (Some(sup), Item::Leaf(f), false) = (support.as_mut(), item, frozen_here)
                     && raw.provenance.class_name == "IMAGE"
                     && matches!(raw.geometry, RawGeometry::Unmapped { .. })
                     && let Some(frame) = raw.provenance.handle.and_then(|h| provider.image_frame(h))
@@ -2997,7 +3038,7 @@ impl<'a> PvecConversion<'a> {
                         dwg_image::place(
                             &frame,
                             |p| f.map_point(p),
-                            dir,
+                            sup,
                             clip_box,
                             ring.map(Vec::as_slice),
                             left,
@@ -3018,6 +3059,24 @@ impl<'a> PvecConversion<'a> {
                             done.warnings
                                 .push(format!("IMAGE: not drawn, {why} ({named})"));
                         }
+                    }
+                }
+                // An IMAGE with no images directory is not placed, and a plot says so (#1746).
+                if support.is_none()
+                    && matches!(item, Item::Leaf(_))
+                    && !frozen_here
+                    && raw.provenance.class_name == "IMAGE"
+                    && matches!(raw.geometry, RawGeometry::Unmapped { .. })
+                    && let Some(frame) = raw.provenance.handle.and_then(|h| provider.image_frame(h))
+                {
+                    let named = frame
+                        .file_name
+                        .rsplit(['\\', '/'])
+                        .next()
+                        .unwrap_or_default();
+                    let note = format!("image-not-placed {named}");
+                    if !picture_notes.contains(&note) {
+                        picture_notes.push(note);
                     }
                 }
                 // What became of an OLE2FRAME's preview goes on its row, whether the leaf stayed or a
@@ -3293,6 +3352,9 @@ impl<'a> PvecConversion<'a> {
             failure.map_or(Ok(consumed), Err)
         })?;
         let encountered = next_id;
+        if ole_off > 0 {
+            picture_notes.push(format!("ole-previews-off {ole_off}"));
+        }
         let sheet = sheet.map(|mut s| {
             s.summary.notes.extend(picture_notes);
             for (key, n) in ["outside", "crossing", "cut", "pieces"]
@@ -3415,6 +3477,13 @@ impl<'a> PvecConversion<'a> {
         provider: &P,
         unit: SourceUnit,
     ) -> Result<PvecConversionOutput, PvecConvertError> {
+        // A file the drawing names that is there and bad stops the conversion before anything is
+        // written (#1746); one that is missing is only a note.
+        if let Some(dir) = &self.images
+            && let Some(e) = references::collect(provider, Some(dir), false).first_error()
+        {
+            return Err(PvecConvertError::PlotFile(e.clone()));
+        }
         let Classified {
             geometries,
             stored,
@@ -5541,6 +5610,7 @@ impl PvecConvertError {
             PvecConvertError::Cancelled => d(DiagnosticCode::Cancelled, "cancelled"),
             PvecConvertError::Deadline => d(DiagnosticCode::Cancelled, "deadline"),
             PvecConvertError::PageRefused { .. } => d(DiagnosticCode::WriteFailed, "page-refused"),
+            PvecConvertError::PlotFile(e) => d(DiagnosticCode::SourceOpenFailed, e.code()),
             PvecConvertError::AllocationBudget { .. } => {
                 d(DiagnosticCode::BlocksFailed, "allocation-budget")
             }
@@ -5578,6 +5648,7 @@ impl PvecConvertError {
             PvecConvertError::Cancelled => "CANCELLED",
             PvecConvertError::Deadline => "DEADLINE",
             PvecConvertError::PageRefused { .. } => "PAGE_REFUSED",
+            PvecConvertError::PlotFile(_) => "PLOT_FILE_REFUSED",
             PvecConvertError::AllocationBudget { .. } => Limit::AllocationBytes.code(),
         }
     }

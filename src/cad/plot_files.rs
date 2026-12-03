@@ -34,6 +34,13 @@ pub enum PlotFileError {
     Unreadable(String),
     /// An image that declares more pixels than a plot image may have (#1738), or a set past the total.
     TooManyPixels(u64),
+    /// A support file that leaves its directory, is not a regular file, or changed between the
+    /// lookup and the read (#1746).
+    Unsafe(String),
+    /// A support directory with more entries than a lookup will list (#1746).
+    DirTooLarge,
+    /// More support files of one kind than a plot takes (#1746).
+    TooMany(usize),
 }
 
 impl PlotFileError {
@@ -47,6 +54,9 @@ impl PlotFileError {
             PlotFileError::Unrecognised => "plot-file-unrecognised",
             PlotFileError::Unreadable(_) => "plot-file-unreadable",
             PlotFileError::TooManyPixels(_) => "plot-file-too-many-pixels",
+            PlotFileError::Unsafe(_) => "plot-file-unsafe",
+            PlotFileError::DirTooLarge => "plot-file-dir-too-large",
+            PlotFileError::TooMany(_) => "plot-file-too-many",
         }
     }
 }
@@ -68,6 +78,9 @@ impl fmt::Display for PlotFileError {
             PlotFileError::Unrecognised => write!(f, "not a plot file"),
             PlotFileError::Unreadable(why) => write!(f, "plot file cannot be read: {why}"),
             PlotFileError::TooManyPixels(n) => write!(f, "image has {n} pixels, over the limit"),
+            PlotFileError::Unsafe(why) => write!(f, "support file is not safe to read: {why}"),
+            PlotFileError::DirTooLarge => write!(f, "support directory has too many entries"),
+            PlotFileError::TooMany(n) => write!(f, "{n} support files, over the limit"),
         }
     }
 }

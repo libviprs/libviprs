@@ -1336,6 +1336,19 @@ impl DwgProvider for AcadrustProvider {
         })
     }
 
+    fn image_files(&self) -> Vec<String> {
+        self.doc
+            .objects
+            .values()
+            .filter_map(|o| match o {
+                ObjectType::ImageDefinition(d) if !d.file_name.is_empty() => {
+                    Some(d.file_name.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     fn ole_frame(&self, handle: ItemHandle) -> Option<OleFrame> {
         use acr::entities::OlePresentation as P;
         let EntityType::Ole2Frame(o) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
