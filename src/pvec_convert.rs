@@ -343,6 +343,8 @@ pub struct PvecConversion<'a> {
     #[cfg(feature = "pvec-raster-thumbnail")]
     thumbnail_width: Option<u32>,
     xrefs: Vec<(String, CadSource<'a>)>,
+    #[allow(dead_code)]
+    xrefs_dir: Option<PathBuf>,
     xref_note: Arc<Mutex<xref::XrefNote>>,
     /// The directory a DWG IMAGE's file is read from (#1667); `None` places no image.
     images: Option<PathBuf>,
@@ -471,6 +473,7 @@ impl<'a> PvecConversion<'a> {
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail_width: None,
             xrefs: Vec::new(),
+            xrefs_dir: None,
             xref_note: Arc::default(),
             images: None,
             arc_sides: false,
@@ -603,6 +606,14 @@ impl<'a> PvecConversion<'a> {
     #[must_use]
     pub fn xref(mut self, block_name: impl Into<String>, source: CadSource<'a>) -> Self {
         self.xrefs.push((block_name.into(), source));
+        self
+    }
+
+    /// Draw the drawings the host's xref blocks name, found under `dir` by the path each block stores
+    /// (#1741). Inert until the walk is written: the directory is kept and nothing reads it.
+    #[must_use]
+    pub fn xrefs(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.xrefs_dir = Some(dir.into());
         self
     }
 
