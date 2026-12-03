@@ -195,7 +195,7 @@ impl<'a> PdfPlot<'a> {
         self
     }
 
-/// Every file the drawing names, where the lookup found each and what the loader makes of it,
+    /// Every file the drawing names, where the lookup found each and what the loader makes of it,
     /// with the notes a plot would carry for them (#1746). Nothing is written.
     ///
     /// # Errors
@@ -213,7 +213,11 @@ impl<'a> PdfPlot<'a> {
     pub fn references_with<P: crate::pvec::DwgProvider>(
         &self,
     ) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
-        super::references::open_and_collect::<P>(self.source, self.images.as_deref(), !self.ole_previews)
+        super::references::open_and_collect::<P>(
+            self.source,
+            self.images.as_deref(),
+            !self.ole_previews,
+        )
     }
 
     /// Draw an OLE2FRAME from its cached preview, as [`PvecConversion::ole_previews`] does (#1705).

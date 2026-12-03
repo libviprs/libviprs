@@ -9,9 +9,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use crate::cad::CadSource;
 use crate::cad::plot_files::{MAX_PLOT_IMAGE_BYTES, PlotFileError, PlotImageBudget};
 use crate::cad::support_files::{Lookup, SupportDir};
-use crate::cad::CadSource;
 use crate::pvec::{DwgProvider, EntityScope, ProviderError};
 
 /// The most notes a plot or its preflight keeps. The last one counts what was dropped.
@@ -66,7 +66,10 @@ impl PlotReferences {
 /// Each note once, in the order met, and at most [`MAX_NOTES`] of them.
 pub(crate) fn tidy_notes(notes: Vec<String>) -> Vec<String> {
     let mut seen = BTreeSet::new();
-    let mut out: Vec<String> = notes.into_iter().filter(|n| seen.insert(n.clone())).collect();
+    let mut out: Vec<String> = notes
+        .into_iter()
+        .filter(|n| seen.insert(n.clone()))
+        .collect();
     if out.len() > MAX_NOTES {
         let dropped = out.len() - (MAX_NOTES - 1);
         out.truncate(MAX_NOTES - 1);
