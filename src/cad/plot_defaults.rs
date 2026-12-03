@@ -20,7 +20,22 @@ use super::plot_files::{
     MAX_PLOT_FILE_BYTES, Pc3File, PlotDevice, PlotFileError, load_pc3, load_plot_style,
 };
 
-/// Which of the two default files.
+/// Which default file.
+///
+/// A caller outside the crate cannot match this exhaustively, so a later kind of default (the xrefs,
+/// underlays and fonts directories of EPIC D) is not a breaking change (#1738):
+///
+/// ```compile_fail
+/// use libviprs::cad::plot_defaults::PlotDefaultFile;
+///
+/// fn name(which: PlotDefaultFile) -> &'static str {
+///     match which {
+///         PlotDefaultFile::Ctb => "ctb",
+///         PlotDefaultFile::Pc3 => "pc3",
+///         PlotDefaultFile::Images => "images",
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlotDefaultFile {
     /// The plot style table, a CTB.

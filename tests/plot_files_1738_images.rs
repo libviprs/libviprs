@@ -123,7 +123,10 @@ fn issue_1738_the_images_directory_is_a_stored_default_by_its_absolute_path() {
     let loaded = plot_defaults::load(&config, PlotDefaultFile::Images)
         .unwrap()
         .unwrap();
-    assert_eq!(loaded, images.to_string_lossy().as_bytes());
+    assert_eq!(
+        loaded,
+        images.canonicalize().unwrap().to_string_lossy().as_bytes()
+    );
     assert!(plot_defaults::clear(&config, PlotDefaultFile::Images).unwrap());
     assert!(
         plot_defaults::load(&config, PlotDefaultFile::Images)
@@ -150,4 +153,61 @@ fn issue_1738_a_relative_or_nul_path_is_not_stored_as_the_images_default() {
                 .is_none()
         );
     }
+}
+
+#[test]
+fn issue_1738_the_stored_images_dir_is_its_canonical_path() {
+    let config = scratch("config-canon");
+    let images = scratch("images-canon");
+    let sub = images.join("a");
+    fs::create_dir_all(&sub).unwrap();
+    // The same directory spelled with a dot-dot and a trailing slash.
+    let spelled = format!("{}/a/../a/", images.display());
+    plot_defaults::store(&config, PlotDefaultFile::Images, spelled.as_bytes()).unwrap();
+    let loaded = plot_defaults::load(&config, PlotDefaultFile::Images)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        loaded,
+        sub.canonicalize().unwrap().to_string_lossy().as_bytes(),
+        "the stored text is the resolved path, not the spelling"
+    );
+}
+
+#[test]
+fn issue_1738_a_missing_or_file_path_is_not_stored_as_the_images_default() {
+    let config = scratch("config-notdir");
+    let dir = scratch("notdir");
+    let file = dir.join("f.txt");
+    fs::write(&file, b"x").unwrap();
+    for bad in [dir.join("absent"), file] {
+        let err = plot_defaults::store(
+            &config,
+            PlotDefaultFile::Images,
+            bad.to_string_lossy().as_bytes(),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "plot-default-unreadable", "{err:?}");
+    }
+    assert!(
+        plot_defaults::load(&config, PlotDefaultFile::Images)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn issue_1738_a_stored_images_dir_that_is_now_a_file_is_unreadable() {
+    let config = scratch("config-now-file");
+    let images = scratch("images-now-file");
+    plot_defaults::store(
+        &config,
+        PlotDefaultFile::Images,
+        images.to_string_lossy().as_bytes(),
+    )
+    .unwrap();
+    fs::remove_dir_all(&images).unwrap();
+    fs::write(&images, b"not a directory").unwrap();
+    let err = plot_defaults::load(&config, PlotDefaultFile::Images).unwrap_err();
+    assert_eq!(err.code(), "plot-default-unreadable", "{err:?}");
 }
