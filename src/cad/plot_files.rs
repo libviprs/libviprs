@@ -32,6 +32,8 @@ pub enum PlotFileError {
     Unrecognised,
     /// A plot file of a known kind that cannot be read, and why.
     Unreadable(String),
+    /// An image that declares more pixels than a plot image may have (#1738), or a set past the total.
+    TooManyPixels(u64),
 }
 
 impl PlotFileError {
@@ -44,6 +46,7 @@ impl PlotFileError {
             PlotFileError::TooDeep => "plot-file-too-deep",
             PlotFileError::Unrecognised => "plot-file-unrecognised",
             PlotFileError::Unreadable(_) => "plot-file-unreadable",
+            PlotFileError::TooManyPixels(_) => "plot-file-too-many-pixels",
         }
     }
 }
@@ -64,6 +67,7 @@ impl fmt::Display for PlotFileError {
             PlotFileError::TooDeep => write!(f, "PC3 nests deeper than {MAX_PC3_DEPTH} levels"),
             PlotFileError::Unrecognised => write!(f, "not a plot file"),
             PlotFileError::Unreadable(why) => write!(f, "plot file cannot be read: {why}"),
+            PlotFileError::TooManyPixels(n) => write!(f, "image has {n} pixels, over the limit"),
         }
     }
 }
@@ -78,6 +82,64 @@ impl From<Pc3Error> for PlotFileError {
             Pc3Error::Unrecognised => PlotFileError::Unrecognised,
             other => PlotFileError::Unreadable(other.to_string()),
         }
+    }
+}
+
+/// The most bytes one plot image may have: 64 MiB.
+pub const MAX_PLOT_IMAGE_BYTES: usize = 64 << 20;
+/// The most bytes all the plot images of one run may have together: 256 MiB.
+pub const MAX_PLOT_IMAGES_TOTAL_BYTES: usize = 256 << 20;
+/// The most pixels one plot image may declare: 64 Mi, as a placed IMAGE.
+pub const MAX_PLOT_IMAGE_PIXELS: u64 = 64 << 20;
+/// The most pixels all the plot images of one run may declare together: 256 Mi.
+pub const MAX_PLOT_IMAGES_TOTAL_PIXELS: u64 = 256 << 20;
+
+/// What a run's image files have used of the byte and pixel budgets (#1738).
+#[derive(Debug, Default)]
+pub struct PlotImageBudget {
+    bytes: usize,
+    pixels: u64,
+}
+
+impl PlotImageBudget {
+    /// A budget nothing has been charged to.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Checks one image file held in `bytes` and charges it: its size, its format and the pixels its
+    /// header declares, and the totals. Returns the declared width and height.
+    ///
+    /// # Errors
+    ///
+    /// [`PlotFileError`] with `plot-file-too-large`, `plot-file-unrecognised` or
+    /// `plot-file-too-many-pixels`; nothing is charged for an image that is refused.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(u32, u32), PlotFileError> {
+        if bytes.len() > MAX_PLOT_IMAGE_BYTES {
+            return Err(PlotFileError::TooLarge(bytes.len()));
+        }
+        let total = self.bytes.saturating_add(bytes.len());
+        if total > MAX_PLOT_IMAGES_TOTAL_BYTES {
+            return Err(PlotFileError::TooLarge(total));
+        }
+        let decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|_| PlotFileError::Unrecognised)?
+            .into_decoder()
+            .map_err(|_| PlotFileError::Unrecognised)?;
+        let (w, h) = image::ImageDecoder::dimensions(&decoder);
+        let pixels = u64::from(w) * u64::from(h);
+        if w == 0 || h == 0 || pixels > MAX_PLOT_IMAGE_PIXELS {
+            return Err(PlotFileError::TooManyPixels(pixels));
+        }
+        let all = self.pixels.saturating_add(pixels);
+        if all > MAX_PLOT_IMAGES_TOTAL_PIXELS {
+            return Err(PlotFileError::TooManyPixels(all));
+        }
+        self.bytes = total;
+        self.pixels = all;
+        Ok((w, h))
     }
 }
 

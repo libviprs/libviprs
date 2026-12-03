@@ -32,7 +32,9 @@ use crate::pvec::SourceLimits;
 use crate::pvec::components::StreamSelection;
 use crate::pvec::publish::{open_published, report_path};
 use crate::pvec::report::SheetSummary;
-use crate::pvec::view_profile::{SpaceSelection, ViewProfileError};
+use crate::pvec::view_profile::{
+    LayerOverride, LayerStateRule, SpaceSelection, ViewProfileError, ViewportFreezeRule,
+};
 use crate::pvec::writer::metres_per_unit;
 use crate::pvec::{DwgProvider, LayoutKind, SourceUnit, ViewProfile};
 
@@ -65,6 +67,7 @@ pub struct PdfPlot<'a> {
     fills: bool,
     images: Option<PathBuf>,
     ole_previews: bool,
+    all_layers: bool,
     embedded_font: bool,
     hairline_below_mm: f64,
 }
@@ -90,6 +93,7 @@ impl<'a> PdfPlot<'a> {
             fills: false,
             images: None,
             ole_previews: false,
+            all_layers: false,
             embedded_font: true,
             hairline_below_mm: 0.0,
         }
@@ -195,6 +199,16 @@ impl<'a> PdfPlot<'a> {
     #[must_use]
     pub fn ole_previews(mut self, on: bool) -> Self {
         self.ole_previews = on;
+        self
+    }
+
+    /// Plot with every layer on, thawed and printing (#1738): the off, frozen and no-plot flags and the
+    /// freezes of the viewports are ignored, every layer of the table is forced visible (an xref's
+    /// `xref|LAYER` ones too), and the overrides and layer state the profile carries are dropped. Off by
+    /// default.
+    #[must_use]
+    pub fn all_layers(mut self, on: bool) -> Self {
+        self.all_layers = on;
         self
     }
 
@@ -365,6 +379,26 @@ impl<'a> PdfPlot<'a> {
             });
             let mut profile = self.profile.clone();
             profile.space = SpaceSelection::PaperLayout((*name).clone());
+            if self.all_layers {
+                // Every flag that hides a layer is ignored, and every layer of the table (an xref's
+                // `xref|LAYER` too) is forced Visible, which also thaws it in the viewports (#1738).
+                let layers = &mut profile.layers;
+                layers.off = LayerStateRule::Ignore;
+                layers.frozen = LayerStateRule::Ignore;
+                layers.no_plot = LayerStateRule::Ignore;
+                layers.frozen_text = LayerStateRule::Ignore;
+                layers.no_plot_text = LayerStateRule::Ignore;
+                layers.frozen_in_viewport = ViewportFreezeRule::IgnoreAndReport;
+                layers.overrides = provider
+                    .layers()
+                    .map_err(|e| PvecConvertError::View(e.into()))?
+                    .into_iter()
+                    .map(|l| (l.name, LayerOverride::Visible))
+                    .collect();
+                layers.state_overrides.clear();
+                layers.state_frozen.clear();
+                layers.viewport_overrides.clear();
+            }
             let file = temp.work.join(format!("{n}.pvec"));
             let mut conversion = PvecConversion::new(self.source, &file)
                 .view_profile(profile)
