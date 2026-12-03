@@ -463,6 +463,18 @@ impl Player {
             | C::LineTypeScale(_)
             | C::Thickness(_)
             | C::Compatibility51Zero => {}
+            // The records acadrust#81 added are counted as skipped until they are played (#1749).
+            C::Mesh { .. }
+            | C::Shell { .. }
+            | C::XLine(_)
+            | C::Ray(_)
+            | C::PlotStyleName(_)
+            | C::PushClip(_)
+            | C::PopClip
+            | C::PushTransform2(_)
+            | C::LwPolyline(_) => {
+                self.out.skipped.insert(c.record_type());
+            }
             C::StyledUnicodeText(t) => self.text(
                 t.position,
                 t.direction,
