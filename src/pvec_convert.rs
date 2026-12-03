@@ -508,8 +508,9 @@ impl<'a> PvecConversion<'a> {
         }
     }
 
-    /// Collect each entity's hyperlink (`PE_URL` in a DWG) into [`PvecConversionOutput::links`], for a
-    /// caller that writes them (the PDF plot does, #1750). Only `http`, `https` and `mailto` links
+    /// Collect each entity's hyperlink (`PE_URL` in a DWG) into [`PvecConversionOutput::links`], and
+    /// write each as a PVEC `entity_link` record (capability 28), one per written entity, for a
+    /// caller that also writes them itself (the PDF plot does, #1750). Only `http`, `https` and `mailto` links
     /// are kept, a relative one is joined to the drawing's HYPERLINKBASE when that is a web address, a
     /// URI is at most 2048 bytes and a sheet keeps at most 10,000 links. Every refusal is a note on
     /// the sheet (`hyperlink-refused <scheme>`, `hyperlinks-capped <n>`). Off by default; it needs the
@@ -4201,6 +4202,43 @@ impl<'a> PvecConversion<'a> {
                         })
                     })
                     .collect();
+                // Capability 28: one record per artifact entity, ascending. PVec refuses an address
+                // with a space or a control character, so one is left out and counted.
+                let mut records: BTreeMap<u32, pvec_components::EntityLink> = BTreeMap::new();
+                let mut bad_uri = 0u64;
+                for l in written_links.borrow().iter() {
+                    if l.uri.bytes().any(|b| b <= b' ' || b == 0x7f) {
+                        bad_uri += 1;
+                        continue;
+                    }
+                    for n in &l.entities {
+                        if let Ok(entity) = pvec_entity::EntityId::new(*n) {
+                            records.insert(
+                                *n,
+                                pvec_components::EntityLink {
+                                    entity,
+                                    uri: l.uri.clone(),
+                                    description: l.description.clone(),
+                                },
+                            );
+                        }
+                    }
+                }
+                if bad_uri > 0 {
+                    made.dropped
+                        .insert("entity_link.bad-uri".to_owned(), bad_uri);
+                }
+                if !records.is_empty() {
+                    streams.push(
+                        pvec_components::EntityLinkStream {
+                            links: records.into_values().collect(),
+                        }
+                        .into_stream(&pvec_capabilities::Registry::v1())
+                        .map_err(|e| {
+                            PvecConvertError::Components(ComponentsError::Refused(e.to_string()))
+                        })?,
+                    );
+                }
                 streams.extend(carried);
                 // A sheet says what covers what (#1747): the plot paints by this stream.
                 if let (Some(p), true) = (&paint, select.line_style) {

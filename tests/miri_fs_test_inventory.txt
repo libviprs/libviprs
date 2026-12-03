@@ -2015,3 +2015,10 @@ annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_point_cl
 annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_point_cloud_is_a_note_with_its_file
 annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_fade_moves_a_colour_toward_white
 annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_monochrome_turns_a_colour_into_its_luminance
+annotated   fs-detected  tests/pvec_1750_pvec_links.rs::issue_1750_a_conversion_that_did_not_ask_for_links_writes_no_stream_28
+annotated   fs-detected  tests/pvec_1750_pvec_links.rs::issue_1750_a_linked_line_is_an_entity_link_record
+annotated   fs-detected  tests/pvec_1750_pvec_links.rs::issue_1750_a_refused_scheme_writes_no_record_and_says_so
+annotated   fs-detected  tests/pvec_1750_pvec_links.rs::issue_1750_a_relative_link_is_joined_to_an_http_base_in_the_record
+annotated   fs-detected  tests/pvec_1750_pvec_links.rs::issue_1750_a_sheet_with_no_links_writes_no_stream_28_even_when_asked
+annotated   fs-detected  tests/pvec_1750_pvec_links.rs::issue_1750_an_address_with_a_space_is_left_out_of_the_pvec_and_counted
+annotated   fs-detected  tests/pvec_1750_pvec_links.rs::issue_1750_the_records_ascend_whatever_order_the_links_were_made_in
