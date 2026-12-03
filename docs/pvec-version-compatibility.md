@@ -13,7 +13,7 @@ written by this build declares, the DWG versions the provider takes, and the pro
 
 ## The PVec container
 
-This build links `pvec` at revision `e1a768ba53b0fc4d530fc8b528c04159299c6f10` and writes container version 1.0.
+This build links `pvec` at revision `01b8ba7626a010695d236a67377a0c0c1d84c48b` and writes container version 1.0.
 
 | direction | container version | outcome |
 |---|---|---|
