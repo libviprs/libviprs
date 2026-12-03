@@ -1282,7 +1282,7 @@ impl DwgProvider for AcadrustProvider {
             acr::xdata::XDataValue::Integer32(i) => Some(*i as u32),
             _ => None,
         })?;
-        (value >> 24 == 0xC2).then(|| (value << 8) | 0xFF)
+        (value >> 24 == 0xC2).then_some((value << 8) | 0xFF)
     }
 
     fn sort_handles(

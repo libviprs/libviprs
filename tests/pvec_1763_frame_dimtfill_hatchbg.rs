@@ -144,16 +144,19 @@ fn framed(mode: i16) -> Vec<String> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1763_wipeoutframe_1_draws_the_frame() {
     assert_eq!(framed(1), ["F:ffffff", "R"]);
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1763_wipeoutframe_0_draws_no_frame() {
     assert_eq!(framed(0), ["F:ffffff"]);
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1763_wipeoutframe_2_is_not_plotted() {
     assert_eq!(framed(2), ["F:ffffff"]);
 }
@@ -177,6 +180,7 @@ fn dimension(fill: i16, colour: i16) -> CadDocument {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1763_dimtfill_1_blanks_a_paper_box_before_the_text() {
     assert_eq!(
         drawn(&plot(&dimension(1, 0), "tfill1", None)),
@@ -185,6 +189,7 @@ fn issue_1763_dimtfill_1_blanks_a_paper_box_before_the_text() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1763_dimtfill_2_blanks_in_dimtfillclr() {
     let table = PlotStyleTable::identity("colour.ctb");
     assert_eq!(
@@ -194,6 +199,7 @@ fn issue_1763_dimtfill_2_blanks_in_dimtfillclr() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1763_dimtfill_0_draws_no_box() {
     assert_eq!(drawn(&plot(&dimension(0, 0), "tfill0", None)), ["T"]);
 }
@@ -237,12 +243,14 @@ fn fills(events: &[String]) -> Vec<&String> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1763_a_pattern_hatch_without_a_background_has_no_fill() {
     let e = drawn(&plot(&pattern_hatch(None), "hb-none", None));
     assert!(fills(&e).is_empty(), "{e:?}");
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1763_a_hatch_background_colour_is_a_fill_under_the_pattern() {
     let table = PlotStyleTable::identity("colour.ctb");
     let e = drawn(&plot(
@@ -259,6 +267,7 @@ fn issue_1763_a_hatch_background_colour_is_a_fill_under_the_pattern() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1763_a_hatch_background_is_white_in_a_monochrome_plot() {
     let e = drawn(&plot(&pattern_hatch(Some(0xFF8000)), "hb-mono", None));
     assert_eq!(e.first().map(String::as_str), Some("F:ffffff"), "{e:?}");
