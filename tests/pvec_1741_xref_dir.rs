@@ -17,10 +17,10 @@ use acadrust::tables::{BlockRecord, Layer};
 use acadrust::types::Vector3;
 use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
-use libviprs::pvec::{SourceLimits, SourceUnit};
-use libviprs::pvec::publish::open_published;
-use libviprs::pvec_convert::{PdfPlot, PvecConversion, PvecConversionOutput, PvecConvertError};
 use libviprs::pvec::ViewProfile;
+use libviprs::pvec::publish::open_published;
+use libviprs::pvec::{SourceLimits, SourceUnit};
+use libviprs::pvec_convert::{PdfPlot, PvecConversion, PvecConversionOutput, PvecConvertError};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -54,8 +54,11 @@ fn drawing(len: f64, layer: &str, xrefs: &[(&str, &str, Kind)], inserted: bool) 
         r.xref_path = (*path).to_string();
         doc.block_records.add(r).unwrap();
         if inserted {
-            doc.add_entity(EntityType::Insert(Insert::new(*name, Vector3::new(0.0, 10.0, 0.0))))
-                .unwrap();
+            doc.add_entity(EntityType::Insert(Insert::new(
+                *name,
+                Vector3::new(0.0, 10.0, 0.0),
+            )))
+            .unwrap();
         }
     }
     doc
@@ -92,7 +95,12 @@ fn notes(out: &PvecConversionOutput) -> &[String] {
 fn attached_xref_found_by_stored_relative_path() {
     let dir = scratch("attach");
     put(&dir, "xrefs/wing.dwg", &drawing(7.0, "0", &[], false));
-    let host = bytes(&drawing(5.0, "0", &[("WING", "..\\xrefs\\wing.dwg", Kind::Attach)], true));
+    let host = bytes(&drawing(
+        5.0,
+        "0",
+        &[("WING", "..\\xrefs\\wing.dwg", Kind::Attach)],
+        true,
+    ));
     let dest = dir.join("o.pvec");
     // Without a directory only the host's own line draws.
     let none = convert(&host, &dest, |c| c).unwrap();
@@ -109,7 +117,12 @@ fn attached_xref_found_by_stored_relative_path() {
 fn found_by_file_name_when_path_is_absolute() {
     let dir = scratch("absolute");
     put(&dir, "WING.DWG", &drawing(7.0, "0", &[], false));
-    let host = bytes(&drawing(5.0, "0", &[("WING", "C:\\Projects\\X\\xrefs\\wing.dwg", Kind::Attach)], true));
+    let host = bytes(&drawing(
+        5.0,
+        "0",
+        &[("WING", "C:\\Projects\\X\\xrefs\\wing.dwg", Kind::Attach)],
+        true,
+    ));
     let out = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir)).unwrap();
     assert_eq!(out.written, 2, "the tail is the file name, case ignored");
 }
@@ -118,8 +131,14 @@ fn found_by_file_name_when_path_is_absolute() {
 #[cfg_attr(miri, ignore)]
 fn missing_xref_noted_with_stored_path() {
     let dir = scratch("missing");
-    let host = bytes(&drawing(5.0, "0", &[("WING", "..\\x\\gone.dwg", Kind::Attach)], true));
-    let out = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir)).expect("a missing file is a note");
+    let host = bytes(&drawing(
+        5.0,
+        "0",
+        &[("WING", "..\\x\\gone.dwg", Kind::Attach)],
+        true,
+    ));
+    let out =
+        convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir)).expect("a missing file is a note");
     assert_eq!(out.written, 1);
     assert_eq!(notes(&out), ["xref-not-found ..\\x\\gone.dwg"]);
 }
@@ -141,10 +160,18 @@ fn nested_overlay_skipped_and_noted() {
     let dir = scratch("nested-overlay");
     // A is attached by the host and itself overlays B, which is not drawn.
     put(&dir, "b.dwg", &drawing(9.0, "0", &[], false));
-    put(&dir, "a.dwg", &drawing(7.0, "0", &[("B", "b.dwg", Kind::Overlay)], true));
+    put(
+        &dir,
+        "a.dwg",
+        &drawing(7.0, "0", &[("B", "b.dwg", Kind::Overlay)], true),
+    );
     let host = bytes(&drawing(5.0, "0", &[("A", "a.dwg", Kind::Attach)], true));
     let out = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir)).unwrap();
-    assert_eq!(out.written, 2, "host and A, not B: {:#?}", out.report.entities);
+    assert_eq!(
+        out.written, 2,
+        "host and A, not B: {:#?}",
+        out.report.entities
+    );
     assert_eq!(notes(&out), ["xref-overlay-skipped B"]);
 }
 
@@ -153,13 +180,21 @@ fn nested_overlay_skipped_and_noted() {
 fn unloaded_skipped_even_when_present() {
     let dir = scratch("unloaded");
     put(&dir, "wing.dwg", &drawing(7.0, "0", &[], false));
-    let host = bytes(&drawing(5.0, "0", &[("WING", "wing.dwg", Kind::Unloaded)], true));
+    let host = bytes(&drawing(
+        5.0,
+        "0",
+        &[("WING", "wing.dwg", Kind::Unloaded)],
+        true,
+    ));
     let out = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir)).unwrap();
     assert_eq!(out.written, 1);
     assert_eq!(notes(&out), ["xref-unloaded WING"]);
     // The same holds for a drawing the caller mapped by hand.
     let wing = bytes(&drawing(7.0, "0", &[], false));
-    let hand = convert(&host, &dir.join("h.pvec"), |c| c.xref("WING", CadSource::Bytes(&wing))).unwrap();
+    let hand = convert(&host, &dir.join("h.pvec"), |c| {
+        c.xref("WING", CadSource::Bytes(&wing))
+    })
+    .unwrap();
     assert_eq!(hand.written, 1);
 }
 
@@ -168,7 +203,11 @@ fn unloaded_skipped_even_when_present() {
 fn cycle_noted_not_looped() {
     let dir = scratch("cycle");
     // a.dwg attaches itself.
-    put(&dir, "a.dwg", &drawing(7.0, "0", &[("SELF", "a.dwg", Kind::Attach)], false));
+    put(
+        &dir,
+        "a.dwg",
+        &drawing(7.0, "0", &[("SELF", "a.dwg", Kind::Attach)], false),
+    );
     let host = bytes(&drawing(5.0, "0", &[("A", "a.dwg", Kind::Attach)], true));
     let out = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir)).unwrap();
     assert_eq!(out.written, 2);
@@ -181,8 +220,16 @@ fn depth_limit_noted() {
     let dir = scratch("depth");
     // host -> A -> B -> C, declared and not inserted, with a depth limit of one: C is below it.
     put(&dir, "c.dwg", &drawing(3.0, "0", &[], false));
-    put(&dir, "b.dwg", &drawing(4.0, "0", &[("C", "c.dwg", Kind::Attach)], false));
-    put(&dir, "a.dwg", &drawing(7.0, "0", &[("B", "b.dwg", Kind::Attach)], false));
+    put(
+        &dir,
+        "b.dwg",
+        &drawing(4.0, "0", &[("C", "c.dwg", Kind::Attach)], false),
+    );
+    put(
+        &dir,
+        "a.dwg",
+        &drawing(7.0, "0", &[("B", "b.dwg", Kind::Attach)], false),
+    );
     let host = bytes(&drawing(5.0, "0", &[("A", "a.dwg", Kind::Attach)], true));
     let mut limits = SourceLimits::default();
     limits.max_block_depth = 1;
@@ -203,7 +250,11 @@ fn visretain_1_keeps_host_row() {
     host.header.retain_xref_visibility = true;
     let host = bytes(&host);
     let out = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir)).unwrap();
-    assert_eq!(out.written, 1, "the host's row hides it: {:#?}", out.report.entities);
+    assert_eq!(
+        out.written, 1,
+        "the host's row hides it: {:#?}",
+        out.report.entities
+    );
 }
 
 #[test]
@@ -218,7 +269,11 @@ fn visretain_0_takes_xref_layer_row() {
     host.header.retain_xref_visibility = false;
     let host = bytes(&host);
     let out = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir)).unwrap();
-    assert_eq!(out.written, 2, "the xref file's own row shows it: {:#?}", out.report.entities);
+    assert_eq!(
+        out.written, 2,
+        "the xref file's own row shows it: {:#?}",
+        out.report.entities
+    );
 }
 
 #[test]
@@ -226,13 +281,21 @@ fn visretain_0_takes_xref_layer_row() {
 fn xref_charged_to_allocation_budget() {
     let dir = scratch("budget");
     put(&dir, "wing.dwg", &drawing(7.0, "0", &[], false));
-    let host = bytes(&drawing(5.0, "0", &[("WING", "wing.dwg", Kind::Attach)], true));
+    let host = bytes(&drawing(
+        5.0,
+        "0",
+        &[("WING", "wing.dwg", Kind::Attach)],
+        true,
+    ));
     let mut limits = SourceLimits::default();
     // Room for the host, none for opening the xref.
     limits.max_allocation_bytes = 1_000;
     let err = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir).limits(limits)).unwrap_err();
     assert!(
-        matches!(&err, PvecConvertError::AllocationBudget { stage: "xref", .. }),
+        matches!(
+            &err,
+            PvecConvertError::AllocationBudget { stage: "xref", .. }
+        ),
         "{err:?}"
     );
 }
@@ -243,7 +306,10 @@ fn more_than_256_xrefs_refused() {
     let dir = scratch("many");
     put(&dir, "w.dwg", &drawing(7.0, "0", &[], false));
     let names: Vec<String> = (0..257).map(|i| format!("X{i}")).collect();
-    let refs: Vec<(&str, &str, Kind)> = names.iter().map(|n| (n.as_str(), "w.dwg", Kind::Attach)).collect();
+    let refs: Vec<(&str, &str, Kind)> = names
+        .iter()
+        .map(|n| (n.as_str(), "w.dwg", Kind::Attach))
+        .collect();
     let host = bytes(&drawing(5.0, "0", &refs, false));
     let err = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir)).unwrap_err();
     assert!(
@@ -259,9 +325,21 @@ fn by_name_mapping_wins_over_directory() {
     put(&dir, "wing.dwg", &drawing(7.0, "0", &[], false));
     // The mapped drawing has three lines' worth of nothing: an empty one, so only the host draws.
     let empty = bytes(&CadDocument::new());
-    let host = bytes(&drawing(5.0, "0", &[("WING", "wing.dwg", Kind::Attach)], true));
-    let out = convert(&host, &dir.join("o.pvec"), |c| c.xrefs(&dir).xref("WING", CadSource::Bytes(&empty))).unwrap();
-    assert_eq!(out.written, 1, "the mapped drawing is the one used: {:#?}", out.report.entities);
+    let host = bytes(&drawing(
+        5.0,
+        "0",
+        &[("WING", "wing.dwg", Kind::Attach)],
+        true,
+    ));
+    let out = convert(&host, &dir.join("o.pvec"), |c| {
+        c.xrefs(&dir).xref("WING", CadSource::Bytes(&empty))
+    })
+    .unwrap();
+    assert_eq!(
+        out.written, 1,
+        "the mapped drawing is the one used: {:#?}",
+        out.report.entities
+    );
 }
 
 #[cfg(unix)]
@@ -273,10 +351,18 @@ fn an_xref_that_leaves_the_directory_stops_the_plot() {
     fs::create_dir_all(&root).unwrap();
     put(&outside, "wing.dwg", &drawing(7.0, "0", &[], false));
     std::os::unix::fs::symlink(outside.join("wing.dwg"), root.join("wing.dwg")).unwrap();
-    let host = bytes(&drawing(5.0, "0", &[("WING", "wing.dwg", Kind::Attach)], true));
+    let host = bytes(&drawing(
+        5.0,
+        "0",
+        &[("WING", "wing.dwg", Kind::Attach)],
+        true,
+    ));
     let dest = base.join("o.pvec");
     let err = convert(&host, &dest, |c| c.xrefs(&root)).unwrap_err();
-    assert!(matches!(&err, PvecConvertError::PlotFile(e) if e.code() == "plot-file-unsafe"), "{err:?}");
+    assert!(
+        matches!(&err, PvecConvertError::PlotFile(e) if e.code() == "plot-file-unsafe"),
+        "{err:?}"
+    );
     assert!(!dest.exists(), "nothing is written");
 }
 
@@ -288,13 +374,26 @@ fn references_resolves_the_hosts_xrefs() {
     let host = bytes(&drawing(
         5.0,
         "0",
-        &[("WING", "..\\xrefs\\wing.dwg", Kind::Attach), ("GONE", "gone.dwg", Kind::Attach), ("OFF", "off.dwg", Kind::Unloaded)],
+        &[
+            ("WING", "..\\xrefs\\wing.dwg", Kind::Attach),
+            ("GONE", "gone.dwg", Kind::Attach),
+            ("OFF", "off.dwg", Kind::Unloaded),
+        ],
         true,
     ));
     let dest = dir.join("o.pvec");
-    let refs = PvecConversion::new(CadSource::Bytes(&host), &dest).xrefs(&dir).references().unwrap();
+    let refs = PvecConversion::new(CadSource::Bytes(&host), &dest)
+        .xrefs(&dir)
+        .references()
+        .unwrap();
     let by = |s: &str| refs.files.iter().find(|f| f.stored == s).unwrap();
-    assert!(by("..\\xrefs\\wing.dwg").resolved.as_ref().unwrap().ends_with("xrefs/wing.dwg"));
+    assert!(
+        by("..\\xrefs\\wing.dwg")
+            .resolved
+            .as_ref()
+            .unwrap()
+            .ends_with("xrefs/wing.dwg")
+    );
     assert_eq!(by("gone.dwg").resolved, None);
     assert_eq!(refs.notes, ["xref-not-found gone.dwg", "xref-unloaded OFF"]);
     assert!(!dest.exists());
@@ -323,8 +422,11 @@ fn sheet_host(path: &str) -> Vec<u8> {
         "Sheet A",
     )
     .unwrap();
-    doc.add_entity_to_layout(EntityType::Insert(Insert::new("WING", Vector3::new(0.0, 50.0, 0.0))), "Sheet A")
-        .unwrap();
+    doc.add_entity_to_layout(
+        EntityType::Insert(Insert::new("WING", Vector3::new(0.0, 50.0, 0.0))),
+        "Sheet A",
+    )
+    .unwrap();
     bytes(&doc)
 }
 
@@ -346,7 +448,11 @@ fn a_pdf_plot_takes_xrefs_from_a_directory() {
     };
     let (with, without) = (dir.join("with.pdf"), dir.join("without.pdf"));
     let found = plot(&with, Some(&dir));
-    assert!(found.notes.iter().all(|n| !n.starts_with("xref-")), "{:?}", found.notes);
+    assert!(
+        found.notes.iter().all(|n| !n.starts_with("xref-")),
+        "{:?}",
+        found.notes
+    );
     plot(&without, None);
     assert!(
         fs::read(&with).unwrap().len() > fs::read(&without).unwrap().len(),
@@ -358,5 +464,12 @@ fn a_pdf_plot_takes_xrefs_from_a_directory() {
     );
     let empty = scratch("pdf-empty");
     let missing = plot(&dir.join("missing.pdf"), Some(&empty));
-    assert!(missing.notes.iter().any(|n| n == "xref-not-found ..\\xrefs\\wing.dwg"), "{:?}", missing.notes);
+    assert!(
+        missing
+            .notes
+            .iter()
+            .any(|n| n == "xref-not-found ..\\xrefs\\wing.dwg"),
+        "{:?}",
+        missing.notes
+    );
 }

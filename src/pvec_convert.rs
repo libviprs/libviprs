@@ -854,7 +854,8 @@ impl<'a> PvecConversion<'a> {
                     let unit = self.unit.unwrap_or_else(|| provider.source_unit());
                     if self.xrefs.is_empty() && self.xrefs_dir.is_none() {
                         if provider.has_insert_clips() {
-                            let clipped = xref::XrefProvider::clipped(provider, self.xref_note.clone());
+                            let clipped =
+                                xref::XrefProvider::clipped(provider, self.xref_note.clone());
                             return self.run(&clipped, unit);
                         }
                         return self.run(&provider, unit);
@@ -885,7 +886,8 @@ impl<'a> PvecConversion<'a> {
                     let provider = P::open(self.source).map_err(PvecConvertError::Open)?;
                     if self.xrefs.is_empty() && self.xrefs_dir.is_none() {
                         if provider.has_insert_clips() {
-                            let clipped = xref::XrefProvider::clipped(provider, self.xref_note.clone());
+                            let clipped =
+                                xref::XrefProvider::clipped(provider, self.xref_note.clone());
                             return self.run(&clipped, unit);
                         }
                         return self.run(&provider, unit);

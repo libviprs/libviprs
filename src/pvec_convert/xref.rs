@@ -86,7 +86,9 @@ impl<P: DwgProvider> XrefProvider<P> {
         // The INSERT lives in the drawing that holds it: an xref's own model space is entered from
         // the drawing one level up.
         let holder = if routed.stamp.is_some() {
-            routed.key.and_then(|k| k.rsplit_once('|').map(|(up, _)| up))
+            routed
+                .key
+                .and_then(|k| k.rsplit_once('|').map(|(up, _)| up))
         } else {
             routed.key
         };
@@ -94,10 +96,13 @@ impl<P: DwgProvider> XrefProvider<P> {
             let mut shared = self.note.lock().expect("the note is not poisoned");
             if clip.boundary.len() > MAX_RING_VERTICES {
                 if !shared.notes.iter().any(|n| n.starts_with("xclip-refused")) {
-                    shared.notes.push("xclip-refused too many vertices".to_owned());
+                    shared
+                        .notes
+                        .push("xclip-refused too many vertices".to_owned());
                 }
             } else {
-                if clip.planes_ignored && !shared.notes.iter().any(|n| n == "xclip-planes-ignored") {
+                if clip.planes_ignored && !shared.notes.iter().any(|n| n == "xclip-planes-ignored")
+                {
                     shared.notes.push("xclip-planes-ignored".to_owned());
                 }
                 rings.push(clip.boundary);
@@ -166,7 +171,10 @@ impl<P: DwgProvider> Walk<'_, '_, P> {
                 let child = P::open(self.supplied[i].1).map_err(PvecConvertError::Open)?;
                 (child, id, None)
             } else if let Some(support) = self.support.as_mut() {
-                let found = match support.lookup(&record.path, near).map_err(PvecConvertError::PlotFile)? {
+                let found = match support
+                    .lookup(&record.path, near)
+                    .map_err(PvecConvertError::PlotFile)?
+                {
                     Lookup::Found(f) => f,
                     Lookup::NotFound => {
                         self.notes.push(format!("xref-not-found {}", record.path));
@@ -193,9 +201,9 @@ impl<P: DwgProvider> Walk<'_, '_, P> {
                     .read(&found, MAX_XREF_BYTES)
                     .map_err(PvecConvertError::PlotFile)?;
                 // What opening it will take, charged before it is opened (#1726).
-                self.spent = self
-                    .spent
-                    .saturating_add((bytes.len() as u64).saturating_mul(OPENED_BYTES_PER_SOURCE_BYTE));
+                self.spent = self.spent.saturating_add(
+                    (bytes.len() as u64).saturating_mul(OPENED_BYTES_PER_SOURCE_BYTE),
+                );
                 if self.spent > self.ceiling {
                     return Err(PvecConvertError::AllocationBudget {
                         stage: "xref",
@@ -685,8 +693,13 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
     ) -> Result<Box<dyn EntityCursor + 'a>, ProviderError> {
         let r = self.route(scope)?;
         let inner = r.provider.entities(&r.scope)?;
-        let clipping = self.host.has_insert_clips() || self.nodes.iter().any(|n| n.provider.has_insert_clips());
-        let rings = if clipping { self.rings(scope, &r) } else { Vec::new() };
+        let clipping = self.host.has_insert_clips()
+            || self.nodes.iter().any(|n| n.provider.has_insert_clips());
+        let rings = if clipping {
+            self.rings(scope, &r)
+        } else {
+            Vec::new()
+        };
         Ok(Box::new(Prefixed {
             inner,
             key: r.key,

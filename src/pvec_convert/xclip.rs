@@ -42,7 +42,12 @@ pub(super) fn inside(rings: &[Ring], p: [f64; 2]) -> bool {
 /// `ring` through the affine map `[m00, m01, m10, m11, tx, ty]`.
 pub(super) fn mapped(ring: &[[f64; 2]], m: [f64; 6]) -> Ring {
     ring.iter()
-        .map(|p| [m[0] * p[0] + m[1] * p[1] + m[4], m[2] * p[0] + m[3] * p[1] + m[5]])
+        .map(|p| {
+            [
+                m[0] * p[0] + m[1] * p[1] + m[4],
+                m[2] * p[0] + m[3] * p[1] + m[5],
+            ]
+        })
         .collect()
 }
 
@@ -148,7 +153,11 @@ fn angle_fraction(start: f64, sweep: f64, ang: f64) -> Option<f64> {
 
 /// The sorted parameters `0, cuts..., 1` as the intervals between them that are inside the rings,
 /// by the point `mid` gives for each interval's middle.
-fn kept_intervals(mut cuts: Vec<f64>, mid: impl Fn(f64) -> [f64; 2], rings: &[Ring]) -> Vec<(f64, f64, bool)> {
+fn kept_intervals(
+    mut cuts: Vec<f64>,
+    mid: impl Fn(f64) -> [f64; 2],
+    rings: &[Ring],
+) -> Vec<(f64, f64, bool)> {
     cuts.push(0.0);
     cuts.push(1.0);
     cuts.sort_by(f64::total_cmp);
@@ -176,7 +185,10 @@ fn segment(a: &RawVertex, b: &RawVertex) -> Seg {
     }
     let n = [-chord[1] / c, chord[0] / c];
     let off = (c / 2.0) * (1.0 - a.bulge * a.bulge) / (2.0 * a.bulge);
-    let centre = [(p[0] + q[0]) / 2.0 + n[0] * off, (p[1] + q[1]) / 2.0 + n[1] * off];
+    let centre = [
+        (p[0] + q[0]) / 2.0 + n[0] * off,
+        (p[1] + q[1]) / 2.0 + n[1] * off,
+    ];
     let r = (p[0] - centre[0]).hypot(p[1] - centre[1]);
     let start = (p[1] - centre[1]).atan2(p[0] - centre[0]);
     Seg::Curve(
@@ -206,7 +218,11 @@ pub(super) enum Cut {
 pub(super) fn cut(geometry: &RawGeometry, rings: &[Ring]) -> (Cut, bool) {
     let anchored = |p: [f64; 2]| {
         (
-            if inside(rings, p) { Cut::Whole } else { Cut::Nothing },
+            if inside(rings, p) {
+                Cut::Whole
+            } else {
+                Cut::Nothing
+            },
             true,
         )
     };
@@ -219,7 +235,8 @@ pub(super) fn cut(geometry: &RawGeometry, rings: &[Ring]) -> (Cut, bool) {
                 rings,
             );
             let z = |t: f64| start[2] + t * (end[2] - start[2]);
-            let at = |t: f64| -> Point3 { [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), z(t)] };
+            let at =
+                |t: f64| -> Point3 { [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), z(t)] };
             (
                 join(pieces, |t0, t1| RawGeometry::Line {
                     start: at(t0),
@@ -233,7 +250,10 @@ pub(super) fn cut(geometry: &RawGeometry, rings: &[Ring]) -> (Cut, bool) {
             closed,
             elevation,
             normal,
-        } if vertices.len() >= 2 => (cut_polyline(vertices, *closed, *elevation, *normal, rings), false),
+        } if vertices.len() >= 2 => (
+            cut_polyline(vertices, *closed, *elevation, *normal, rings),
+            false,
+        ),
         RawGeometry::Circle {
             center,
             radius,
@@ -247,7 +267,14 @@ pub(super) fn cut(geometry: &RawGeometry, rings: &[Ring]) -> (Cut, bool) {
             };
             let pieces = kept_intervals(arc.cuts(rings), |t| arc.at(t), rings);
             if pieces.len() == 1 {
-                return (if pieces[0].2 { Cut::Whole } else { Cut::Nothing }, false);
+                return (
+                    if pieces[0].2 {
+                        Cut::Whole
+                    } else {
+                        Cut::Nothing
+                    },
+                    false,
+                );
             }
             (arcs_from(&pieces, &arc, *center, *normal, true), false)
         }
@@ -311,10 +338,20 @@ fn join(intervals: Vec<(f64, f64, bool)>, make: impl Fn(f64, f64) -> RawGeometry
     if let Some((s, e)) = run {
         out.push(make(s, e));
     }
-    if out.is_empty() { Cut::Nothing } else { Cut::Pieces(out) }
+    if out.is_empty() {
+        Cut::Nothing
+    } else {
+        Cut::Pieces(out)
+    }
 }
 
-fn arcs_from(intervals: &[(f64, f64, bool)], arc: &Arc, center: Point3, normal: Point3, circle: bool) -> Cut {
+fn arcs_from(
+    intervals: &[(f64, f64, bool)],
+    arc: &Arc,
+    center: Point3,
+    normal: Point3,
+    circle: bool,
+) -> Cut {
     if intervals.iter().all(|i| i.2) && !circle {
         return Cut::Whole;
     }
@@ -350,7 +387,13 @@ fn arcs_from(intervals: &[(f64, f64, bool)], arc: &Arc, center: Point3, normal: 
     )
 }
 
-fn cut_polyline(vertices: &[RawVertex], closed: bool, elevation: f64, normal: Point3, rings: &[Ring]) -> Cut {
+fn cut_polyline(
+    vertices: &[RawVertex],
+    closed: bool,
+    elevation: f64,
+    normal: Point3,
+    rings: &[Ring],
+) -> Cut {
     let n = vertices.len();
     let count = if closed { n } else { n - 1 };
     // Every piece of every segment, in order: start, end, bulge of the piece, kept.
@@ -370,8 +413,16 @@ fn cut_polyline(vertices: &[RawVertex], closed: bool, elevation: f64, normal: Po
             }
             Seg::Curve(arc, p, q) => {
                 for (t0, t1, keep) in kept_intervals(arc.cuts(rings), |t| arc.at(t), rings) {
-                    let s = if (t0 - 0.0).abs() < EPS { p } else { arc.at(t0) };
-                    let e = if (t1 - 1.0).abs() < EPS { q } else { arc.at(t1) };
+                    let s = if (t0 - 0.0).abs() < EPS {
+                        p
+                    } else {
+                        arc.at(t0)
+                    };
+                    let e = if (t1 - 1.0).abs() < EPS {
+                        q
+                    } else {
+                        arc.at(t1)
+                    };
                     pieces.push((s, e, (arc.sweep * (t1 - t0) / 4.0).tan(), keep));
                 }
             }
@@ -412,5 +463,9 @@ fn cut_polyline(vertices: &[RawVertex], closed: bool, elevation: f64, normal: Po
         }
     }
     flush(&mut run, end, &mut out);
-    if out.is_empty() { Cut::Nothing } else { Cut::Pieces(out) }
+    if out.is_empty() {
+        Cut::Nothing
+    } else {
+        Cut::Pieces(out)
+    }
 }

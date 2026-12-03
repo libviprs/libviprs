@@ -1351,7 +1351,8 @@ impl DwgProvider for AcadrustProvider {
             }
         };
         let filters = dictionary(ins.common.xdictionary_handle?, "ACAD_FILTER")?;
-        let ObjectType::SpatialFilter(s) = self.doc.objects.get(&dictionary(filters, "SPATIAL")?)?
+        let ObjectType::SpatialFilter(s) =
+            self.doc.objects.get(&dictionary(filters, "SPATIAL")?)?
         else {
             return None;
         };
@@ -1368,7 +1369,9 @@ impl DwgProvider for AcadrustProvider {
         let boundary = corners
             .into_iter()
             .map(|[x, y]| {
-                let q = s.clip_bound_transform.transform_point(acr::Vector3::new(x, y, 0.0));
+                let q = s
+                    .clip_bound_transform
+                    .transform_point(acr::Vector3::new(x, y, 0.0));
                 let w = s.inverse_block_transform.transform_point(q);
                 [w.x, w.y]
             })
