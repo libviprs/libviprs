@@ -117,7 +117,7 @@ fn text_out(x: i32, y: i32, s: &str) -> Vec<u8> {
     b.extend(words(&[x, y, units.len() as i32, 76, 0, 0, 0, 0, 0]));
     b.extend(0u32.to_le_bytes());
     let mut tail: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-    while tail.len() % 4 != 0 {
+    while !tail.len().is_multiple_of(4) {
         tail.push(0);
     }
     let off_dx = 76 + tail.len();

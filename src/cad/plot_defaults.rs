@@ -45,6 +45,11 @@ pub enum PlotDefaultFile {
     Pc3,
     /// The directory the DWG's image files are read from, stored as its absolute path (#1738).
     Images,
+    /// The directory the xrefs of a DWG are looked up in, stored as its absolute path (#1774).
+    Xrefs,
+    /// The directory the underlays (PDF, DWF, DGN) of a DWG are looked up in, stored as its absolute
+    /// path (#1774).
+    Underlays,
     /// The directory the fonts a drawing's text styles name are read from, stored as its absolute
     /// path (#1744).
     Fonts,
@@ -125,6 +130,8 @@ fn file_name(which: PlotDefaultFile) -> &'static str {
         PlotDefaultFile::Ctb => "default.ctb",
         PlotDefaultFile::Pc3 => "default.pc3",
         PlotDefaultFile::Images => "images.dir",
+        PlotDefaultFile::Xrefs => "xrefs.dir",
+        PlotDefaultFile::Underlays => "underlays.dir",
         PlotDefaultFile::Fonts => "fonts.dir",
     }
 }
@@ -150,7 +157,10 @@ fn validate(which: PlotDefaultFile, bytes: &[u8]) -> Result<(), PlotDefaultsErro
             Pc3File::Binary(_) => return Err(PlotDefaultsError::NoDevice),
         },
         // The path of a directory: absolute, text, no NUL, and short enough to be one.
-        PlotDefaultFile::Images | PlotDefaultFile::Fonts => {
+        PlotDefaultFile::Images
+        | PlotDefaultFile::Xrefs
+        | PlotDefaultFile::Underlays
+        | PlotDefaultFile::Fonts => {
             let unreadable = |why: &str| PlotDefaultsError::Unreadable(why.to_owned());
             let text =
                 std::str::from_utf8(bytes).map_err(|_| unreadable("the path is not text"))?;
@@ -160,6 +170,17 @@ fn validate(which: PlotDefaultFile, bytes: &[u8]) -> Result<(), PlotDefaultsErro
         }
     }
     Ok(())
+}
+
+/// The kinds that hold the path of a directory and not a file's bytes.
+fn is_dir_kind(which: PlotDefaultFile) -> bool {
+    matches!(
+        which,
+        PlotDefaultFile::Images
+            | PlotDefaultFile::Xrefs
+            | PlotDefaultFile::Underlays
+            | PlotDefaultFile::Fonts
+    )
 }
 
 fn io(path: &Path, e: &std::io::Error) -> PlotDefaultsError {
@@ -213,7 +234,7 @@ pub fn store(dir: &Path, which: PlotDefaultFile, bytes: &[u8]) -> Result<(), Plo
     // An images directory is kept as the resolved path of a directory that exists now, so the
     // spelling (dot-dots, a trailing slash, a symlink) does not outlive the call.
     let canonical;
-    let bytes = if matches!(which, PlotDefaultFile::Images | PlotDefaultFile::Fonts) {
+    let bytes = if is_dir_kind(which) {
         let text = std::str::from_utf8(bytes).unwrap_or_default();
         let resolved = fs::canonicalize(text)
             .ok()
@@ -305,9 +326,7 @@ pub fn load(dir: &Path, which: PlotDefaultFile) -> Result<Option<Vec<u8>>, PlotD
         })
         .map_err(|e| unreadable(e.to_string()))?;
     validate(which, &bytes).map_err(|e| unreadable(e.to_string()))?;
-    if matches!(which, PlotDefaultFile::Images | PlotDefaultFile::Fonts)
-        && !std::str::from_utf8(&bytes).is_ok_and(|p| Path::new(p).is_dir())
-    {
+    if is_dir_kind(which) && !std::str::from_utf8(&bytes).is_ok_and(|p| Path::new(p).is_dir()) {
         return Err(unreadable("the directory is not a directory".into()));
     }
     Ok(Some(bytes))

@@ -403,9 +403,10 @@ const CELLS: &[Cell] = &[
         vendored_native: BLAKE3_RAV1D_ZSTD,
     },
     // Dev-dependencies never reach a consumer, but they do have to build on a
-    // contributor's machine. `generator` is loom's coroutine crate; it
-    // assembles its own vendored stack-switching `.s` files, so it lands under
-    // clause 3 the same way blake3 does.
+    // contributor's machine. `generator` is loom's coroutine crate; 0.8.9
+    // assembled its own vendored stack-switching `.s` files, but 0.8.13 (what
+    // a fresh resolve picks, since Cargo.lock is not committed) ships no native
+    // source, so the dev cell is blake3 alone (#1764).
     // Opting out of the defaults drops acadrust, and with it the PVec git crates and
     // everything they bring, which is the build for a caller that wants no DWG reader.
     Cell {
@@ -426,7 +427,7 @@ const CELLS: &[Cell] = &[
         links: &[RAYON],
         discovery: &[],
         runtime_loaders: &[],
-        vendored_native: &["blake3", "generator"],
+        vendored_native: BLAKE3,
     },
     // The four fixed triples. The host cells above already cover one of these
     // on any given machine; these are what make the answer the same whoever

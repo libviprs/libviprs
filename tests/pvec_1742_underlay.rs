@@ -169,6 +169,7 @@ fn pdf_under(page: &'static str, on: bool) -> Under {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_pdf_underlay_page_is_placed_scaled_and_rotated() {
     // The page line (0, 0) to (100, 0) at scale 0.5, turned 90 degrees, from (50, 50): it runs
     // straight up from (50, 50) to (50, 100).
@@ -188,6 +189,7 @@ fn issue_1742_a_pdf_underlay_page_is_placed_scaled_and_rotated() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_an_underlay_that_is_off_draws_nothing_and_says_nothing() {
     let (notes, strokes) = plot("off", &pdf_under("1", false), true);
     assert!(strokes.is_empty(), "{strokes:?}");
@@ -198,6 +200,7 @@ fn issue_1742_an_underlay_that_is_off_draws_nothing_and_says_nothing() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_missing_file_is_a_note_with_the_stored_name() {
     let (notes, strokes) = plot("nofile", &pdf_under("1", true), false);
     assert!(strokes.is_empty());
@@ -208,6 +211,7 @@ fn issue_1742_a_missing_file_is_a_note_with_the_stored_name() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_missing_page_is_a_note_with_the_page() {
     let (notes, strokes) = plot("nopage", &pdf_under("7", true), true);
     assert!(strokes.is_empty());
@@ -220,6 +224,7 @@ fn issue_1742_a_missing_page_is_a_note_with_the_page() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_dwf_or_dgn_underlay_is_a_note_with_its_file() {
     let dwf = Under {
         kind: UnderlayType::Dwf,
@@ -256,6 +261,7 @@ fn clipped(tag: &str, inverted: bool) -> Vec<[f64; 4]> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_clip_keeps_what_is_inside_it() {
     // The page line runs (0, 0) to (100, 0); the clip keeps x up to 50. At scale 0.5 turned 90 degrees
     // from (50, 50) that is the line from (50, 50) to (50, 75).
@@ -271,6 +277,7 @@ fn issue_1742_a_clip_keeps_what_is_inside_it() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_an_inverted_clip_keeps_what_is_outside_it() {
     let strokes = clipped("clip-out", true);
     assert_eq!(strokes.len(), 1, "{strokes:?}");
