@@ -37,6 +37,7 @@ use super::plot_files::{
 /// }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PlotDefaultFile {
     /// The plot style table, a CTB.
     Ctb,
@@ -205,6 +206,23 @@ fn plot_dir(dir: &Path, create: bool) -> Result<Option<PathBuf>, PlotDefaultsErr
 /// [`PlotDefaultsError`]; nothing is written when the bytes are refused.
 pub fn store(dir: &Path, which: PlotDefaultFile, bytes: &[u8]) -> Result<(), PlotDefaultsError> {
     validate(which, bytes)?;
+    // An images directory is kept as the resolved path of a directory that exists now, so the
+    // spelling (dot-dots, a trailing slash, a symlink) does not outlive the call.
+    let canonical;
+    let bytes = if which == PlotDefaultFile::Images {
+        let text = std::str::from_utf8(bytes).unwrap_or_default();
+        let resolved = fs::canonicalize(text)
+            .ok()
+            .filter(|p| p.is_dir())
+            .and_then(|p| p.to_str().map(str::to_owned))
+            .ok_or_else(|| {
+                PlotDefaultsError::Unreadable("the images directory is not a directory".into())
+            })?;
+        canonical = resolved.into_bytes();
+        &canonical[..]
+    } else {
+        bytes
+    };
     let plot =
         plot_dir(dir, true)?.ok_or_else(|| PlotDefaultsError::Io("no plot directory".into()))?;
     let target = plot.join(file_name(which));
@@ -283,6 +301,11 @@ pub fn load(dir: &Path, which: PlotDefaultFile) -> Result<Option<Vec<u8>>, PlotD
         })
         .map_err(|e| unreadable(e.to_string()))?;
     validate(which, &bytes).map_err(|e| unreadable(e.to_string()))?;
+    if which == PlotDefaultFile::Images
+        && !std::str::from_utf8(&bytes).is_ok_and(|p| Path::new(p).is_dir())
+    {
+        return Err(unreadable("the images directory is not a directory".into()));
+    }
     Ok(Some(bytes))
 }
 
