@@ -27,6 +27,8 @@ pub enum PlotDefaultFile {
     Ctb,
     /// The plot configuration, a JSON PC3.
     Pc3,
+    /// The directory the DWG's image files are read from, stored as its absolute path (#1738).
+    Images,
 }
 
 /// Why a default was refused or could not be read or written.
@@ -103,6 +105,7 @@ fn file_name(which: PlotDefaultFile) -> &'static str {
     match which {
         PlotDefaultFile::Ctb => "default.ctb",
         PlotDefaultFile::Pc3 => "default.pc3",
+        PlotDefaultFile::Images => "images.dir",
     }
 }
 
@@ -126,6 +129,7 @@ fn validate(which: PlotDefaultFile, bytes: &[u8]) -> Result<(), PlotDefaultsErro
             }
             Pc3File::Binary(_) => return Err(PlotDefaultsError::NoDevice),
         },
+        PlotDefaultFile::Images => {}
     }
     Ok(())
 }

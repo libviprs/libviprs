@@ -65,6 +65,7 @@ pub struct PdfPlot<'a> {
     fills: bool,
     images: Option<PathBuf>,
     ole_previews: bool,
+    all_layers: bool,
     embedded_font: bool,
     hairline_below_mm: f64,
 }
@@ -90,6 +91,7 @@ impl<'a> PdfPlot<'a> {
             fills: false,
             images: None,
             ole_previews: false,
+            all_layers: false,
             embedded_font: true,
             hairline_below_mm: 0.0,
         }
@@ -195,6 +197,13 @@ impl<'a> PdfPlot<'a> {
     #[must_use]
     pub fn ole_previews(mut self, on: bool) -> Self {
         self.ole_previews = on;
+        self
+    }
+
+    /// Plot with every layer on, thawed and printing (#1738). Not applied yet.
+    #[must_use]
+    pub fn all_layers(mut self, on: bool) -> Self {
+        self.all_layers = on;
         self
     }
 
