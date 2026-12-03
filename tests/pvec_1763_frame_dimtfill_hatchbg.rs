@@ -117,7 +117,6 @@ fn drawn(pdf: &[u8]) -> Vec<String> {
         .collect()
 }
 
-
 fn wipeout() -> Wipeout {
     Wipeout::rectangular(Vector3::new(0.0, 100.0, 0.0), 100.0, 100.0)
 }
@@ -139,7 +138,8 @@ fn set_frame(doc: &mut CadDocument, mode: i16) {
 fn framed(mode: i16) -> Vec<String> {
     let mut doc = new_sheet();
     set_frame(&mut doc, mode);
-    doc.add_entity_to_layout(EntityType::Wipeout(wipeout()), SHEET).unwrap();
+    doc.add_entity_to_layout(EntityType::Wipeout(wipeout()), SHEET)
+        .unwrap();
     drawn(&plot(&doc, &format!("frame{mode}"), None))
 }
 
@@ -178,7 +178,10 @@ fn dimension(fill: i16, colour: i16) -> CadDocument {
 
 #[test]
 fn issue_1763_dimtfill_1_blanks_a_paper_box_before_the_text() {
-    assert_eq!(drawn(&plot(&dimension(1, 0), "tfill1", None)), ["F:ffffff", "T"]);
+    assert_eq!(
+        drawn(&plot(&dimension(1, 0), "tfill1", None)),
+        ["F:ffffff", "T"]
+    );
 }
 
 #[test]
@@ -217,11 +220,15 @@ fn pattern_hatch(background: Option<u32>) -> CadDocument {
     )));
     h.add_path(path);
     if let Some(rgb) = background {
+        // A DWG keeps XDATA against a registered application.
+        doc.app_ids
+            .add_or_replace(acadrust::tables::AppId::new("HATCHBACKGROUNDCOLOR"));
         let mut r = ExtendedDataRecord::new("HATCHBACKGROUNDCOLOR");
         r.add_value(XDataValue::Integer32((0xC200_0000u32 | rgb) as i32));
         h.common.extended_data.add_record(r);
     }
-    doc.add_entity_to_layout(EntityType::Hatch(Box::new(h)), SHEET).unwrap();
+    doc.add_entity_to_layout(EntityType::Hatch(Box::new(h)), SHEET)
+        .unwrap();
     doc
 }
 
@@ -238,10 +245,17 @@ fn issue_1763_a_pattern_hatch_without_a_background_has_no_fill() {
 #[test]
 fn issue_1763_a_hatch_background_colour_is_a_fill_under_the_pattern() {
     let table = PlotStyleTable::identity("colour.ctb");
-    let e = drawn(&plot(&pattern_hatch(Some(0xFF8000)), "hb-colour", Some(table)));
+    let e = drawn(&plot(
+        &pattern_hatch(Some(0xFF8000)),
+        "hb-colour",
+        Some(table),
+    ));
     assert_eq!(e.first().map(String::as_str), Some("F:ff8000"), "{e:?}");
     assert_eq!(fills(&e).len(), 1, "{e:?}");
-    assert!(e.iter().any(|x| x.starts_with('L')), "the pattern still draws: {e:?}");
+    assert!(
+        e.iter().any(|x| x.starts_with('L')),
+        "the pattern still draws: {e:?}"
+    );
 }
 
 #[test]

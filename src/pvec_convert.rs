@@ -2973,7 +2973,7 @@ impl<'a> PvecConversion<'a> {
                             .ok_or("it draws nothing the provider can report")
                             .and_then(|a| {
                                 // An MTEXT with a background blanks a box behind its text (#1743).
-                                let mask = (class == "MTEXT")
+                                let mask = (class == "MTEXT" || dimension)
                                     .then_some(raw.provenance.handle)
                                     .flatten()
                                     .and_then(|h| provider.text_background(h))
@@ -2983,6 +2983,38 @@ impl<'a> PvecConversion<'a> {
                                         let paper = colour.is_none() || table.is_none();
                                         mask_here = true;
                                         text_mask(&a, scale, colour.filter(|_| !paper))
+                                    })
+                                    .or_else(|| {
+                                        // A pattern hatch's background colour is a solid fill under the
+                                        // pattern (#1763), white in a monochrome plot as a mask is.
+                                        let colour = (class == "HATCH")
+                                            .then_some(raw.provenance.handle)
+                                            .flatten()
+                                            .and_then(|h| provider.hatch_background(h))?;
+                                        let Annotation::Fill {
+                                            rings,
+                                            elevation,
+                                            normal,
+                                            pattern: Some(_),
+                                            ..
+                                        } = &a
+                                        else {
+                                            return None;
+                                        };
+                                        mask_here = true;
+                                        Some(Annotation::Fill {
+                                            rings: rings.clone(),
+                                            elevation: *elevation,
+                                            normal: *normal,
+                                            pattern: None,
+                                            rgba: if table.is_some() {
+                                                colour
+                                            } else {
+                                                0xFFFF_FFFF
+                                            },
+                                            unread_loops: 0,
+                                            pattern_lines: Vec::new(),
+                                        })
                                     });
                                 match mask {
                                     Some(m) => annotation::map_runs(f, vec![m, a], &keep, cut_to),
@@ -3350,7 +3382,9 @@ impl<'a> PvecConversion<'a> {
                             match part {
                                 Body::Text(lines) => texts.extend(mine.into_iter().zip(lines)),
                                 Body::Fill(mut f) => {
-                                    f.background = mask_here;
+                                    // Only the mask is the paper's; a hatch's pattern after its
+                                    // background fill is an ordinary fill (#1763).
+                                    f.background = std::mem::take(&mut mask_here);
                                     fills.push((mine, f));
                                 }
                                 Body::Runs(_) => {}
