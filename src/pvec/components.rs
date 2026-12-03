@@ -408,6 +408,9 @@ pub(crate) struct FillBody {
     /// The fill is the paper colour a WIPEOUT blanks with (#1743): no plot style table maps it, and a
     /// monochrome plot keeps it white.
     pub background: bool,
+    /// The fill is the background itself (a wipeout, or a mask in the paper colour), so the PVEC marks
+    /// it in the `background_fill` stream: a mask in a colour the plot asked for is not (#1743).
+    pub paper: bool,
 }
 
 #[cfg(feature = "pvec-convert")]
@@ -511,6 +514,8 @@ pub(crate) fn annotation_streams(
     }
     let mut records = Vec::new();
     let mut patterns: BTreeMap<u32, Vec<PlacedPatternLine>> = BTreeMap::new();
+    // The hatch records that are the background itself, by place in the hatch stream (capability 27).
+    let mut paper: Vec<u32> = Vec::new();
     for (ids, f) in fills {
         let boundary: Vec<PvecEntityId> = ids
             .iter()
@@ -546,6 +551,9 @@ pub(crate) fn annotation_streams(
         if !f.lines.is_empty() {
             patterns.insert(boundary[0].index(), f.lines.clone());
         }
+        if f.paper {
+            paper.push(u32::try_from(records.len()).unwrap_or(u32::MAX));
+        }
         if f.background {
             anchors
                 .2
@@ -560,6 +568,13 @@ pub(crate) fn annotation_streams(
                 .into_stream(&registry)
                 .map_err(|e| refused(&e))?,
         );
+        if !paper.is_empty() {
+            out.push(
+                pvec_components::BackgroundFillStream { hatches: paper }
+                    .into_stream(&registry)
+                    .map_err(|e| refused(&e))?,
+            );
+        }
     }
     Ok((out, dropped, patterns, anchors))
 }

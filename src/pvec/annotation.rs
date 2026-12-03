@@ -410,6 +410,7 @@ pub(crate) fn map(
                     rgba,
                     lines,
                     background: false,
+                    paper: false,
                 }),
             ))
         }
