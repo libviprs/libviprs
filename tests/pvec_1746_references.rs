@@ -91,14 +91,17 @@ fn drawing(images: &[&str], xrefs: &[(&str, &str)], ole: usize) -> Vec<u8> {
 }
 
 fn png(dir: &Path, name: &str) {
-    let img = image::RgbaImage::from_fn(4, 4, |x, y| image::Rgba([x as u8 * 60, y as u8 * 60, 9, 255]));
+    let img = image::RgbaImage::from_fn(4, 4, |x, y| {
+        image::Rgba([x as u8 * 60, y as u8 * 60, 9, 255])
+    });
     let p = dir.join(name);
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     img.save(p).unwrap();
 }
 
 fn conversion<'a>(bytes: &'a [u8], dest: &'a Path) -> PvecConversion<'a> {
-    PvecConversion::new(CadSource::Bytes(bytes), dest).view_profile(ViewProfile::print_profile(SHEET))
+    PvecConversion::new(CadSource::Bytes(bytes), dest)
+        .view_profile(ViewProfile::print_profile(SHEET))
 }
 
 #[test]
@@ -109,20 +112,48 @@ fn references_lists_every_named_file_and_writes_nothing() {
     png(&imgs, "Logo.PNG");
     png(&imgs, "sub/stamp.png");
     let bytes = drawing(
-        &["C:\\office\\logos\\logo.png", "..\\sub\\stamp.png", "gone.png"],
+        &[
+            "C:\\office\\logos\\logo.png",
+            "..\\sub\\stamp.png",
+            "gone.png",
+        ],
         &[("CORE", "..\\xrefs\\core.dwg")],
         0,
     );
     let dest = dir.join("out.pvec");
-    let refs = conversion(&bytes, &dest).images(&imgs).references().unwrap();
+    let refs = conversion(&bytes, &dest)
+        .images(&imgs)
+        .references()
+        .unwrap();
     assert!(!dest.exists(), "references() writes nothing");
-    let image = |s: &str| refs.files.iter().find(|f| f.kind == SupportKind::Image && f.stored == s).unwrap();
-    assert!(image("C:\\office\\logos\\logo.png").resolved.as_ref().unwrap().ends_with("Logo.PNG"));
-    assert!(image("..\\sub\\stamp.png").resolved.as_ref().unwrap().ends_with("sub/stamp.png"));
+    let image = |s: &str| {
+        refs.files
+            .iter()
+            .find(|f| f.kind == SupportKind::Image && f.stored == s)
+            .unwrap()
+    };
+    assert!(
+        image("C:\\office\\logos\\logo.png")
+            .resolved
+            .as_ref()
+            .unwrap()
+            .ends_with("Logo.PNG")
+    );
+    assert!(
+        image("..\\sub\\stamp.png")
+            .resolved
+            .as_ref()
+            .unwrap()
+            .ends_with("sub/stamp.png")
+    );
     assert_eq!(image("gone.png").resolved, None);
     assert!(refs.files.iter().all(|f| f.error.is_none()), "{refs:#?}");
     // The xref is listed with its stored path, and nothing looks it up yet.
-    let x: Vec<_> = refs.files.iter().filter(|f| f.kind == SupportKind::Xref).collect();
+    let x: Vec<_> = refs
+        .files
+        .iter()
+        .filter(|f| f.kind == SupportKind::Xref)
+        .collect();
     assert_eq!(x.len(), 1);
     assert_eq!(x[0].stored, "..\\xrefs\\core.dwg");
     assert_eq!(x[0].resolved, None);
@@ -132,7 +163,9 @@ fn references_lists_every_named_file_and_writes_nothing() {
     assert_eq!(p.references().unwrap(), refs);
     let dest_dir = dir.join("set");
     fs::create_dir(&dest_dir).unwrap();
-    let set = PvecLayoutSet::new(CadSource::Bytes(&bytes), &dest_dir).references().unwrap();
+    let set = PvecLayoutSet::new(CadSource::Bytes(&bytes), &dest_dir)
+        .references()
+        .unwrap();
     assert_eq!(set.files.len(), refs.files.len());
 }
 
@@ -144,11 +177,17 @@ fn missing_file_is_a_note_not_an_error() {
     fs::create_dir_all(&imgs).unwrap();
     let bytes = drawing(&["..\\x\\gone.png"], &[], 0);
     let dest = dir.join("out.pvec");
-    let refs = conversion(&bytes, &dest).images(&imgs).references().unwrap();
+    let refs = conversion(&bytes, &dest)
+        .images(&imgs)
+        .references()
+        .unwrap();
     assert_eq!(refs.first_error(), None);
     assert_eq!(refs.notes, ["image-not-placed gone.png"]);
     // The plot goes on.
-    conversion(&bytes, &dest).images(&imgs).convert().expect("a missing file does not stop it");
+    conversion(&bytes, &dest)
+        .images(&imgs)
+        .convert()
+        .expect("a missing file does not stop it");
     assert!(dest.exists());
 }
 
@@ -161,18 +200,36 @@ fn bad_file_is_an_error_before_any_write() {
     fs::write(imgs.join("logo.png"), b"this is not a picture").unwrap();
     let bytes = drawing(&["logo.png"], &[], 0);
     let dest = dir.join("out.pvec");
-    let refs = conversion(&bytes, &dest).images(&imgs).references().unwrap();
-    assert_eq!(refs.first_error().map(|e| e.code()), Some("plot-file-unrecognised"));
-    assert!(refs.files[0].resolved.is_some(), "it was found, then refused");
-    let err = conversion(&bytes, &dest).images(&imgs).convert().unwrap_err();
+    let refs = conversion(&bytes, &dest)
+        .images(&imgs)
+        .references()
+        .unwrap();
+    assert_eq!(
+        refs.first_error().map(|e| e.code()),
+        Some("plot-file-unrecognised")
+    );
+    assert!(
+        refs.files[0].resolved.is_some(),
+        "it was found, then refused"
+    );
+    let err = conversion(&bytes, &dest)
+        .images(&imgs)
+        .convert()
+        .unwrap_err();
     assert!(
         matches!(&err, PvecConvertError::PlotFile(e) if e.code() == "plot-file-unrecognised"),
         "{err:?}"
     );
     assert!(!dest.exists(), "nothing is written");
     // A directory that is not one is refused the same way.
-    let refs = conversion(&bytes, &dest).images(imgs.join("logo.png")).references().unwrap();
-    assert_eq!(refs.first_error().map(|e| e.code()), Some("plot-file-unreadable"));
+    let refs = conversion(&bytes, &dest)
+        .images(imgs.join("logo.png"))
+        .references()
+        .unwrap();
+    assert_eq!(
+        refs.first_error().map(|e| e.code()),
+        Some("plot-file-unreadable")
+    );
 }
 
 #[test]
@@ -180,7 +237,9 @@ fn bad_file_is_an_error_before_any_write() {
 fn image_without_dir_is_noted() {
     let dir = scratch("nodir");
     let bytes = drawing(&["C:\\logos\\logo.png"], &[], 0);
-    let refs = conversion(&bytes, &dir.join("out.pvec")).references().unwrap();
+    let refs = conversion(&bytes, &dir.join("out.pvec"))
+        .references()
+        .unwrap();
     assert_eq!(refs.notes, ["image-not-placed logo.png"]);
     assert_eq!(refs.files[0].resolved, None);
     assert_eq!(refs.first_error(), None);
@@ -191,9 +250,14 @@ fn image_without_dir_is_noted() {
 fn ole_previews_off_is_noted() {
     let dir = scratch("ole");
     let bytes = drawing(&[], &[], 3);
-    let off = conversion(&bytes, &dir.join("a.pvec")).references().unwrap();
+    let off = conversion(&bytes, &dir.join("a.pvec"))
+        .references()
+        .unwrap();
     assert_eq!(off.notes, ["ole-previews-off 3"]);
-    let on = conversion(&bytes, &dir.join("b.pvec")).ole_previews(true).references().unwrap();
+    let on = conversion(&bytes, &dir.join("b.pvec"))
+        .ole_previews(true)
+        .references()
+        .unwrap();
     assert!(on.notes.is_empty(), "{:?}", on.notes);
 }
 
@@ -212,8 +276,17 @@ fn a_plot_counts_the_ole_frames_it_leaves_out() {
             .convert()
             .expect("the plot")
     };
-    assert!(plot(false).notes.iter().any(|n| n == "ole-previews-off 3"), "off");
-    assert!(plot(true).notes.iter().all(|n| !n.starts_with("ole-previews-off")), "on");
+    assert!(
+        plot(false).notes.iter().any(|n| n == "ole-previews-off 3"),
+        "off"
+    );
+    assert!(
+        plot(true)
+            .notes
+            .iter()
+            .all(|n| !n.starts_with("ole-previews-off")),
+        "on"
+    );
 }
 
 #[test]
@@ -222,13 +295,20 @@ fn notes_are_unique_ordered_and_capped() {
     let dir = scratch("notes");
     // The same file name under two directories is one note, in the order the stored paths sort.
     let bytes = drawing(&["b\\same.png", "a\\same.png", "a\\first.png"], &[], 0);
-    let refs = conversion(&bytes, &dir.join("o.pvec")).references().unwrap();
-    assert_eq!(refs.notes, ["image-not-placed first.png", "image-not-placed same.png"]);
+    let refs = conversion(&bytes, &dir.join("o.pvec"))
+        .references()
+        .unwrap();
+    assert_eq!(
+        refs.notes,
+        ["image-not-placed first.png", "image-not-placed same.png"]
+    );
     // Past the cap the last note counts what was dropped.
     let names: Vec<String> = (0..600).map(|i| format!("img{i:04}.png")).collect();
     let many: Vec<&str> = names.iter().map(String::as_str).collect();
     let bytes = drawing(&many, &[], 0);
-    let refs = conversion(&bytes, &dir.join("o.pvec")).references().unwrap();
+    let refs = conversion(&bytes, &dir.join("o.pvec"))
+        .references()
+        .unwrap();
     assert_eq!(refs.notes.len(), MAX_NOTES);
     assert_eq!(refs.notes[0], "image-not-placed img0000.png");
     assert_eq!(refs.notes[MAX_NOTES - 2], "image-not-placed img0510.png");
@@ -244,6 +324,12 @@ fn more_image_files_than_the_cap_are_refused_when_a_directory_is_given() {
     let names: Vec<String> = (0..257).map(|i| format!("img{i:04}.png")).collect();
     let many: Vec<&str> = names.iter().map(String::as_str).collect();
     let bytes = drawing(&many, &[], 0);
-    let refs = conversion(&bytes, &dir.join("o.pvec")).images(&imgs).references().unwrap();
-    assert_eq!(refs.first_error().map(|e| e.code()), Some("plot-file-too-many"));
+    let refs = conversion(&bytes, &dir.join("o.pvec"))
+        .images(&imgs)
+        .references()
+        .unwrap();
+    assert_eq!(
+        refs.first_error().map(|e| e.code()),
+        Some("plot-file-too-many")
+    );
 }

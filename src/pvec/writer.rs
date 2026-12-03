@@ -597,6 +597,8 @@ impl From<&Calibration> for stored::Calibration {
             scale,
             georeference,
             external_id: c.external_id().unwrap_or_default().to_owned(),
+            // the typed points, datums and plan level of pvec#322 are not written by this converter yet
+            ext: None,
         }
     }
 }

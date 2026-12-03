@@ -43,7 +43,7 @@ pub(super) const MAX_TOTAL_PIXELS: u64 = 256 << 20;
 /// The most memory the decoder may allocate for one image, bytes.
 const MAX_ALLOC: u64 = 1 << 30;
 /// The largest file read.
-const MAX_FILE_BYTES: u64 = 256 << 20;
+pub(super) const MAX_FILE_BYTES: u64 = 256 << 20;
 
 /// The pyramid of `frame`'s picture read from the support directory, or why the image is not placed. `map` is the
 /// leaf's map from block space into the artifact's frame; `clip_box` and `ring` are what the
@@ -75,6 +75,7 @@ pub(super) fn place_picture(
     clip_box: Option<[f64; 4]>,
     ring: Option<&[[f64; 2]]>,
 ) -> Result<RasterPyramid, String> {
+    let picture = adjusted(picture, frame);
     let (w, h) = (picture.width(), picture.height());
     let (wf, hf) = (f64::from(w), f64::from(h));
 
@@ -188,6 +189,63 @@ pub(super) fn place_picture(
     .map_err(|e| e.to_string())?;
     pyramid.visible_box = visible_box;
     Ok(pyramid)
+}
+
+/// `picture` with the entity's brightness, contrast and fade baked in (#1742), and the white of a
+/// bitonal picture made transparent when the entity says so. AutoCAD does not publish its curve, so
+/// this is the one the spec pins: on a channel `v` in 0 to 1, `v1 = 0.5 + (v - 0.5) * contrast / 50 +
+/// (brightness - 50) / 100` clamped, then `v1 + (1 - v1) * fade / 100`. 50, 50 and 0 is the identity
+/// and returns the picture untouched, byte for byte.
+fn adjusted(picture: DynamicImage, frame: &ImageFrame) -> DynamicImage {
+    let [brightness, contrast, fade] = frame.adjust;
+    let identity = (brightness, contrast, fade) == (50, 50, 0);
+    if identity && !frame.transparent {
+        return picture;
+    }
+    let had_alpha = picture.color().has_alpha();
+    let mut rgba = picture.into_rgba8();
+    let is_white = |p: &::image::Rgba<u8>| p.0[..3].iter().all(|c| *c == 255);
+    let bitonal = frame.transparent
+        && rgba
+            .pixels()
+            .all(|p| p.0[..3].iter().all(|c| *c == 0) || is_white(p));
+    // What the file said was white, before any adjustment moves it.
+    let whites: Vec<bool> = if bitonal {
+        rgba.pixels().map(is_white).collect()
+    } else {
+        Vec::new()
+    };
+    if !identity {
+        let map: Vec<u8> = (0..=255u32)
+            .map(|c| {
+                let v = f64::from(c) / 255.0;
+                let v1 = (0.5
+                    + (v - 0.5) * f64::from(contrast.min(100)) / 50.0
+                    + (f64::from(brightness.min(100)) - 50.0) / 100.0)
+                    .clamp(0.0, 1.0);
+                let v2 = v1 + (1.0 - v1) * f64::from(fade.min(100)) / 100.0;
+                (v2 * 255.0).round() as u8
+            })
+            .collect();
+        for p in rgba.pixels_mut() {
+            for c in &mut p.0[..3] {
+                *c = map[usize::from(*c)];
+            }
+        }
+    }
+    if bitonal {
+        for (p, white) in rgba.pixels_mut().zip(whites) {
+            if white {
+                p.0[3] = 0;
+            }
+        }
+    }
+    let out = DynamicImage::ImageRgba8(rgba);
+    if had_alpha || bitonal {
+        out
+    } else {
+        DynamicImage::ImageRgb8(out.into_rgb8())
+    }
 }
 
 /// The picture the drawing's path names, found in the support directory by the shared lookup
