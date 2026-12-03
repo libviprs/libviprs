@@ -12,13 +12,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use acadrust::entities::{Insert, Line};
+use acadrust::objects::ObjectType;
 use acadrust::tables::{BlockRecord, Layer};
 use acadrust::types::Vector3;
 use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
 use libviprs::pvec::{SourceLimits, SourceUnit};
 use libviprs::pvec::publish::open_published;
-use libviprs::pvec_convert::{PvecConversion, PvecConversionOutput, PvecConvertError};
+use libviprs::pvec_convert::{PdfPlot, PvecConversion, PvecConversionOutput, PvecConvertError};
+use libviprs::pvec::ViewProfile;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -296,4 +298,65 @@ fn references_resolves_the_hosts_xrefs() {
     assert_eq!(by("gone.dwg").resolved, None);
     assert_eq!(refs.notes, ["xref-not-found gone.dwg", "xref-unloaded OFF"]);
     assert!(!dest.exists());
+}
+
+/// A sheet `Sheet A` that holds a line and an INSERT of the xref block `WING` stored as `path`.
+fn sheet_host(path: &str) -> Vec<u8> {
+    let mut doc = CadDocument::new();
+    let layout = doc.add_layout("Sheet A").expect("layout");
+    let Some(ObjectType::Layout(l)) = doc.objects.get_mut(&layout) else {
+        panic!("the layout object");
+    };
+    l.paper_size = "ISO_A3_(420.00_x_297.00_MM)".into();
+    l.paper_width = 420.0;
+    l.paper_height = 297.0;
+    l.plot_paper_units = 1;
+    l.plot_type = 5;
+    l.plot_scale_numerator = 1.0;
+    l.plot_scale_denominator = 1.0;
+    let mut r = BlockRecord::new("WING");
+    r.flags.is_xref = true;
+    r.xref_path = path.to_owned();
+    doc.block_records.add(r).unwrap();
+    doc.add_entity_to_layout(
+        EntityType::Line(Line::from_coords(10.0, 10.0, 0.0, 60.0, 10.0, 0.0)),
+        "Sheet A",
+    )
+    .unwrap();
+    doc.add_entity_to_layout(EntityType::Insert(Insert::new("WING", Vector3::new(0.0, 50.0, 0.0))), "Sheet A")
+        .unwrap();
+    bytes(&doc)
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_pdf_plot_takes_xrefs_from_a_directory() {
+    let dir = scratch("pdf");
+    put(&dir, "xrefs/wing.dwg", &drawing(100.0, "0", &[], false));
+    let host = sheet_host("..\\xrefs\\wing.dwg");
+    let plot = |dest: &Path, xrefs: Option<&Path>| {
+        let mut p = PdfPlot::new(CadSource::Bytes(&host), dest)
+            .unit(SourceUnit::Millimeters)
+            .view_profile(ViewProfile::print_profile("Sheet A"))
+            .layouts(["Sheet A"]);
+        if let Some(d) = xrefs {
+            p = p.xrefs(d);
+        }
+        p.convert().expect("the plot")
+    };
+    let (with, without) = (dir.join("with.pdf"), dir.join("without.pdf"));
+    let found = plot(&with, Some(&dir));
+    assert!(found.notes.iter().all(|n| !n.starts_with("xref-")), "{:?}", found.notes);
+    plot(&without, None);
+    assert!(
+        fs::read(&with).unwrap().len() > fs::read(&without).unwrap().len(),
+        "the xref's line is on the page: {} against {} bytes, notes {:?} and {:?}",
+        fs::read(&with).unwrap().len(),
+        fs::read(&without).unwrap().len(),
+        found.notes,
+        found.pages
+    );
+    let empty = scratch("pdf-empty");
+    let missing = plot(&dir.join("missing.pdf"), Some(&empty));
+    assert!(missing.notes.iter().any(|n| n == "xref-not-found ..\\xrefs\\wing.dwg"), "{:?}", missing.notes);
 }

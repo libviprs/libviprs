@@ -326,6 +326,20 @@ impl<'a> PdfPlot<'a> {
             .unit
             .or_else(|| file_unit(&provider))
             .ok_or(PvecConvertError::UnitRequired)?;
+        // The xrefs the caller's directory holds are opened once for the whole plot and charged to
+        // its budget; the same wrapper cuts blocks to their XCLIP boundary (#1741).
+        let xref_note: Arc<Mutex<super::xref::XrefNote>> = Arc::default();
+        let provider = match &self.xrefs {
+            Some(dir) => super::xref::attach(
+                provider,
+                &[],
+                Some(dir),
+                self.limits.unwrap_or(self.profile.limits).max_block_depth,
+                xref_note.clone(),
+                (ceiling, opened),
+            )?,
+            None => super::xref::XrefProvider::clipped(provider, xref_note.clone()),
+        };
         let paper: Vec<String> = provider
             .layouts()
             .map_err(|e| PvecConvertError::View(e.into()))?
@@ -458,9 +472,7 @@ impl<'a> PdfPlot<'a> {
             if let Some(dir) = &self.images {
                 conversion = conversion.images(dir.clone());
             }
-            if let Some(dir) = &self.xrefs {
-                conversion = conversion.xrefs(dir.clone());
-            }
+            conversion.xref_note = xref_note.clone();
             if let Some(limits) = self.limits {
                 conversion = conversion.limits(limits);
             }
