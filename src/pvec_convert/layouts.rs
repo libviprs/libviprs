@@ -234,7 +234,7 @@ impl<'a> PvecLayoutSet<'a> {
         self
     }
 
-/// Every file the drawing names, where the lookup found each and what the loader makes of it,
+    /// Every file the drawing names, where the lookup found each and what the loader makes of it,
     /// with the notes a plot would carry for them (#1746). Nothing is written.
     ///
     /// # Errors

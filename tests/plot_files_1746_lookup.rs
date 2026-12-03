@@ -36,7 +36,12 @@ fn suffix_walk_finds_dotdot_path_by_its_tail() {
     let mut d = SupportDir::open(&root).unwrap();
     let stored = "..\\4-Drawings Template\\Outlook-bghlrb35.png";
     let f = found(d.lookup(stored, None).unwrap());
-    assert!(f.path().ends_with("4-Drawings Template/Outlook-bghlrb35.png"), "{:?}", f.path());
+    assert!(
+        f.path()
+            .ends_with("4-Drawings Template/Outlook-bghlrb35.png"),
+        "{:?}",
+        f.path()
+    );
     // The bare name is the last candidate.
     let root2 = scratch("dotdot-bare");
     put(&root2, "Outlook-bghlrb35.png", b"png");
@@ -47,7 +52,10 @@ fn suffix_walk_finds_dotdot_path_by_its_tail() {
     put(&root, "Outlook-bghlrb35.png", b"other");
     let mut d3 = SupportDir::open(&root).unwrap();
     let f3 = found(d3.lookup(stored, None).unwrap());
-    assert!(f3.path().ends_with("4-Drawings Template/Outlook-bghlrb35.png"));
+    assert!(
+        f3.path()
+            .ends_with("4-Drawings Template/Outlook-bghlrb35.png")
+    );
     assert_eq!(d3.read(&f3, 100).unwrap(), b"png");
 }
 
@@ -71,10 +79,16 @@ fn unc_path_found_by_suffix() {
     put(&root, "xrefs/core.dwg", b"x");
     let mut d = SupportDir::open(&root).unwrap();
     // The host and the share are dropped, so "xrefs" is not mistaken for the share.
-    let f = found(d.lookup("\\\\server\\share\\xrefs\\core.dwg", None).unwrap());
+    let f = found(
+        d.lookup("\\\\server\\share\\xrefs\\core.dwg", None)
+            .unwrap(),
+    );
     assert!(f.path().ends_with("xrefs/core.dwg"));
     // A share with the file directly in it is the bare name, which is not under the root here.
-    assert!(matches!(d.lookup("//server/share/core.dwg", None).unwrap(), Lookup::NotFound));
+    assert!(matches!(
+        d.lookup("//server/share/core.dwg", None).unwrap(),
+        Lookup::NotFound
+    ));
 }
 
 #[test]
@@ -100,7 +114,11 @@ fn two_case_variants_pick_smallest_and_note() {
     }
     let mut d = SupportDir::open(&root).unwrap();
     let f = found(d.lookup("A.PNG", None).unwrap());
-    assert!(f.path().ends_with("A.png"), "the byte-wise smallest: {:?}", f.path());
+    assert!(
+        f.path().ends_with("A.png"),
+        "the byte-wise smallest: {:?}",
+        f.path()
+    );
     assert_eq!(f.ambiguous.as_deref(), Some("support-file-ambiguous A.png"));
     // The exact name wins without a note.
     let g = found(d.lookup("a.png", None).unwrap());
@@ -201,7 +219,10 @@ fn nul_or_too_long_path_is_refused_with_note() {
         }
     }
     // Leading climbs and a dot in the middle are fine.
-    assert!(matches!(d.lookup("..\\.\\a.png", None).unwrap(), Lookup::Found(_)));
+    assert!(matches!(
+        d.lookup("..\\.\\a.png", None).unwrap(),
+        Lookup::Found(_)
+    ));
 }
 
 #[test]
@@ -244,5 +265,8 @@ fn a_missing_root_is_unreadable() {
     assert_eq!(err.code(), "plot-file-unreadable");
     let root = scratch("file-root");
     put(&root, "f", b"x");
-    assert_eq!(SupportDir::open(&root.join("f")).unwrap_err().code(), "plot-file-unreadable");
+    assert_eq!(
+        SupportDir::open(&root.join("f")).unwrap_err().code(),
+        "plot-file-unreadable"
+    );
 }

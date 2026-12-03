@@ -616,7 +616,10 @@ fn issue_1667_a_huge_declared_size_is_refused_before_it_is_allocated() {
     fs::write(dir.join("logo.png"), bomb_png(60_000, 60_000)).unwrap();
     let bytes = sheet("logo.png", logo("logo.png"));
     // The file is there and bad, so the conversion stops before it writes (#1746).
-    assert_eq!(convert_refused(&bytes, &dir, &dir), "plot-file-too-many-pixels");
+    assert_eq!(
+        convert_refused(&bytes, &dir, &dir),
+        "plot-file-too-many-pixels"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
