@@ -132,7 +132,7 @@ host("xref-unloaded-001.dxf", "xref-child-001.dxf", 4 | 16, "attach with the res
 host("xref-missing-001.dxf", "no-such-drawing.dxf", ATTACH, "attach whose file is not in the directory: a note with the stored path")
 
 # ---- xclip -------------------------------------------------------------------------------------
-def clip_doc(name, verts, inverted=False, frame_var=None, note=""):
+def clip_doc(name, verts, inverted=False, frame_var=0, note=""):
     doc = new()
     frame(doc)
     blk = doc.blocks.new("CLIPPED")
@@ -143,16 +143,17 @@ def clip_doc(name, verts, inverted=False, frame_var=None, note=""):
     xc = XClip(ins)
     xc.set_block_clipping_path(verts)
     if inverted:
-        xc.invert_clipping_path()
+        xc.invert_clipping_path(ignore_acad_compatibility=True)
     if frame_var is not None:
         doc.header["$XCLIPFRAME"] = frame_var
     save(doc, "xclip", name, note)
 
 
-clip_doc("xclip-rectangle-001.dxf", [(20, 20), (80, 80)], note="two-corner rectangular clip on an ordinary block (not an xref)")
+clip_doc("xclip-rectangle-001.dxf", [(20, 20), (80, 80)], note="two-corner rectangular clip on an ordinary block (not an xref), XCLIPFRAME 0")
 clip_doc("xclip-polygon-001.dxf", [(20, 20), (80, 30), (60, 85), (25, 70)], note="polygonal clip")
-clip_doc("xclip-inverted-001.dxf", [(30, 30), (70, 70)], inverted=True, note="inverted clip: ezdxf writes the ACAD_INVERTEDCLIP_ROUNDTRIP xrecord")
+clip_doc("xclip-inverted-001.dxf", [(30, 30), (70, 70)], inverted=True, note="inverted clip: the SPATIAL_FILTER holds the outer box and the hole (the compare path) and its extension dictionary holds the ACAD_XREC_ROUNDTRIP xrecord with the original boundary. AutoCAD will not open ezdxf's inverted clips, so this is the layout, not a file AutoCAD wrote")
 clip_doc("xclip-frame-001.dxf", [(20, 20), (80, 80)], frame_var=1, note="XCLIPFRAME 1: the boundary is drawn")
+clip_doc("xclip-frame-plot-off-001.dxf", [(20, 20), (80, 80)], frame_var=2, note="XCLIPFRAME 2: the boundary is shown on screen and not plotted")
 
 # ---- images ------------------------------------------------------------------------------------
 write_bytes("images", "logo-001.png", png(), "16 x 8 gradient the image drawings name")
