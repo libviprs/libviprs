@@ -17,14 +17,18 @@ use acadrust::plot_style::PlotStyleTable;
 use flate2::{Compression, write::ZlibEncoder};
 use pvec_components::{Band, Fill, HatchStream, TextStream};
 use pvec_facade::Curve;
-use pvec_facade::components::{LineStyleStream, StrokePaintStream, StrokeWidth};
+use pvec_facade::EntityId as PvecEntityId;
+use pvec_facade::components::{
+    ItemKind, LineStyleStream, PaintOrderStream, StrokePaintStream, StrokeWidth,
+};
 use pvec_facade::unstable::RasterId;
 use pvec_geometry::{Curve2d, Side};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 
 use super::{
-    ModelPass, OPENED_BYTES_PER_SOURCE_BYTE, PlotSettings, PvecConversion, PvecConvertError,
+    EntityLink, ModelPass, OPENED_BYTES_PER_SOURCE_BYTE, PlotSettings, PvecConversion,
+    PvecConvertError,
 };
 use crate::CancelToken;
 use crate::cad::CadSource;
@@ -68,8 +72,12 @@ pub struct PdfPlot<'a> {
     fills: bool,
     images: Option<PathBuf>,
     fonts: Option<PathBuf>,
+    xrefs: Option<PathBuf>,
+    underlays: Option<PathBuf>,
     ole_previews: bool,
     all_layers: bool,
+    paint_order: bool,
+    hyperlinks: bool,
     embedded_font: bool,
     hairline_below_mm: f64,
 }
@@ -95,8 +103,12 @@ impl<'a> PdfPlot<'a> {
             fills: false,
             images: None,
             fonts: None,
+            xrefs: None,
+            underlays: None,
             ole_previews: false,
             all_layers: false,
+            paint_order: true,
+            hyperlinks: true,
             embedded_font: true,
             hairline_below_mm: 0.0,
         }
@@ -228,9 +240,18 @@ impl<'a> PdfPlot<'a> {
         super::references::open_and_collect::<P>(
             self.source,
             self.images.as_deref(),
+            self.xrefs.as_deref(),
             self.fonts.as_deref(),
             !self.ole_previews,
         )
+    }
+
+    /// Draw the drawings the host's xref blocks name, found under `dir` as
+    /// [`PvecConversion::xrefs`] does (#1741).
+    #[must_use]
+    pub fn xrefs(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.xrefs = Some(dir.into());
+        self
     }
 
     /// Draw an OLE2FRAME from its cached preview, as [`PvecConversion::ole_previews`] does (#1705).
@@ -247,6 +268,32 @@ impl<'a> PdfPlot<'a> {
     #[must_use]
     pub fn all_layers(mut self, on: bool) -> Self {
         self.all_layers = on;
+        self
+    }
+
+    /// Paint in the fixed stages of before #1747 (fills, strokes, texts) and ignore the paint order stream.
+    /// Not part of the API: it is what a test uses to prove an artifact with no stream plots as it did.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn without_paint_order(mut self) -> Self {
+        self.paint_order = false;
+        self
+    }
+
+    /// The directory a PDF underlay's file is read from, by the file name the drawing stores (#1742).
+    #[must_use]
+    pub fn underlays(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.underlays = Some(dir.into());
+        self
+    }
+
+    /// Write each entity's hyperlink as a `/Link` annotation with a `/URI` action, over the page box
+    /// of what the entity draws, cut to the viewport it is seen through (#1750). On by default, as
+    /// AutoCAD's PDF presets have it. Only `http`, `https` and `mailto` links are written; see
+    /// [`PvecConversion::hyperlinks`] for what is refused and how a page is capped.
+    #[must_use]
+    pub fn hyperlinks(mut self, on: bool) -> Self {
+        self.hyperlinks = on;
         self
     }
 
@@ -328,6 +375,20 @@ impl<'a> PdfPlot<'a> {
             .unit
             .or_else(|| file_unit(&provider))
             .ok_or(PvecConvertError::UnitRequired)?;
+        // The xrefs the caller's directory holds are opened once for the whole plot and charged to
+        // its budget; the same wrapper cuts blocks to their XCLIP boundary (#1741).
+        let xref_note: Arc<Mutex<super::xref::XrefNote>> = Arc::default();
+        let provider = match &self.xrefs {
+            Some(dir) => super::xref::attach(
+                provider,
+                &[],
+                Some(dir),
+                self.limits.unwrap_or(self.profile.limits).max_block_depth,
+                xref_note.clone(),
+                (ceiling, opened),
+            )?,
+            None => super::xref::XrefProvider::clipped(provider, xref_note.clone()),
+        };
         let paper: Vec<String> = provider
             .layouts()
             .map_err(|e| PvecConvertError::View(e.into()))?
@@ -449,6 +510,7 @@ impl<'a> PdfPlot<'a> {
                 .texts(self.texts)
                 .fills(self.fills)
                 .ole_previews(self.ole_previews)
+                .hyperlinks(self.hyperlinks)
                 .components(StreamSelection::ALL)
                 .cancel(cancel.clone());
             if let Some(o) = &self.observer {
@@ -466,6 +528,10 @@ impl<'a> PdfPlot<'a> {
             }
             if let Some(dir) = &self.fonts {
                 conversion = conversion.fonts(dir.clone());
+            }
+            conversion.xref_note = xref_note.clone();
+            if let Some(dir) = &self.underlays {
+                conversion = conversion.underlays(dir.clone());
             }
             if let Some(limits) = self.limits {
                 conversion = conversion.limits(limits);
@@ -493,6 +559,7 @@ impl<'a> PdfPlot<'a> {
                         faces: Vec::new(),
                         images: Vec::new(),
                         notes: Vec::new(),
+                        links: Vec::new(),
                     }
                 } else {
                     let budget = Budget {
@@ -515,6 +582,8 @@ impl<'a> PdfPlot<'a> {
                         rotation,
                         paper_frame(sheet.as_ref(), unit),
                         &done.hatch_patterns,
+                        &done.hatch_backgrounds,
+                        &done.links,
                         &done.text_faces,
                         font_set.as_mut(),
                         &self,
@@ -649,6 +718,16 @@ struct PageRef {
     images: Vec<u32>,
     /// What the page could not draw as asked, in the vocabulary of the sheet report's notes.
     notes: Vec<String>,
+    /// The links the page carries, as annotations (#1750).
+    links: Vec<PageLink>,
+}
+
+/// One `/Link` annotation of a page: its rectangle in the page's own coordinates, the address it
+/// opens and the description that goes with it (#1750).
+struct PageLink {
+    rect: [f64; 4],
+    uri: String,
+    description: String,
 }
 
 /// A path segment in page points.
@@ -686,6 +765,17 @@ fn publish_io(e: io::Error) -> PvecConvertError {
     PvecConvertError::Publish(crate::pvec::publish::PublishError::Io(e))
 }
 
+/// One thing a page draws, by its place in the artifact (#1747).
+#[derive(Clone, Copy)]
+enum Step {
+    Underlay,
+    Overlay,
+    Raster(usize),
+    Fill(usize),
+    Stroke(usize),
+    Text(usize),
+}
+
 /// Reads a scratch artifact into a page written to `pdf`: the frame is the paper, the curves are
 /// the strokes. The content goes through Flate into the file as it is made, and each raster is
 /// written and dropped before the next is decoded, so the page never exists in memory as a whole.
@@ -696,6 +786,8 @@ fn read_page(
     rotation: i16,
     frame: Option<([f64; 2], [f64; 2])>,
     patterns: &BTreeMap<u32, Vec<PlacedPatternLine>>,
+    backgrounds: &BTreeSet<u32>,
+    links: &[EntityLink],
     text_faces: &BTreeMap<u32, super::TextFace>,
     mut fonts: Option<&mut super::fonts::FontSet>,
     plot: &PdfPlot<'_>,
@@ -761,6 +853,8 @@ fn read_page(
     let mut images: Vec<u32> = Vec::new();
     let mut underlay = String::new();
     let mut overlay = String::new();
+    // The same draw operators by the raster's place in the artifact, for a page that paints in order.
+    let mut draws: BTreeMap<usize, String> = BTreeMap::new();
     for (n, placement) in reader
         .raster_placements()
         .unwrap_or_default()
@@ -854,6 +948,7 @@ fn read_page(
             Band::Underlay => underlay.push_str(&draw),
             _ => overlay.push_str(&draw),
         }
+        draws.insert(n, draw);
     }
 
     // Lookups by entity, so a page of hundreds of thousands of curves is not a quadratic scan.
@@ -898,8 +993,84 @@ fn read_page(
             chosen.insert(t.entity.index(), (face, tf));
         }
     }
-    // Segments of SHX strokes one page may hold.
-    let mut stroke_budget_text = MAX_PAGE_TEXT_POINTS;
+    // Points of SHX strokes one page may still hold.
+    let mut text_points = MAX_PAGE_TEXT_POINTS;
+    // What the page draws, in the order it draws it (#1747). The paint order stream says it; an
+    // artifact with none, or a plot told to ignore it, is painted in the stages it always was:
+    // the rasters under, every fill, every stroke, the rasters over, every text.
+    let fill_records: Vec<_> = hatches.iter().flat_map(|h| &h.records).collect();
+    let text_records: Vec<_> = texts.iter().flat_map(|t| &t.records).collect();
+    let order = payload(PaintOrderStream::CAPABILITY)
+        .and_then(|s| PaintOrderStream::decode(&s.payload).ok())
+        .filter(|_| plot.paint_order);
+    let steps: Vec<Step> = {
+        let mut steps = Vec::new();
+        let mut named = (
+            vec![false; fill_records.len()],
+            vec![false; entities.len()],
+            vec![false; text_records.len()],
+            BTreeSet::new(),
+        );
+        if let Some(order) = &order {
+            for (kind, n) in order.items() {
+                let n = n as usize;
+                match kind {
+                    ItemKind::Fill if n < named.0.len() && !named.0[n] => {
+                        named.0[n] = true;
+                        steps.push(Step::Fill(n));
+                    }
+                    ItemKind::Stroke => {
+                        if let Some(at) = PvecEntityId::new(n as u32)
+                            .ok()
+                            .and_then(|id| curve_at.get(&id).copied())
+                            && !named.1[at]
+                        {
+                            named.1[at] = true;
+                            steps.push(Step::Stroke(at));
+                        }
+                    }
+                    ItemKind::Text if n < named.2.len() && !named.2[n] => {
+                        named.2[n] = true;
+                        steps.push(Step::Text(n));
+                    }
+                    ItemKind::Raster if draws.contains_key(&n) && named.3.insert(n) => {
+                        steps.push(Step::Raster(n));
+                    }
+                    _ => {}
+                }
+            }
+        } else {
+            steps.push(Step::Underlay);
+        }
+        // What the order does not name keeps the stages' place after it.
+        steps.extend(
+            (0..fill_records.len())
+                .filter(|n| !named.0[*n])
+                .map(Step::Fill),
+        );
+        steps.extend(
+            (0..entities.len())
+                .filter(|n| !named.1[*n])
+                .map(Step::Stroke),
+        );
+        if order.is_none() {
+            steps.push(Step::Overlay);
+        }
+        steps.extend(
+            (0..text_records.len())
+                .filter(|n| !named.2[*n])
+                .map(Step::Text),
+        );
+        if order.is_some() {
+            steps.extend(
+                draws
+                    .keys()
+                    .filter(|n| !named.3.contains(*n))
+                    .map(|n| Step::Raster(*n)),
+            );
+        }
+        steps
+    };
     let content = pdf.stream("", |sink| {
         let mut content = Content {
             out: sink,
@@ -914,211 +1085,268 @@ fn read_page(
             };
             content.push_str(&cm);
         }
-        content.push_str(&underlay);
-
-        // Fills first, under the strokes.
-        for record in hatches.iter().flat_map(|h| &h.records) {
-            if cancel.is_cancelled() {
-                return Err(PvecConvertError::Cancelled);
-            }
-            let (rgba, solid_fill) = match &record.fill {
-                Fill::Solid { rgba } => (rgba, true),
-                Fill::Pattern { rgba, .. } => (rgba, false),
-            };
-            let mut runs: Runs = Vec::new();
-            for id in &record.boundary {
-                if let Some(n) = curve_at.get(id) {
-                    runs.extend(segments(&entities[*n].1, &to_pt));
-                }
-            }
-            // The hatch's own colour, not its boundary's stroke colour, thinned toward the white paper
-            // by its transparency.
-            let [r, g, b, a] = rgba.to_be_bytes();
-            let [r, g, b] = if monochrome { [0; 3] } else { [r, g, b] };
-            let thin =
-                |c: u8| (255.0 - (255.0 - f64::from(c)) * f64::from(a) / 255.0).round() as u8;
-            let word = u32::from_be_bytes([thin(r), thin(g), thin(b), 255]);
-            let mut solid = solid_fill;
-            if !solid_fill {
-                // A pattern is the lines of its line families, cut to the boundary; a hatch whose
-                // pattern is too fine to space is filled, and the plot says so.
-                let Some(families) = record
-                    .boundary
-                    .first()
-                    .and_then(|id| patterns.get(&id.index()))
-                else {
-                    continue;
-                };
-                let placed: Vec<PlacedPatternLine> = families
-                    .iter()
-                    .map(|f| PlacedPatternLine {
-                        origin: {
-                            let (x, y) = to_pt(f.origin[0], f.origin[1]);
-                            [x, y]
-                        },
-                        direction: f.direction,
-                        step: [f.step[0] * k, f.step[1] * k],
-                        dashes: f.dashes.iter().map(|d| d * k).collect(),
-                    })
-                    .collect();
-                match pdf_hatch::expand(
-                    &rings_of(&runs),
-                    &placed,
-                    &|| cancel.is_cancelled(),
-                    &mut stroke_budget,
-                ) {
-                    Ok(strokes) => {
-                        content.push_str(&format!(
-                            "{edge} w\n{} RG\n[] 0 d\n1 J 1 j\n",
-                            rgb(word)
-                        ));
-                        for s in strokes {
-                            content.push_str(&format!(
-                                "{:.4} {:.4} m\n{:.4} {:.4} l\nS\n",
-                                s[0], s[1], s[2], s[3]
-                            ));
-                        }
-                    }
-                    Err(pdf_hatch::Refused::Stopped) => return Err(PvecConvertError::Cancelled),
-                    Err(pdf_hatch::Refused::TooDense) => {
-                        if !notes.iter().any(|n| n == "hatch-too-dense") {
-                            notes.push("hatch-too-dense".into());
-                        }
-                        solid = true;
-                    }
-                }
-            }
-            if solid {
-                content.push_str(&format!("{} rg\n", rgb(word)));
-                push_path(&mut content, &runs, true);
-                content.push_str("f*\n");
-                // A solid fill is filled and stroked: its edge, in its own colour, at the thinnest line.
-                if solid_fill {
-                    content.push_str(&format!("{edge} w\n{} RG\n[] 0 d\n1 J 1 j\n", rgb(word)));
-                    push_path(&mut content, &runs, true);
-                    content.push_str("S\n");
-                }
-            }
-        }
-
-        for (n, (id, curve)) in entities.iter().enumerate() {
-            if n % 4096 == 0 && cancel.is_cancelled() {
+        for (done, step) in steps.iter().enumerate() {
+            if done % 4096 == 0 && cancel.is_cancelled() {
                 return Err(PvecConvertError::Cancelled);
             }
             if content.failed.is_some() {
                 break;
             }
-            if boundary.contains(id) {
-                continue;
-            }
-            let def = style.as_ref().and_then(|s| {
-                let at = *style_at.get(id)?;
-                s.styles.get(at as usize)
-            });
-            // A style that is not visible is a text's or fill's carrier: the record draws, not the curve.
-            if def.is_some_and(|d| !d.visible) {
-                continue;
-            }
-            // Stroke widths are in millimetres, as a lineweight is.
-            let mm = match def.and_then(|d| d.width) {
-                Some(StrokeWidth::Width(w)) => w,
-                Some(StrokeWidth::Thinnest) => 0.0,
-                None => DEFAULT_WIDTH_MM,
-            };
-            // Under the hairline limit a stroke is the thinnest line.
-            let mm = if mm < hairline_below_mm { 0.0 } else { mm };
-            let word = paint
-                .as_ref()
-                .and_then(|p| p.colour_of(*id))
-                .filter(|_| !monochrome)
-                .unwrap_or(0x0000_00ff);
-            content.push_str(&format!(
-                "{:.4} w\n{} RG\n1 J 1 j\n",
-                width_pt(mm),
-                rgb(word)
-            ));
-            // Dashes are in the sheet's unit, as the coordinates are.
-            let dashes = def.map(|d| d.dashes.as_slice()).unwrap_or_default();
-            if dashes.is_empty() {
-                content.push_str("[] 0 d\n");
-            } else {
-                let list: Vec<String> = dashes.iter().map(|d| format!("{:.4}", d * k)).collect();
-                content.push_str(&format!(
-                    "[{}] {:.4} d\n",
-                    list.join(" "),
-                    def.map_or(0.0, |d| d.phase) * k
-                ));
-            }
-            let runs = segments(curve, &to_pt);
-            push_path(&mut content, &runs, false);
-            content.push_str("S\n");
-        }
-
-        content.push_str(&overlay);
-        for t in texts.iter().flat_map(|t| &t.records) {
-            let word = paint
-                .as_ref()
-                .and_then(|p| p.colour_of(t.entity))
-                .filter(|_| !monochrome)
-                .unwrap_or(0x0000_00ff);
-            let (x, y) = to_pt(t.x, t.y);
-            let (s, c) = t.rotation.sin_cos();
-            match chosen.get(&t.entity.index()) {
-                Some((Face::Shx(font, big), tf)) => {
-                    let above = f64::from(
-                        font.info
-                            .as_ref()
-                            .map_or(0, |i| i.above)
-                            .max(1),
-                    );
-                    let (lines, advance) = shx_run(font, big.as_deref(), &t.text, above, &mut stroke_budget_text);
-                    // One font unit in sheet units, then in points.
-                    let unit = t.height / above;
-                    // The layout centred or right-aligned the run by Helvetica's widths: put the
-                    // start where the same anchor of this font's run sits.
-                    let shift = tf.anchor * (tf.width - advance * unit) * k;
-                    let (ox, oy) = (x + shift * c, y + shift * s);
-                    let pt = unit * k;
-                    content.push_str(&format!("q\n{} RG\n{edge} w\n1 J 1 j\n[] 0 d\n", rgb(word)));
-                    for line in lines {
-                        for (i, p) in line.iter().enumerate() {
-                            let (lx, ly) = (p[0] * pt, p[1] * pt);
+            match *step {
+                Step::Underlay => content.push_str(&underlay),
+                Step::Overlay => content.push_str(&overlay),
+                Step::Raster(n) => content.push_str(&draws[&n]),
+                Step::Fill(at) => {
+                    let record = fill_records[at];
+                if cancel.is_cancelled() {
+                    return Err(PvecConvertError::Cancelled);
+                }
+                let (rgba, solid_fill) = match &record.fill {
+                    Fill::Solid { rgba } => (rgba, true),
+                    Fill::Pattern { rgba, .. } => (rgba, false),
+                };
+                let mut runs: Runs = Vec::new();
+                for id in &record.boundary {
+                    if let Some(n) = curve_at.get(id) {
+                        runs.extend(segments(&entities[*n].1, &to_pt));
+                    }
+                }
+                // The hatch's own colour, not its boundary's stroke colour, thinned toward the white paper
+                // by its transparency.
+                let background = backgrounds.contains(&u32::try_from(at).unwrap_or(u32::MAX));
+                let [r, g, b, a] = rgba.to_be_bytes();
+                let [r, g, b] = if monochrome && !background { [0; 3] } else { [r, g, b] };
+                let thin =
+                    |c: u8| (255.0 - (255.0 - f64::from(c)) * f64::from(a) / 255.0).round() as u8;
+                let word = u32::from_be_bytes([thin(r), thin(g), thin(b), 255]);
+                let mut solid = solid_fill;
+                if !solid_fill {
+                    // A pattern is the lines of its line families, cut to the boundary; a hatch whose
+                    // pattern is too fine to space is filled, and the plot says so.
+                    let Some(families) = record
+                        .boundary
+                        .first()
+                        .and_then(|id| patterns.get(&id.index()))
+                    else {
+                        continue;
+                    };
+                    let placed: Vec<PlacedPatternLine> = families
+                        .iter()
+                        .map(|f| PlacedPatternLine {
+                            origin: {
+                                let (x, y) = to_pt(f.origin[0], f.origin[1]);
+                                [x, y]
+                            },
+                            direction: f.direction,
+                            step: [f.step[0] * k, f.step[1] * k],
+                            dashes: f.dashes.iter().map(|d| d * k).collect(),
+                        })
+                        .collect();
+                    match pdf_hatch::expand(
+                        &rings_of(&runs),
+                        &placed,
+                        &|| cancel.is_cancelled(),
+                        &mut stroke_budget,
+                    ) {
+                        Ok(strokes) => {
                             content.push_str(&format!(
-                                "{:.4} {:.4} {}\n",
-                                ox + c * lx - s * ly,
-                                oy + s * lx + c * ly,
-                                if i == 0 { "m" } else { "l" }
+                                "{edge} w\n{} RG\n[] 0 d\n1 J 1 j\n",
+                                rgb(word)
                             ));
+                            for s in strokes {
+                                content.push_str(&format!(
+                                    "{:.4} {:.4} m\n{:.4} {:.4} l\nS\n",
+                                    s[0], s[1], s[2], s[3]
+                                ));
+                            }
                         }
+                        Err(pdf_hatch::Refused::Stopped) => return Err(PvecConvertError::Cancelled),
+                        Err(pdf_hatch::Refused::TooDense) => {
+                            if !notes.iter().any(|n| n == "hatch-too-dense") {
+                                notes.push("hatch-too-dense".into());
+                            }
+                            solid = true;
+                        }
+                    }
+                }
+                if solid {
+                    content.push_str(&format!("{} rg\n", rgb(word)));
+                    push_path(&mut content, &runs, true);
+                    content.push_str("f*\n");
+                    // A solid fill is filled and stroked: its edge, in its own colour, at the thinnest line.
+                    // A wipeout has no edge of its own: its frame is a stroke of the entity (#1743).
+                    if solid_fill && !background {
+                        content.push_str(&format!("{edge} w\n{} RG\n[] 0 d\n1 J 1 j\n", rgb(word)));
+                        push_path(&mut content, &runs, true);
                         content.push_str("S\n");
                     }
-                    content.push_str("Q\n");
                 }
-                Some((Face::TrueType(key, face, _), _)) => {
+                }
+                Step::Stroke(n) => {
+                    let (id, curve) = &entities[n];
+                if n % 4096 == 0 && cancel.is_cancelled() {
+                    return Err(PvecConvertError::Cancelled);
+                }
+                if content.failed.is_some() {
+                    break;
+                }
+                if boundary.contains(id) {
+                    continue;
+                }
+                let def = style.as_ref().and_then(|s| {
+                    let at = *style_at.get(id)?;
+                    s.styles.get(at as usize)
+                });
+                // A style that is not visible is a text's or fill's carrier: the record draws, not the curve.
+                if def.is_some_and(|d| !d.visible) {
+                    continue;
+                }
+                // Stroke widths are in millimetres, as a lineweight is.
+                let mm = match def.and_then(|d| d.width) {
+                    Some(StrokeWidth::Width(w)) => w,
+                    Some(StrokeWidth::Thinnest) => 0.0,
+                    None => DEFAULT_WIDTH_MM,
+                };
+                // Under the hairline limit a stroke is the thinnest line.
+                let mm = if mm < hairline_below_mm { 0.0 } else { mm };
+                let word = paint
+                    .as_ref()
+                    .and_then(|p| p.colour_of(*id))
+                    .filter(|_| !monochrome)
+                    .unwrap_or(0x0000_00ff);
+                content.push_str(&format!(
+                    "{:.4} w\n{} RG\n1 J 1 j\n",
+                    width_pt(mm),
+                    rgb(word)
+                ));
+                // Dashes are in the sheet's unit, as the coordinates are.
+                let dashes = def.map(|d| d.dashes.as_slice()).unwrap_or_default();
+                if dashes.is_empty() {
+                    content.push_str("[] 0 d\n");
+                } else {
+                    let list: Vec<String> = dashes.iter().map(|d| format!("{:.4}", d * k)).collect();
                     content.push_str(&format!(
-                        "BT\n/F{} {:.4} Tf\n{} rg\n{c:.6} {s:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
-                        key + 2,
-                        t.height * k / face.cap_ratio().max(0.3),
-                        rgb(word),
-                        -s,
-                        pdf_string(&t.text)
+                        "[{}] {:.4} d\n",
+                        list.join(" "),
+                        def.map_or(0.0, |d| d.phase) * k
                     ));
                 }
-                _ => {
-                    content.push_str(&format!(
-                        "BT\n/F1 {:.4} Tf\n{} rg\n{c:.6} {s:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
-                        // A text's height is the height of a capital, and Helvetica's stand 0.716 em high.
-                        t.height * k / 0.716,
-                        rgb(word),
-                        -s,
-                        pdf_string(&t.text)
-                    ));
-                    text = true;
+                let runs = segments(curve, &to_pt);
+                push_path(&mut content, &runs, false);
+                content.push_str("S\n");
+                }
+                Step::Text(at) => {
+                    let t = text_records[at];
+                    let word = paint
+                        .as_ref()
+                        .and_then(|p| p.colour_of(t.entity))
+                        .filter(|_| !monochrome)
+                        .unwrap_or(0x0000_00ff);
+                    let (x, y) = to_pt(t.x, t.y);
+                    let (s, c) = t.rotation.sin_cos();
+                    match chosen.get(&t.entity.index()) {
+                        Some((Face::Shx(font, big), tf)) => {
+                            let above = f64::from(font.info.as_ref().map_or(0, |i| i.above).max(1));
+                            let (lines, advance) =
+                                shx_run(font, big.as_deref(), &t.text, above, &mut text_points);
+                            // One font unit in sheet units, then in points.
+                            let unit = t.height / above;
+                            // The layout centred or right-aligned the run by Helvetica's widths: put
+                            // the start where the same anchor of this font's run sits.
+                            let shift = tf.anchor * (tf.width - advance * unit) * k;
+                            let (ox, oy) = (x + shift * c, y + shift * s);
+                            let pt = unit * k;
+                            content.push_str(&format!(
+                                "q\n{} RG\n{edge} w\n1 J 1 j\n[] 0 d\n",
+                                rgb(word)
+                            ));
+                            for line in lines {
+                                for (i, p) in line.iter().enumerate() {
+                                    let (lx, ly) = (p[0] * pt, p[1] * pt);
+                                    content.push_str(&format!(
+                                        "{:.4} {:.4} {}\n",
+                                        ox + c * lx - s * ly,
+                                        oy + s * lx + c * ly,
+                                        if i == 0 { "m" } else { "l" }
+                                    ));
+                                }
+                                content.push_str("S\n");
+                            }
+                            content.push_str("Q\n");
+                        }
+                        Some((Face::TrueType(key, face, _), _)) => {
+                            content.push_str(&format!(
+                                "BT\n/F{} {:.4} Tf\n{} rg\n{c:.6} {s:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
+                                key + 2,
+                                t.height * k / face.cap_ratio().max(0.3),
+                                rgb(word),
+                                -s,
+                                pdf_string(&t.text)
+                            ));
+                        }
+                        _ => {
+                            content.push_str(&format!(
+                                "BT\n/F1 {:.4} Tf\n{} rg\n{c:.6} {s:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
+                                // A text's height is the height of a capital, and Helvetica's stand 0.716 em high.
+                                t.height * k / 0.716,
+                                rgb(word),
+                                -s,
+                                pdf_string(&t.text)
+                            ));
+                            text = true;
+                        }
+                    }
                 }
             }
         }
         content.finish()
     })?;
+    // The links (#1750): each is the box of the entities it was written as, as the page draws them
+    // (cut to the viewport already, since a cut entity is what was written), at least a point thick
+    // so a click on a thin line finds it, and turned into the box the way the content is.
+    let by_index: std::collections::HashMap<u32, usize> = entities
+        .iter()
+        .enumerate()
+        .map(|(n, (id, _))| (id.index(), n))
+        .collect();
+    let turn = |x: f64, y: f64| match rotate {
+        270 => (y, size[0] - x),
+        90 => (size[1] - y, x),
+        _ => (x, y),
+    };
+    let mut page_links: Vec<PageLink> = Vec::new();
+    for link in links {
+        let mut at: Option<[f64; 4]> = None;
+        for n in link.entities.iter().filter_map(|e| by_index.get(e)) {
+            for seg in segments(&entities[*n].1, &to_pt) {
+                let points: Vec<(f64, f64)> = match seg {
+                    Seg::Move(x, y) | Seg::Line(x, y) => vec![(x, y)],
+                    Seg::Curve(c) => vec![(c[0], c[1]), (c[2], c[3]), (c[4], c[5])],
+                };
+                for (x, y) in points {
+                    let (x, y) = turn(x, y);
+                    at = Some(at.map_or([x, y, x, y], |b| {
+                        [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+                    }));
+                }
+            }
+        }
+        let Some(mut r) = at.filter(|r| r.iter().all(|v| v.is_finite())) else {
+            continue;
+        };
+        for axis in 0..2 {
+            if r[axis + 2] - r[axis] < 1.0 {
+                let mid = (r[axis] + r[axis + 2]) / 2.0;
+                r[axis] = mid - 0.5;
+                r[axis + 2] = mid + 0.5;
+            }
+        }
+        page_links.push(PageLink {
+            rect: r,
+            uri: link.uri.clone(),
+            description: link.description.clone(),
+        });
+    }
     Ok(PageRef {
         size,
         rotate,
@@ -1127,7 +1355,25 @@ fn read_page(
         faces,
         images,
         notes,
+        links: page_links,
     })
+}
+
+/// A URI as a PDF literal string: bytes outside printable ASCII and spaces are percent-encoded, and
+/// the characters a literal string reserves are escaped (#1750).
+fn pdf_uri(uri: &str) -> String {
+    let mut out = String::with_capacity(uri.len());
+    for b in uri.bytes() {
+        match b {
+            b'\\' | b'(' | b')' => {
+                out.push('\\');
+                out.push(char::from(b));
+            }
+            0x21..=0x7E => out.push(char::from(b)),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 /// Writes the pixels of `image` as `bytes` gives them, a few thousand at a time.
@@ -1634,9 +1880,37 @@ impl PdfOut {
                 .collect();
             format!("/XObject << {} >> ", list.join(" "))
         };
+        // The links are objects of their own, written before the page that lists them.
+        let mut annots = String::new();
+        for l in &page.links {
+            let contents = if l.description.is_empty() {
+                String::new()
+            } else {
+                let hex: String = std::iter::once(0xFEFFu16)
+                    .chain(l.description.encode_utf16())
+                    .map(|u| format!("{u:04X}"))
+                    .collect();
+                format!(" /Contents <{hex}>")
+            };
+            let id = self.object(&format!(
+                "<< /Type /Annot /Subtype /Link /Rect [{:.4} {:.4} {:.4} {:.4}] /Border [0 0 0] \
+                 /F 4 /A << /S /URI /URI ({}) >>{contents} >>",
+                l.rect[0],
+                l.rect[1],
+                l.rect[2],
+                l.rect[3],
+                pdf_uri(&l.uri)
+            ))?;
+            annots.push_str(&format!("{id} 0 R "));
+        }
+        let annots = if annots.is_empty() {
+            String::new()
+        } else {
+            format!(" /Annots [{annots}]")
+        };
         self.object(&format!(
             "<< /Type /Page /Parent {PAGES} 0 R /MediaBox [0 0 {} {}] /Rotate {} \
-             /Resources << {font}{xobjects}>> /Contents {} 0 R >>",
+             /Resources << {font}{xobjects}>> /Contents {} 0 R{annots} >>",
             w as f32, h as f32, page.rotate, page.content
         ))
     }

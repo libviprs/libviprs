@@ -98,7 +98,10 @@ fn split_stored(stored: &str) -> Option<Vec<&str>> {
         return None;
     }
     let unc = stored.starts_with("\\\\") || stored.starts_with("//");
-    let mut parts = stored.split(['\\', '/']).filter(|c| !c.is_empty()).peekable();
+    let mut parts = stored
+        .split(['\\', '/'])
+        .filter(|c| !c.is_empty())
+        .peekable();
     if unc {
         // The host and the share.
         parts.next();
@@ -181,7 +184,10 @@ impl SupportDir {
         if names.iter().any(|n| n == name) {
             return Ok(Some((name.to_owned(), false)));
         }
-        let mut hits: Vec<&String> = names.iter().filter(|n| n.eq_ignore_ascii_case(name)).collect();
+        let mut hits: Vec<&String> = names
+            .iter()
+            .filter(|n| n.eq_ignore_ascii_case(name))
+            .collect();
         hits.sort();
         Ok(hits.first().map(|n| ((*n).clone(), hits.len() > 1)))
     }
@@ -211,7 +217,11 @@ impl SupportDir {
         Ok(Lookup::NotFound)
     }
 
-    fn walk(&mut self, base: &Path, parts: &[&str]) -> Result<Option<(PathBuf, Option<String>)>, PlotFileError> {
+    fn walk(
+        &mut self,
+        base: &Path,
+        parts: &[&str],
+    ) -> Result<Option<(PathBuf, Option<String>)>, PlotFileError> {
         let mut at = base.to_path_buf();
         let mut ambiguous = None;
         for (i, part) in parts.iter().enumerate() {
@@ -260,13 +270,18 @@ impl SupportDir {
         if !now.is_file() || file_id(&now) != found.id {
             return Err(unsafe_path("is not the file the lookup saw"));
         }
-        let file = fs::File::open(&found.path).map_err(|e| PlotFileError::Unreadable(format!("{name}: {e}")))?;
-        let meta = file.metadata().map_err(|e| PlotFileError::Unreadable(format!("{name}: {e}")))?;
+        let file = fs::File::open(&found.path)
+            .map_err(|e| PlotFileError::Unreadable(format!("{name}: {e}")))?;
+        let meta = file
+            .metadata()
+            .map_err(|e| PlotFileError::Unreadable(format!("{name}: {e}")))?;
         if !meta.is_file() || file_id(&meta) != found.id {
             return Err(unsafe_path("is not the file the lookup saw"));
         }
         if meta.len() > max as u64 {
-            return Err(PlotFileError::TooLarge(usize::try_from(meta.len()).unwrap_or(usize::MAX)));
+            return Err(PlotFileError::TooLarge(
+                usize::try_from(meta.len()).unwrap_or(usize::MAX),
+            ));
         }
         let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
         file.take(max as u64 + 1)
