@@ -28,11 +28,11 @@ const MAX_DEPTH: usize = 64;
 
 /// The em of a face, and where its capitals and baseline sit in it, as for Arial, the face Office sets
 /// a table in.
-const CAP_HEIGHT: f64 = 0.716;
-const ASCENT: f64 = 0.905;
-const DESCENT: f64 = 0.212;
+pub(super) const CAP_HEIGHT: f64 = 0.716;
+pub(super) const ASCENT: f64 = 0.905;
+pub(super) const DESCENT: f64 = 0.212;
 /// A positive `lfHeight` is a cell (ascent and descent), not the em.
-const CELL_PER_EM: f64 = ASCENT + DESCENT;
+pub(super) const CELL_PER_EM: f64 = ASCENT + DESCENT;
 
 /// How the player ended without a drawing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,7 +218,7 @@ fn int(rec: &[u8], at: usize) -> Option<i32> {
 }
 
 /// A COLORREF (`0x00BBGGRR`) as opaque red, green, blue, alpha.
-fn rgba(colorref: u32) -> u32 {
+pub(super) fn rgba(colorref: u32) -> u32 {
     let [r, g, b, _] = colorref.to_le_bytes();
     u32::from_be_bytes([r, g, b, 255])
 }
