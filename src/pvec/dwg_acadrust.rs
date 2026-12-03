@@ -67,10 +67,10 @@ use crate::pvec::provider::{
     Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
     EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InsertClip, InstancePath, LayerState,
     LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState, OleFrame,
-    OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, RawEntity,
-    RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
-    SourceTransform, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind, ViewportClip,
-    ViewportEntity, XrefAttachment, z_axis_flip,
+    OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn,
+    ProxyStroke, RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype,
+    SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind,
+    ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
 };
 use crate::pvec::units::SourceUnit;
 
@@ -1621,6 +1621,175 @@ impl DwgProvider for AcadrustProvider {
             notes.push(format!("viewport-shadeplot-not-applied {layout}"));
         }
         notes
+    }
+
+    fn proxy_graphics(&self, handle: ItemHandle) -> Option<ProxyDrawn> {
+        use super::dwg_proxy::{Paint, Refusal, draw};
+        use acr::entities::ExtendedEntityData as X;
+        let entity = self.doc.get_entity(acr::Handle::new(handle.get()))?;
+        // A custom class is one whose object enabler a plot does not have; its graphics are the
+        // only picture of it, so a missing or unreadable metafile is said.
+        let custom = match entity {
+            EntityType::Unknown(_) => true,
+            EntityType::Extended(x) => match x.data {
+                X::Proxy(_)
+                | X::Arch(_)
+                | X::RegisteredClass(_)
+                | X::ArcAlignedText(_)
+                | X::RemoteText(_) => true,
+                // Another extended class draws its graphics when it has them and is silent when
+                // it has none; the frame of an OLE object and the print configuration are other
+                // paths' to draw.
+                X::OleFrame(_) | X::LayoutPrintConfig(_) | X::Format(_) | X::Legacy(_) => {
+                    return None;
+                }
+                _ => false,
+            },
+            _ => return None,
+        };
+        let class = match entity {
+            EntityType::Extended(x) => x.class_name().to_owned(),
+            _ => entity.as_entity().entity_type().to_string(),
+        };
+        // The entity's own graphic data, or for a proxy entity the payload it keeps them in (the
+        // DWG writer keeps the metafile there). A payload is kept in chunks, cut to the metafile's
+        // own length so the padding of the last chunk is not part of it.
+        let stored = match entity {
+            EntityType::Extended(x) => match &x.data {
+                X::Proxy(p)
+                    if entity
+                        .common()
+                        .graphic_data
+                        .as_ref()
+                        .is_none_or(Vec::is_empty) =>
+                {
+                    let mut records: Vec<_> = p.graphics.records.iter().collect();
+                    records.sort_by_key(|r| r.sequence);
+                    let mut bytes: Vec<u8> = records
+                        .iter()
+                        .flat_map(|r| r.data.iter().copied())
+                        .collect();
+                    if let Some(total) = bytes
+                        .get(..4)
+                        .and_then(|h| h.try_into().ok())
+                        .map(|h: [u8; 4]| u32::from_le_bytes(h) as usize)
+                        .filter(|t| (8..=bytes.len()).contains(t))
+                    {
+                        bytes.truncate(total);
+                    }
+                    (!bytes.is_empty()).then_some(bytes)
+                }
+                _ => entity
+                    .common()
+                    .graphic_data
+                    .clone()
+                    .filter(|d| !d.is_empty()),
+            },
+            _ => entity
+                .common()
+                .graphic_data
+                .clone()
+                .filter(|d| !d.is_empty()),
+        };
+        let missing = || {
+            custom.then(|| ProxyDrawn {
+                class: class.clone(),
+                notes: vec![format!("proxy-graphics-missing {class}")],
+                ..ProxyDrawn::default()
+            })
+        };
+        let Some(bytes) = stored else {
+            return missing();
+        };
+        let drawn = match draw(&bytes) {
+            Ok(d) => d,
+            Err(Refusal::TooLarge | Refusal::Unreadable) => return missing(),
+        };
+        // A layer the graphics name by its place in the layer table: one the plot does not show
+        // takes its strokes with it.
+        let hidden = |index: Option<u32>| {
+            index
+                .and_then(|i| self.doc.layers.iter().nth(i as usize))
+                .is_some_and(|l| l.is_frozen() || l.is_off() || !l.is_plottable)
+        };
+        let colour = |p: Paint| match p {
+            Paint::Inherit => None,
+            Paint::Aci(i) => Some(SourceColour::Aci(i)),
+            Paint::True([r, g, b]) => Some(SourceColour::True { r, g, b }),
+        };
+        let mut out = ProxyDrawn {
+            class: class.clone(),
+            ..ProxyDrawn::default()
+        };
+        for s in drawn.strokes.iter().filter(|s| !hidden(s.layer)) {
+            out.strokes.push(ProxyStroke {
+                vertices: s
+                    .points
+                    .iter()
+                    .map(|p| RawVertex {
+                        x: p[0],
+                        y: p[1],
+                        bulge: p[2],
+                    })
+                    .collect(),
+                closed: s.closed,
+                colour: colour(s.paint),
+                lineweight: s.lineweight.and_then(|w| u16::try_from(w).ok()),
+            });
+        }
+        let base = self.fill_rgba(entity.common());
+        for f in drawn.fills.iter().filter(|f| !hidden(f.layer)) {
+            let rgba = match colour(f.paint) {
+                Some(SourceColour::Aci(i)) => acr::Color::Index(i).rgb(),
+                Some(SourceColour::True { r, g, b }) => Some((r, g, b)),
+                _ => None,
+            }
+            .map_or(base, |(r, g, b)| {
+                u32::from_be_bytes([r, g, b, base.to_be_bytes()[3]])
+            });
+            out.runs.push(Annotation::Fill {
+                rings: vec![
+                    f.ring
+                        .iter()
+                        .map(|p| RawVertex {
+                            x: p[0],
+                            y: p[1],
+                            bulge: 0.0,
+                        })
+                        .collect(),
+                ],
+                elevation: 0.0,
+                normal: [0.0, 0.0, 1.0],
+                pattern: None,
+                rgba,
+                unread_loops: 0,
+                pattern_lines: Vec::new(),
+            });
+        }
+        for t in drawn.texts.iter().filter(|t| !hidden(t.layer)) {
+            out.runs.push(Annotation::Text {
+                position: [t.at[0], t.at[1], 0.0],
+                height: t.height,
+                rotation: t.rotation,
+                content: t.content.clone(),
+                normal: [0.0, 0.0, 1.0],
+                width_factor: t.width_factor,
+                anchor: (0.0, TextAnchorV::Baseline),
+                fit: None,
+                block_width: 0.0,
+                line_spacing: 1.0,
+            });
+        }
+        if drawn.box_only {
+            out.notes.push(format!("proxy-graphics-box-only {class}"));
+        }
+        out.notes.extend(
+            drawn
+                .skipped
+                .iter()
+                .map(|t| format!("proxy-graphics-record-skipped {t}")),
+        );
+        Some(out)
     }
 
     fn ole_frame(&self, handle: ItemHandle) -> Option<OleFrame> {

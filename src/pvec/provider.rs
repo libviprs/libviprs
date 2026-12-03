@@ -895,6 +895,35 @@ pub enum OlePreview {
     Wmf(Vec<u8>),
 }
 
+/// What the saved graphics of a custom object draw (#1749), in the coordinates of the block it sits
+/// in and projected onto the sheet's plane.
+#[derive(Debug, Clone, Default)]
+pub struct ProxyDrawn {
+    /// The class of the object, as the notes name it (`ACAD_PROXY_ENTITY`, an AEC wall's DXF name).
+    pub class: String,
+    /// The strokes, in the order the graphics draw them.
+    pub strokes: Vec<ProxyStroke>,
+    /// The solid regions and text runs.
+    pub runs: Vec<Annotation>,
+    /// What to say about it: the notes of the sheet's vocabulary (`proxy-graphics-box-only <class>`,
+    /// `proxy-graphics-missing <class>`, `proxy-graphics-record-skipped <type>`).
+    pub notes: Vec<String>,
+}
+
+/// One polyline of a custom object's graphics. A colour or a lineweight the graphics set replaces
+/// the object's own for this stroke; one they leave alone is `None`.
+#[derive(Debug, Clone)]
+pub struct ProxyStroke {
+    /// The vertices, with the bulge of the segment that starts at each.
+    pub vertices: Vec<RawVertex>,
+    /// Whether the last vertex joins the first.
+    pub closed: bool,
+    /// The colour the graphics set.
+    pub colour: Option<SourceColour>,
+    /// The lineweight the graphics set, in hundredths of a millimetre.
+    pub lineweight: Option<u16>,
+}
+
 /// What a text-like or fill-like entity draws, in the coordinates of the block it sits in, for the
 /// text and hatch component streams (#1609). A provider that cannot report one says nothing.
 ///
@@ -1693,6 +1722,14 @@ pub trait DwgProvider {
     fn sheet_notes(&self, layout: &str) -> Vec<String> {
         let _ = layout;
         Vec::new()
+    }
+
+    /// What the graphics saved with the custom object with this handle draw (#1749), or `None` for
+    /// an entity that is not a custom object and has none. The conversion asks only for entities it
+    /// has no mapping for. The default has none.
+    fn proxy_graphics(&self, handle: ItemHandle) -> Option<ProxyDrawn> {
+        let _ = handle;
+        None
     }
 
     /// Opens one traversal pass.

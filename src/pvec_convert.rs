@@ -152,9 +152,9 @@ use crate::pvec::writer::{
 use crate::pvec::{
     Annotation, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity, FidelityClass,
     LayerStateRule, LayoutKind, Limit, LimitError, PolicyReason, ProvenanceStub, ProviderError,
-    RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits, SourceUnit,
-    SpaceSelection, TextAnchorV, UnderlayKind, ViewProfile, ViewProfileError, ViewportClip,
-    ViewportClipping, ViewportEntity, ViewportFreezeRule, select_layout,
+    RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits, SourceLineweight,
+    SourceUnit, SpaceSelection, TextAnchorV, UnderlayKind, ViewProfile, ViewProfileError,
+    ViewportClip, ViewportClipping, ViewportEntity, ViewportFreezeRule, select_layout,
 };
 use crate::pvec::{LeafPaint, Normalized2DGeometry, ViewedEntity};
 use crate::sync_queue::bounded;
@@ -1514,6 +1514,23 @@ impl<'a> PvecConversion<'a> {
         let (underlay_lines, underlay_notes) =
             underlay_leaves(provider, &flat.entities, underlays.as_deref());
         flat_lines.extend(underlay_lines);
+        // The graphics saved with a custom object (#1749): its strokes join the lines, its regions
+        // and text wait for its own leaf like an OLE frame's, and every stroke counts as an entity.
+        let proxies = proxy_leaves(provider, &flat.entities);
+        flat_lines.extend(proxies.lines);
+        ole_drawn.extend(proxies.rest);
+        let proxy_classes = proxies.classes;
+        let proxy_coloured = proxies.coloured;
+        let proxy_drawn = proxies.drawn;
+        let carried_entities = (flat.entities.len() as u64).saturating_add(flat_lines.len() as u64);
+        if carried_entities > view_profile.limits.max_entities {
+            return Err(PvecConvertError::Flatten(FlattenError::Limit {
+                limit: Limit::Entities,
+                observed: carried_entities,
+                ceiling: view_profile.limits.max_entities,
+                block_path: crate::pvec::InstancePath::root(),
+            }));
+        }
 
         // The leaves the profile kept. The view pass decides visibility and the flatten pass owns
         // the composed maps, so a flattened leaf is drawn when the view pass kept the same one.
@@ -1713,6 +1730,21 @@ impl<'a> PvecConversion<'a> {
             paints
                 .get(k)
                 .or_else(|| pass.as_ref().and_then(|p| p.paint_of(k)))
+        };
+        // The colour a stroke is drawn in. The strokes of a custom object's graphics carry their own
+        // (the graphics set it), so a colour of theirs that is an index or a true colour is the
+        // paint; anything else is the view pass's for the object (#1749).
+        let paint_for = |p: &ProvenanceStub, s: &EntityStyle| -> Option<LeafPaint> {
+            if (proxy_coloured.contains(&p.class_name)
+                || pass
+                    .as_ref()
+                    .is_some_and(|m| m.proxy_coloured.contains(&p.class_name)))
+                && let SourceFact::Present(c @ (SourceColour::Aci(_) | SourceColour::True { .. })) =
+                    s.colour
+            {
+                return Some(LeafPaint::Colour(c));
+            }
+            paint_of(&leaf_key_of(p)).copied()
         };
         // Where each item draws: the paper itself, or through window k. The rank puts what the
         // viewports show under the sheet's own entities when `draw_viewports_first` says so. A
@@ -1921,6 +1953,9 @@ impl<'a> PvecConversion<'a> {
         }
         if tables_expanded > 0 {
             annotation_counts.insert("ACAD_TABLE.expanded".into(), tables_expanded);
+        }
+        for (class, n) in &proxy_drawn {
+            annotation_counts.insert(format!("{class}.proxy-graphics"), *n);
         }
         // The IMAGEs placed as rasters (#1667), in the order they were met.
         let mut rasters: Vec<crate::raster_pvec::pyramid::RasterPyramid> = Vec::new();
@@ -2738,8 +2773,8 @@ impl<'a> PvecConversion<'a> {
                 // lineweight, so a polyline's own width laid over it below still wins (#1723).
                 let monochrome = self.monochrome;
                 // The ACI the stroke is drawn in, through BYLAYER and BYBLOCK; a true colour has none.
-                let effective_aci = match paint_of(&leaf_key_of(&raw.provenance)) {
-                    Some(LeafPaint::Colour(SourceColour::Aci(i))) if table.is_some() => Some(*i),
+                let effective_aci = match paint_for(&raw.provenance, &raw.style) {
+                    Some(LeafPaint::Colour(SourceColour::Aci(i))) if table.is_some() => Some(i),
                     _ => None,
                 };
                 // The entity's style input as the drawing gives it, with the linetype scale taken to the
@@ -2815,10 +2850,13 @@ impl<'a> PvecConversion<'a> {
                     });
                 if !frozen_here
                     && matches!(raw.geometry, RawGeometry::Polyline { .. })
-                    && matches!(
+                    && (matches!(
                         raw.provenance.class_name.as_str(),
                         "LWPOLYLINE" | "POLYLINE"
-                    )
+                    ) || proxy_classes.contains(&raw.provenance.class_name)
+                        || pass
+                            .as_ref()
+                            .is_some_and(|m| m.proxy_classes.contains(&raw.provenance.class_name)))
                     && (split_arcs
                         || (components.line_style
                             && (table.is_some()
@@ -3047,7 +3085,11 @@ impl<'a> PvecConversion<'a> {
                 {
                     ole_off += 1;
                 }
-                let ole_here = (class_name == "OLE2FRAME"
+                let ole_here = ((class_name == "OLE2FRAME"
+                    || proxy_classes.contains(class_name)
+                    || pass
+                        .as_ref()
+                        .is_some_and(|m| m.proxy_classes.contains(class_name)))
                     && !frozen_here
                     && matches!(item, Item::Leaf(_))
                     && matches!(raw.geometry, RawGeometry::Unmapped { .. }))
@@ -3268,6 +3310,12 @@ impl<'a> PvecConversion<'a> {
                 // carrier took its place; a raster or DIB preview is placed like an IMAGE, behind the
                 // same limits (#1705).
                 if let Some(d) = ole_here {
+                    // What a custom object's graphics say goes to the sheet's notes as well (#1749).
+                    for note in d.notes.iter().filter(|n| n.starts_with("proxy-graphics-")) {
+                        if !picture_notes.contains(note) {
+                            picture_notes.push(note.clone());
+                        }
+                    }
                     if d.notes
                         .iter()
                         .any(|n| n.starts_with("OLE2FRAME: not drawn"))
@@ -3415,7 +3463,7 @@ impl<'a> PvecConversion<'a> {
                         };
                         // A carrier is never drawn, so it has no colour either.
                         let leaf_paint = if components.stroke_paint && pending.is_none() {
-                            paint_of(&leaf_key_of(&raw.provenance)).copied()
+                            paint_for(&raw.provenance, &raw.style)
                         } else {
                             None
                         };
@@ -3528,13 +3576,13 @@ impl<'a> PvecConversion<'a> {
                         // gets them: a table that plots ACI 9 black plots a fill in ACI 9 black (#1670).
                         if let (Some(t), Some(LeafPaint::Colour(SourceColour::Aci(aci)))) = (
                             table.filter(|_| !f.background),
-                            paint_of(&leaf_key_of(&raw.provenance)),
+                            paint_for(&raw.provenance, &raw.style),
                         ) {
                             let [r, g, b, a] = f.rgba.to_be_bytes();
-                            let [r, g, b] = t.resolve_color(*aci).map_or([r, g, b], |c| {
+                            let [r, g, b] = t.resolve_color(aci).map_or([r, g, b], |c| {
                                 c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
                             });
-                            let s = f64::from(t.resolve_screening(*aci));
+                            let s = f64::from(t.resolve_screening(aci));
                             let [r, g, b] = [r, g, b]
                                 .map(|c| (255.0 - (255.0 - f64::from(c)) * s).round() as u8);
                             f.rgba = u32::from_be_bytes([r, g, b, a]);
@@ -5019,6 +5067,10 @@ pub(crate) struct ModelPass {
     ole: BTreeMap<LeafKey, ole_preview::OleDrawn>,
     /// What the pass has to say about the underlays it met (#1742).
     notes: Vec<String>,
+    /// The classes of the custom objects among them (#1749), and those whose strokes carry a colour of
+    /// their own.
+    proxy_classes: BTreeSet<String>,
+    proxy_coloured: BTreeSet<String>,
     /// The flattened leaves the profile keeps.
     shown: usize,
     /// What the pass holds, in bytes, counted from what it built.
@@ -5129,6 +5181,11 @@ impl ModelPass {
         }
         let (underlay_lines, notes) = underlay_leaves(provider, &flat.entities, underlays);
         lines.extend(underlay_lines);
+        let proxies = proxy_leaves(provider, &flat.entities);
+        lines.extend(proxies.lines);
+        ole.extend(proxies.rest);
+        let proxy_classes = proxies.classes;
+        let proxy_coloured = proxies.coloured;
         let flattened = flat.entities.len();
         let total = flattened + lines.len();
 
@@ -5270,6 +5327,8 @@ impl ModelPass {
             decisions,
             ole,
             notes,
+            proxy_classes,
+            proxy_coloured,
             shown,
             held,
         })
@@ -5546,6 +5605,86 @@ fn ole_leaves<P: DwgProvider>(
         drawn.insert(flat_key(f), made);
     }
     (lines, drawn)
+}
+
+/// What the graphics saved with the custom objects of a flatten draw (#1749).
+struct ProxyLeaves {
+    /// The strokes, as leaves with the object's provenance, each in its own colour and weight.
+    lines: Vec<FlatEntity>,
+    /// What is left of each object (its regions, its text and its notes) by the object's leaf key.
+    rest: BTreeMap<LeafKey, ole_preview::OleDrawn>,
+    /// The classes of the objects among them, so the leaf of each finds what is left of it.
+    classes: BTreeSet<String>,
+    /// The classes whose strokes carry a colour of their own.
+    coloured: BTreeSet<String>,
+    /// Objects drawn from their graphics, by class.
+    drawn: BTreeMap<String, u64>,
+}
+
+/// The leaves the saved graphics of a custom object draw (#1749): for each leaf the provider has no
+/// geometry for, the strokes its graphics make go out as polylines with the object's provenance and
+/// its own style under the colour and weight the graphics set. An object past 256 thousand strokes
+/// in all draws nothing more and says so; each object is also held to the graphics caps.
+fn proxy_leaves<P: DwgProvider>(provider: &P, leaves: &[FlatEntity]) -> ProxyLeaves {
+    // The most strokes the objects of one flatten draw between them.
+    const MAX_STROKES: usize = 1 << 18;
+    let mut out = ProxyLeaves {
+        lines: Vec::new(),
+        rest: BTreeMap::new(),
+        classes: BTreeSet::new(),
+        coloured: BTreeSet::new(),
+        drawn: BTreeMap::new(),
+    };
+    for f in leaves {
+        let p = &f.entity.provenance;
+        if !matches!(f.entity.geometry, RawGeometry::Unmapped { .. }) {
+            continue;
+        }
+        let Some(mut made) = p.handle.and_then(|h| provider.proxy_graphics(h)) else {
+            continue;
+        };
+        let mut notes = std::mem::take(&mut made.notes);
+        let room = MAX_STROKES.saturating_sub(out.lines.len());
+        if made.strokes.len() > room {
+            made.strokes.truncate(room);
+            notes.push(format!("proxy-graphics-missing {}", p.class_name));
+        }
+        if !made.strokes.is_empty() || !made.runs.is_empty() {
+            *out.drawn.entry(made.class.clone()).or_default() += 1;
+        }
+        out.classes.insert(p.class_name.clone());
+        for s in made.strokes {
+            let mut style = f.entity.style.clone();
+            if let Some(c) = s.colour {
+                style.colour = SourceFact::Present(c);
+                out.coloured.insert(p.class_name.clone());
+            }
+            if let Some(w) = s.lineweight {
+                style.lineweight = SourceFact::Present(SourceLineweight::Hundredths(w));
+            }
+            out.lines.push(f.carrying(RawEntity {
+                geometry: RawGeometry::Polyline {
+                    vertices: s.vertices,
+                    closed: s.closed,
+                    elevation: 0.0,
+                    normal: [0.0, 0.0, 1.0],
+                },
+                provenance: p.clone(),
+                style,
+            }));
+        }
+        out.rest.insert(
+            flat_key(f),
+            ole_preview::OleDrawn {
+                lines: Vec::new(),
+                elevation: 0.0,
+                runs: made.runs,
+                picture: None,
+                notes,
+            },
+        );
+    }
+    out
 }
 
 /// A leaf's handle, block path and class, which says which view pass decision is its own.

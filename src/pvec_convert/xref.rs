@@ -20,8 +20,8 @@ use crate::cad::{CadSource, ItemHandle};
 use crate::pvec::{
     Annotation, DwgProvider, EntityCursor, EntityFacts, EntityScope, ImageFrame, InsertClip,
     InstancePath, LayerState, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState,
-    OleFrame, ProviderCaps, ProviderError, RawEntity, RawGeometry, SourceFact, SourceUnit,
-    TextStyleRef, UnderlayFact, ViewportEntity, XrefAttachment,
+    OleFrame, ProviderCaps, ProviderError, ProxyDrawn, RawEntity, RawGeometry, SourceFact,
+    SourceUnit, TextStyleRef, UnderlayFact, ViewportEntity, XrefAttachment,
 };
 
 /// What a conversion learned about its xrefs, for the report.
@@ -618,6 +618,10 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
 
     fn sheet_notes(&self, layout: &str) -> Vec<String> {
         self.host.sheet_notes(layout)
+    }
+
+    fn proxy_graphics(&self, handle: ItemHandle) -> Option<ProxyDrawn> {
+        self.host.proxy_graphics(handle)
     }
 
     fn layers(&self) -> Result<Vec<LayerState>, ProviderError> {

@@ -125,6 +125,9 @@ pub mod thumbnail;
 #[cfg_attr(docsrs, doc(cfg(feature = "dwg-acadrust")))]
 pub mod dwg_acadrust;
 
+#[cfg(feature = "dwg-acadrust")]
+mod dwg_proxy;
+
 #[cfg(feature = "pvec-spline")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pvec-spline")))]
 pub mod dwg_spline;
@@ -166,9 +169,9 @@ pub use provider::{
     EntityScope, EntityStyle, Facet, FacetCap, FacetSource, ImageFrame, InsertClip, InstancePath,
     InstanceStep, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState,
     NamedLayerState, OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps,
-    ProviderError, RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype,
-    SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind,
-    ViewportClip, ViewportEntity, XrefAttachment,
+    ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry, RawVertex, SourceColour,
+    SourceFact, SourceLinetype, SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef,
+    UnderlayFact, UnderlayKind, ViewportClip, ViewportEntity, XrefAttachment,
 };
 pub use text_policy::{
     DwgTextCounts, PdfTextOperatorCounts, TextFontOutcome, TextReport, shx_outcome,
