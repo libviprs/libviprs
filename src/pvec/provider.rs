@@ -809,6 +809,50 @@ pub struct ImageFrame {
     pub clip: Vec<[f64; 2]>,
     /// Whether the clip keeps what is outside the boundary.
     pub clip_inverted: bool,
+    /// The brightness, contrast and fade the entity carries, 0 to 100; 50, 50 and 0 leave the picture
+    /// as it is (#1742).
+    pub adjust: [u8; 3],
+    /// The entity's transparency flag: a bitonal picture drops its white (#1742).
+    pub transparent: bool,
+    /// Whether the definition says the file is loaded; an unloaded one is not drawn (#1742).
+    pub loaded: bool,
+}
+
+/// Which file format an underlay is (#1742).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnderlayKind {
+    /// A PDF page.
+    Pdf,
+    /// A DWF sheet.
+    Dwf,
+    /// A DGN model.
+    Dgn,
+}
+
+/// What a `PDFUNDERLAY`, `DWFUNDERLAY` or `DGNUNDERLAY` says (#1742): the file and page it names, whether
+/// it is shown, and where a point of the page lands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnderlayFact {
+    /// The format.
+    pub kind: UnderlayKind,
+    /// The path the definition stores, as the drawing spells it.
+    pub file_name: String,
+    /// The page, sheet or model the definition names.
+    pub page: String,
+    /// Whether the entity is switched on (flag bit 2); AutoCAD shows nothing for one that is off.
+    pub on: bool,
+    /// Whether the definition is unloaded.
+    pub unloaded: bool,
+    /// From a point of the page to the drawing: `[a, b, c, d, tx, ty]` with `x' = a x + c y + tx` and
+    /// `y' = b x + d y + ty`, the insertion point, the scale and the rotation put together. `None` for an
+    /// underlay whose normal is not the Z axis.
+    pub map: Option<[f64; 6]>,
+    /// The height of the plane the page lies in.
+    pub elevation: f64,
+    /// The clip in page units: empty for none, two corners of a rectangle, or the vertices of a polygon.
+    pub clip: Vec<[f64; 2]>,
+    /// Whether the clip keeps what is outside it.
+    pub clip_inverted: bool,
 }
 
 /// An XCLIP boundary (#1741): the polygon an INSERT's block is cut to, in the block definition's own
@@ -1591,6 +1635,12 @@ pub trait DwgProvider {
     /// in, or `None` for any other entity (#1667). The conversion places the image from it when
     /// the caller said where the image files are. The default has none.
     fn image_frame(&self, handle: ItemHandle) -> Option<ImageFrame> {
+        let _ = handle;
+        None
+    }
+
+    /// The underlay the entity `handle` is, or `None` for any other entity (#1742). The default has none.
+    fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
         let _ = handle;
         None
     }

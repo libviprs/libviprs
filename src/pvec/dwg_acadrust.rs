@@ -69,8 +69,8 @@ use crate::pvec::provider::{
     LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState, OleFrame,
     OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, RawEntity,
     RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
-    SourceTransform, TextAnchorV, TextStyleRef, ViewportClip, ViewportEntity, XrefAttachment,
-    z_axis_flip,
+    SourceTransform, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind, ViewportClip,
+    ViewportEntity, XrefAttachment, z_axis_flip,
 };
 use crate::pvec::units::SourceUnit;
 
@@ -1433,6 +1433,60 @@ impl DwgProvider for AcadrustProvider {
             visible: img.is_visible(),
             clip,
             clip_inverted: img.clip_boundary.clip_mode == acr::entities::ClipMode::Inside,
+            adjust: [img.brightness, img.contrast, img.fade],
+            transparent: img
+                .flags
+                .contains(acr::entities::ImageDisplayFlags::TRANSPARENCY_ON),
+            loaded: img
+                .definition_handle
+                .and_then(|h| self.doc.objects.get(&h))
+                .is_none_or(|o| !matches!(o, ObjectType::ImageDefinition(d) if !d.is_loaded)),
+        })
+    }
+
+    fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
+        use acr::entities::UnderlayType as T;
+        let EntityType::Underlay(u) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let definition = match self.doc.objects.get(&u.definition_handle) {
+            Some(ObjectType::UnderlayDefinition(d)) => Some(d),
+            _ => None,
+        };
+        let (s, c) = u.rotation.sin_cos();
+        let flat = u.normal.x == 0.0 && u.normal.y == 0.0 && u.normal.z > 0.0;
+        Some(UnderlayFact {
+            kind: match u.underlay_type {
+                T::Pdf => UnderlayKind::Pdf,
+                T::Dwf => UnderlayKind::Dwf,
+                T::Dgn => UnderlayKind::Dgn,
+            },
+            file_name: definition.map(|d| d.file_path.clone()).unwrap_or_default(),
+            page: definition.map(|d| d.page_name.clone()).unwrap_or_default(),
+            on: u.is_on(),
+            unloaded: definition.is_some_and(|d| d.unloaded),
+            map: flat.then(|| {
+                [
+                    u.x_scale * c,
+                    u.x_scale * s,
+                    -u.y_scale * s,
+                    u.y_scale * c,
+                    u.insertion_point.x,
+                    u.insertion_point.y,
+                ]
+            }),
+            elevation: u.insertion_point.z,
+            clip: if u.is_clipping() {
+                u.clip_boundary_vertices
+                    .iter()
+                    .map(|v| [v.x, v.y])
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            clip_inverted: u.clip_inverted
+                || u.flags
+                    .contains(acr::entities::UnderlayDisplayFlags::CLIP_INSIDE),
         })
     }
 

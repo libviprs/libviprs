@@ -70,6 +70,7 @@ pub struct PdfPlot<'a> {
     fills: bool,
     images: Option<PathBuf>,
     xrefs: Option<PathBuf>,
+    underlays: Option<PathBuf>,
     ole_previews: bool,
     all_layers: bool,
     paint_order: bool,
@@ -98,6 +99,7 @@ impl<'a> PdfPlot<'a> {
             fills: false,
             images: None,
             xrefs: None,
+            underlays: None,
             ole_previews: false,
             all_layers: false,
             paint_order: true,
@@ -259,6 +261,13 @@ impl<'a> PdfPlot<'a> {
     #[must_use]
     pub fn without_paint_order(mut self) -> Self {
         self.paint_order = false;
+        self
+    }
+
+    /// The directory a PDF underlay's file is read from, by the file name the drawing stores (#1742).
+    #[must_use]
+    pub fn underlays(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.underlays = Some(dir.into());
         self
     }
 
@@ -487,6 +496,9 @@ impl<'a> PdfPlot<'a> {
                 conversion = conversion.images(dir.clone());
             }
             conversion.xref_note = xref_note.clone();
+            if let Some(dir) = &self.underlays {
+                conversion = conversion.underlays(dir.clone());
+            }
             if let Some(limits) = self.limits {
                 conversion = conversion.limits(limits);
             }
