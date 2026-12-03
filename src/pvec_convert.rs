@@ -62,11 +62,13 @@ mod calibration;
 mod capability;
 mod dwg_image;
 mod georef;
+mod hyperlink;
 mod layouts;
 mod manifest;
 mod ole_preview;
 mod pdf_hatch;
 mod pdf_plot;
+mod underlay;
 pub use pdf_plot::{PdfPlot, PdfPlotOutput};
 mod references;
 pub use references::{MAX_NOTES, PlotReferences, ReferencedFile, SupportKind};
@@ -151,9 +153,9 @@ use crate::pvec::writer::{
 use crate::pvec::{
     Annotation, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity, FidelityClass,
     LayerStateRule, LayoutKind, Limit, LimitError, PolicyReason, ProvenanceStub, ProviderError,
-    RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits, SourceUnit,
-    SpaceSelection, TextAnchorV, ViewProfile, ViewProfileError, ViewportClip, ViewportClipping,
-    ViewportEntity, ViewportFreezeRule, select_layout,
+    RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits, SourceLineweight,
+    SourceUnit, SpaceSelection, TextAnchorV, UnderlayKind, ViewProfile, ViewProfileError,
+    ViewportClip, ViewportClipping, ViewportEntity, ViewportFreezeRule, select_layout,
 };
 use crate::pvec::{LeafPaint, Normalized2DGeometry, ViewedEntity};
 use crate::sync_queue::bounded;
@@ -303,6 +305,9 @@ pub struct PvecConversionOutput {
     /// The solid hatch records (by place in the hatch stream) that are a wipeout's paper colour: a plot
     /// fills them in white whatever the plot style table says, and does not stroke their edge (#1743).
     pub hatch_backgrounds: std::collections::BTreeSet<u32>,
+    /// The kept hyperlinks of the entities, in drawing order (#1750). Empty unless
+    /// [`PvecConversion::hyperlinks`] is on and the component streams are.
+    pub links: Vec<EntityLink>,
     /// The sheet as a PNG, when [`PvecConversion::thumbnail`] asked for one (#1629).
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub thumbnail: Option<Vec<u8>>,
@@ -351,12 +356,16 @@ pub struct PvecConversion<'a> {
     xref_note: Arc<Mutex<xref::XrefNote>>,
     /// The directory a DWG IMAGE's file is read from (#1667); `None` places no image.
     images: Option<PathBuf>,
+    /// Where a PDF underlay's file is read from (#1742).
+    underlays: Option<PathBuf>,
     /// A polyline with arc sides is written one record per side (#1717), for a caller (the PDF
     /// plot) that draws the sides and has no use for the polyline as one composite curve, which
     /// PVec's writer refuses (`WRT-08`). Off, a conversion keeps the stored geometry strict.
     arc_sides: bool,
     /// Whether an OLE2FRAME is drawn from its cached preview (#1705).
     ole_previews: bool,
+    /// Whether the entities' hyperlinks are collected into [`PvecConversionOutput::links`] (#1750).
+    hyperlinks: bool,
 }
 
 /// What a paper sheet plots (issue #1628, spec section 6 of the CAD import): the choices a caller
@@ -479,9 +488,23 @@ impl<'a> PvecConversion<'a> {
             xrefs_dir: None,
             xref_note: Arc::default(),
             images: None,
+            underlays: None,
             arc_sides: false,
             ole_previews: false,
+            hyperlinks: false,
         }
+    }
+
+    /// Collect each entity's hyperlink (`PE_URL` in a DWG) into [`PvecConversionOutput::links`], for a
+    /// caller that writes them (the PDF plot does, #1750). Only `http`, `https` and `mailto` links
+    /// are kept, a relative one is joined to the drawing's HYPERLINKBASE when that is a web address, a
+    /// URI is at most 2048 bytes and a sheet keeps at most 10,000 links. Every refusal is a note on
+    /// the sheet (`hyperlink-refused <scheme>`, `hyperlinks-capped <n>`). Off by default; it needs the
+    /// component streams, which are what say which written entities an entity became.
+    #[must_use]
+    pub fn hyperlinks(mut self, on: bool) -> Self {
+        self.hyperlinks = on;
+        self
     }
 
     /// Place a DWG IMAGE as a raster (#1667). The file its definition names is looked up by file
@@ -520,6 +543,14 @@ impl<'a> PvecConversion<'a> {
             self.xrefs_dir.as_deref(),
             !self.ole_previews,
         )
+    }
+
+    /// Read the file of a PDF underlay from `dir`, by the last component of the path the drawing stores,
+    /// and draw the strokes of the page it names (#1742). Without it a PDF underlay is a note.
+    #[must_use]
+    pub fn underlays(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.underlays = Some(dir.into());
+        self
     }
 
     /// Draw an OLE2FRAME from the preview it carries (#1705): an EMF is played as vectors (lines,
@@ -946,6 +977,7 @@ impl<'a> PvecConversion<'a> {
         let built = Arc::new(ModelPass::build(
             provider,
             self.ole_previews,
+            self.underlays.as_deref(),
             through,
             view_profile,
             model,
@@ -985,8 +1017,10 @@ impl<'a> PvecConversion<'a> {
             plot_style,
             plot_settings,
             images,
+            underlays,
             arc_sides,
             ole_previews,
+            hyperlinks,
             ..
         } = self;
         let observer = observer.as_deref();
@@ -1496,6 +1530,27 @@ impl<'a> PvecConversion<'a> {
             flat_lines.extend(lines);
             ole_drawn = drawn;
         }
+        // A PDF underlay's strokes, or what it says (#1742).
+        let (underlay_lines, underlay_notes) =
+            underlay_leaves(provider, &flat.entities, underlays.as_deref());
+        flat_lines.extend(underlay_lines);
+        // The graphics saved with a custom object (#1749): its strokes join the lines, its regions
+        // and text wait for its own leaf like an OLE frame's, and every stroke counts as an entity.
+        let proxies = proxy_leaves(provider, &flat.entities);
+        flat_lines.extend(proxies.lines);
+        ole_drawn.extend(proxies.rest);
+        let proxy_classes = proxies.classes;
+        let proxy_coloured = proxies.coloured;
+        let proxy_drawn = proxies.drawn;
+        let carried_entities = (flat.entities.len() as u64).saturating_add(flat_lines.len() as u64);
+        if carried_entities > view_profile.limits.max_entities {
+            return Err(PvecConvertError::Flatten(FlattenError::Limit {
+                limit: Limit::Entities,
+                observed: carried_entities,
+                ceiling: view_profile.limits.max_entities,
+                block_path: crate::pvec::InstancePath::root(),
+            }));
+        }
 
         // The leaves the profile kept. The view pass decides visibility and the flatten pass owns
         // the composed maps, so a flattened leaf is drawn when the view pass kept the same one.
@@ -1519,6 +1574,13 @@ impl<'a> PvecConversion<'a> {
             .expanded_classes
             .iter()
             .filter(|(class, _)| is_dimension_class(class))
+            .map(|(_, n)| n)
+            .sum();
+        // So is an ACAD_TABLE drawn from its *T block (#1748).
+        let tables_expanded: u64 = view
+            .expanded_classes
+            .iter()
+            .filter(|(class, _)| class.as_str() == "ACAD_TABLE")
             .map(|(_, n)| n)
             .sum();
         let excluded_inserts: BTreeSet<u64> = view
@@ -1688,6 +1750,21 @@ impl<'a> PvecConversion<'a> {
             paints
                 .get(k)
                 .or_else(|| pass.as_ref().and_then(|p| p.paint_of(k)))
+        };
+        // The colour a stroke is drawn in. The strokes of a custom object's graphics carry their own
+        // (the graphics set it), so a colour of theirs that is an index or a true colour is the
+        // paint; anything else is the view pass's for the object (#1749).
+        let paint_for = |p: &ProvenanceStub, s: &EntityStyle| -> Option<LeafPaint> {
+            if (proxy_coloured.contains(&p.class_name)
+                || pass
+                    .as_ref()
+                    .is_some_and(|m| m.proxy_coloured.contains(&p.class_name)))
+                && let SourceFact::Present(c @ (SourceColour::Aci(_) | SourceColour::True { .. })) =
+                    s.colour
+            {
+                return Some(LeafPaint::Colour(c));
+            }
+            paint_of(&leaf_key_of(p)).copied()
         };
         // Where each item draws: the paper itself, or through window k. The rank puts what the
         // viewports show under the sheet's own entities when `draw_viewports_first` says so. A
@@ -1894,6 +1971,12 @@ impl<'a> PvecConversion<'a> {
         if dimensions_expanded > 0 {
             annotation_counts.insert("DIMENSION.expanded".into(), dimensions_expanded);
         }
+        if tables_expanded > 0 {
+            annotation_counts.insert("ACAD_TABLE.expanded".into(), tables_expanded);
+        }
+        for (class, n) in &proxy_drawn {
+            annotation_counts.insert(format!("{class}.proxy-graphics"), *n);
+        }
         // The IMAGEs placed as rasters (#1667), in the order they were met.
         let mut rasters: Vec<crate::raster_pvec::pyramid::RasterPyramid> = Vec::new();
         let mut placed_pixels = 0u64;
@@ -1905,6 +1988,16 @@ impl<'a> PvecConversion<'a> {
             .expect("the xref note is not poisoned")
             .notes
             .clone();
+        for note in underlay_notes {
+            if !picture_notes.contains(&note) {
+                picture_notes.push(note);
+            }
+        }
+        for note in pass.iter().flat_map(|p| &p.notes) {
+            if !picture_notes.contains(note) {
+                picture_notes.push(note.clone());
+            }
+        }
         // The images directory, opened once so each directory is listed once (#1746). A directory
         // that does not open was refused before the plot started, so none here is the same as none
         // given.
@@ -2700,8 +2793,8 @@ impl<'a> PvecConversion<'a> {
                 // lineweight, so a polyline's own width laid over it below still wins (#1723).
                 let monochrome = self.monochrome;
                 // The ACI the stroke is drawn in, through BYLAYER and BYBLOCK; a true colour has none.
-                let effective_aci = match paint_of(&leaf_key_of(&raw.provenance)) {
-                    Some(LeafPaint::Colour(SourceColour::Aci(i))) if table.is_some() => Some(*i),
+                let effective_aci = match paint_for(&raw.provenance, &raw.style) {
+                    Some(LeafPaint::Colour(SourceColour::Aci(i))) if table.is_some() => Some(i),
                     _ => None,
                 };
                 // The entity's style input as the drawing gives it, with the linetype scale taken to the
@@ -2777,10 +2870,13 @@ impl<'a> PvecConversion<'a> {
                     });
                 if !frozen_here
                     && matches!(raw.geometry, RawGeometry::Polyline { .. })
-                    && matches!(
+                    && (matches!(
                         raw.provenance.class_name.as_str(),
                         "LWPOLYLINE" | "POLYLINE"
-                    )
+                    ) || proxy_classes.contains(&raw.provenance.class_name)
+                        || pass
+                            .as_ref()
+                            .is_some_and(|m| m.proxy_classes.contains(&raw.provenance.class_name)))
                     && (split_arcs
                         || (components.line_style
                             && (table.is_some()
@@ -2988,6 +3084,17 @@ impl<'a> PvecConversion<'a> {
                     done.warnings
                         .push(format!("{class}: not carried, {choice} are off"));
                 }
+                // A solid or a surface is not drawn, and the plot says so in one wording (#1748).
+                if !frozen_here
+                    && matches!(item, Item::Leaf(_))
+                    && matches!(raw.geometry, RawGeometry::Unmapped { .. })
+                    && is_solid_class(class_name)
+                {
+                    let note = format!("solid-not-drawn {class_name}");
+                    if !picture_notes.contains(&note) {
+                        picture_notes.push(note);
+                    }
+                }
                 // An OLE2FRAME's preview (#1705): the notes of its row, and its cells and text when
                 // the texts or fills choice lets them in.
                 if !*ole_previews
@@ -2998,7 +3105,11 @@ impl<'a> PvecConversion<'a> {
                 {
                     ole_off += 1;
                 }
-                let ole_here = (class_name == "OLE2FRAME"
+                let ole_here = ((class_name == "OLE2FRAME"
+                    || proxy_classes.contains(class_name)
+                    || pass
+                        .as_ref()
+                        .is_some_and(|m| m.proxy_classes.contains(class_name)))
                     && !frozen_here
                     && matches!(item, Item::Leaf(_))
                     && matches!(raw.geometry, RawGeometry::Unmapped { .. }))
@@ -3189,7 +3300,10 @@ impl<'a> PvecConversion<'a> {
                     // What the conversion has left: a count and a total of pixels, so a drawing
                     // of many pictures cannot take the memory (#1667).
                     let left = dwg_image::MAX_TOTAL_PIXELS.saturating_sub(placed_pixels);
-                    let placed = if rasters.len() >= dwg_image::MAX_IMAGES {
+                    let unloaded = !frame.loaded;
+                    let placed = if unloaded {
+                        Err("its definition is unloaded".to_owned())
+                    } else if rasters.len() >= dwg_image::MAX_IMAGES {
                         Err(format!(
                             "the conversion already placed {} images",
                             dwg_image::MAX_IMAGES
@@ -3213,7 +3327,11 @@ impl<'a> PvecConversion<'a> {
                                 .push(format!("IMAGE: placed as a raster from {named}"));
                         }
                         Err(why) => {
-                            let note = format!("image-not-placed {named}");
+                            let note = if unloaded {
+                                format!("image-unloaded {named}")
+                            } else {
+                                format!("image-not-placed {named}")
+                            };
                             if !picture_notes.contains(&note) {
                                 picture_notes.push(note);
                             }
@@ -3244,6 +3362,12 @@ impl<'a> PvecConversion<'a> {
                 // carrier took its place; a raster or DIB preview is placed like an IMAGE, behind the
                 // same limits (#1705).
                 if let Some(d) = ole_here {
+                    // What a custom object's graphics say goes to the sheet's notes as well (#1749).
+                    for note in d.notes.iter().filter(|n| n.starts_with("proxy-graphics-")) {
+                        if !picture_notes.contains(note) {
+                            picture_notes.push(note.clone());
+                        }
+                    }
                     if d.notes
                         .iter()
                         .any(|n| n.starts_with("OLE2FRAME: not drawn"))
@@ -3391,7 +3515,7 @@ impl<'a> PvecConversion<'a> {
                         };
                         // A carrier is never drawn, so it has no colour either.
                         let leaf_paint = if components.stroke_paint && pending.is_none() {
-                            paint_of(&leaf_key_of(&raw.provenance)).copied()
+                            paint_for(&raw.provenance, &raw.style)
                         } else {
                             None
                         };
@@ -3506,13 +3630,13 @@ impl<'a> PvecConversion<'a> {
                         // gets them: a table that plots ACI 9 black plots a fill in ACI 9 black (#1670).
                         if let (Some(t), Some(LeafPaint::Colour(SourceColour::Aci(aci)))) = (
                             table.filter(|_| !f.background),
-                            paint_of(&leaf_key_of(&raw.provenance)),
+                            paint_for(&raw.provenance, &raw.style),
                         ) {
                             let [r, g, b, a] = f.rgba.to_be_bytes();
-                            let [r, g, b] = t.resolve_color(*aci).map_or([r, g, b], |c| {
+                            let [r, g, b] = t.resolve_color(aci).map_or([r, g, b], |c| {
                                 c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
                             });
-                            let s = f64::from(t.resolve_screening(*aci));
+                            let s = f64::from(t.resolve_screening(aci));
                             let [r, g, b] = [r, g, b]
                                 .map(|c| (255.0 - (255.0 - f64::from(c)) * s).round() as u8);
                             f.rgba = u32::from_be_bytes([r, g, b, a]);
@@ -3529,6 +3653,52 @@ impl<'a> PvecConversion<'a> {
             let consumed = consumer.join().expect("the consumer thread does not panic");
             failure.map_or(Ok(consumed), Err)
         })?;
+        // The hyperlinks (#1750): each linked entity with the entities it was written as, in drawing
+        // order, kept or refused by what the address says.
+        let mut links: Vec<PendingLink> = Vec::new();
+        if *hyperlinks {
+            let base = provider.hyperlink_base();
+            let mut written: BTreeMap<u64, Vec<EntityId>> = BTreeMap::new();
+            for (id, side) in &consumed.sides {
+                if let Some(h) = side.stub.handle {
+                    written.entry(h.get()).or_default().push(*id);
+                }
+            }
+            let mut capped = 0u64;
+            for (handle, entities) in written {
+                let Some(link) = provider.hyperlink(crate::cad::ItemHandle::new(handle)) else {
+                    continue;
+                };
+                if link.uri.trim().is_empty() {
+                    continue;
+                }
+                match hyperlink::target(&link.uri, &base) {
+                    Ok(_) if links.len() >= hyperlink::MAX_PER_PAGE => capped += 1,
+                    Ok(uri) => {
+                        let mut description = link.description;
+                        let mut end = description.len().min(hyperlink::MAX_DESCRIPTION);
+                        while !description.is_char_boundary(end) {
+                            end -= 1;
+                        }
+                        description.truncate(end);
+                        links.push(PendingLink {
+                            uri,
+                            description,
+                            entities,
+                        });
+                    }
+                    Err(why) => {
+                        let note = format!("hyperlink-refused {why}");
+                        if !picture_notes.contains(&note) {
+                            picture_notes.push(note);
+                        }
+                    }
+                }
+            }
+            if capped > 0 {
+                picture_notes.push(format!("hyperlinks-capped {capped}"));
+            }
+        }
         let encountered = next_id;
         if ole_off > 0 {
             picture_notes.push(format!("ole-previews-off {ole_off}"));
@@ -3546,7 +3716,15 @@ impl<'a> PvecConversion<'a> {
             }
         }
         let sheet = sheet.map(|mut s| {
-            s.summary.notes.extend(picture_notes);
+            let layout = s.summary.layout.clone();
+            for note in picture_notes
+                .into_iter()
+                .chain(provider.sheet_notes(&layout))
+            {
+                if !s.summary.notes.contains(&note) {
+                    s.summary.notes.push(note);
+                }
+            }
             for (key, n) in ["outside", "crossing", "cut", "pieces"]
                 .into_iter()
                 .zip(clipped)
@@ -3638,6 +3816,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth: consumed.peak,
             sides: consumed.sides,
+            links,
             walls,
             wall_source,
             labels,
@@ -3689,6 +3868,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth,
             sides,
+            links,
             walls,
             wall_source,
             labels,
@@ -3816,6 +3996,8 @@ impl<'a> PvecConversion<'a> {
             std::cell::RefCell::new(std::collections::BTreeSet::new());
         let hatch_patterns: std::cell::RefCell<BTreeMap<u32, Vec<PlacedPatternLine>>> =
             std::cell::RefCell::new(BTreeMap::new());
+        let written_links: std::cell::RefCell<Vec<EntityLink>> =
+            std::cell::RefCell::new(Vec::new());
         let open = |geometries: Vec<(EntityId, Normalized2DGeometry)>,
                     spill: Option<&SpillConfig>,
                     on_chunk: &mut dyn FnMut(u64, u64)|
@@ -3903,6 +4085,28 @@ impl<'a> PvecConversion<'a> {
                         .map_err(PvecConvertError::Components)?;
                 *hatch_patterns.borrow_mut() = patterns;
                 *hatch_backgrounds.borrow_mut() = anchors.2.clone();
+                // A link names the artifact's entities by place: the writer's order is the way back.
+                let place: BTreeMap<EntityId, u32> = open
+                    .source_ids
+                    .iter()
+                    .enumerate()
+                    .map(|(n, id)| (*id, u32::try_from(n).unwrap_or(u32::MAX)))
+                    .collect();
+                *written_links.borrow_mut() = links
+                    .iter()
+                    .filter_map(|l| {
+                        let entities: Vec<u32> = l
+                            .entities
+                            .iter()
+                            .filter_map(|id| place.get(id).copied())
+                            .collect();
+                        (!entities.is_empty()).then(|| EntityLink {
+                            uri: l.uri.clone(),
+                            description: l.description.clone(),
+                            entities,
+                        })
+                    })
+                    .collect();
                 streams.extend(carried);
                 // A sheet says what covers what (#1747): the plot paints by this stream.
                 if let (Some(p), true) = (&paint, select.line_style) {
@@ -4095,10 +4299,29 @@ impl<'a> PvecConversion<'a> {
             peak_queue_depth,
             hatch_patterns: hatch_patterns.into_inner(),
             hatch_backgrounds: hatch_backgrounds.into_inner(),
+            links: written_links.into_inner(),
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
         })
     }
+}
+
+/// A hyperlink that is kept, before the writer has said which entities it kept (#1750).
+struct PendingLink {
+    uri: String,
+    description: String,
+    entities: Vec<EntityId>,
+}
+
+/// A hyperlink on the artifact's entities (#1750): the address a click on any of them follows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntityLink {
+    /// The address: `http`, `https` or `mailto`, at most 2048 bytes.
+    pub uri: String,
+    /// The description the drawing gave it, at most 1024 bytes, possibly empty.
+    pub description: String,
+    /// The artifact's entities, by index, that the linked drawing entity was written as.
+    pub entities: Vec<u32>,
 }
 
 /// What `classify` hands on: one record and one row per entity, and the counts that check them.
@@ -4115,6 +4338,8 @@ struct Classified {
     peak_queue_depth: u32,
     /// What the component streams need of each written entity; empty when they are off.
     sides: Vec<(EntityId, Side)>,
+    /// The hyperlinks that are kept, with the ids of the entities each was written as (#1750).
+    links: Vec<PendingLink>,
     /// The straight wall leaves and the text anchors the regions step reads; empty when it is off.
     walls: Vec<WallEdge>,
     /// `geometry` when the walls are every straight line because no rule matched, else `layers`.
@@ -4691,6 +4916,72 @@ fn line_leaves<P: DwgProvider>(
     (lines, replaced)
 }
 
+/// The strokes the PDF underlays among `leaves` draw (#1742), each as a leaf of its own with the entity's
+/// provenance, style and placement, and the notes for the ones that draw nothing: a DWF or DGN, a file
+/// or page that is not there, a file that cannot be read. An underlay that is switched off says nothing.
+fn underlay_leaves<P: DwgProvider>(
+    provider: &P,
+    leaves: &[FlatEntity],
+    dir: Option<&Path>,
+) -> (Vec<FlatEntity>, Vec<String>) {
+    let (mut lines, mut notes) = (Vec::new(), Vec::new());
+    let mut say = |note: String| {
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    };
+    for f in leaves {
+        if !matches!(
+            f.entity.provenance.class_name.as_str(),
+            "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY"
+        ) || !matches!(f.entity.geometry, RawGeometry::Unmapped { .. })
+        {
+            continue;
+        }
+        let Some(fact) = f
+            .entity
+            .provenance
+            .handle
+            .and_then(|h| provider.underlay(h))
+            .filter(|u| u.on)
+        else {
+            continue;
+        };
+        let name = fact
+            .file_name
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        match (fact.kind, fact.map) {
+            (UnderlayKind::Dwf, _) => say(format!("underlay-dwf-not-drawn {name}")),
+            (UnderlayKind::Dgn, _) => say(format!("underlay-dgn-not-drawn {name}")),
+            (UnderlayKind::Pdf, _) if fact.unloaded => say(format!("underlay-not-found {name}")),
+            (UnderlayKind::Pdf, None) => say(format!("underlay-not-drawn {name}")),
+            (UnderlayKind::Pdf, Some(map)) => match underlay::draw(dir, &fact, map) {
+                Ok(drawn) => {
+                    if drawn.left_out {
+                        say(format!("underlay-content-not-drawn {name}"));
+                    }
+                    lines.extend(drawn.lines.into_iter().map(|geometry| {
+                        f.carrying(RawEntity {
+                            geometry,
+                            provenance: f.entity.provenance.clone(),
+                            style: f.entity.style.clone(),
+                        })
+                    }));
+                }
+                Err(underlay::Refused::NotFound) => say(format!("underlay-not-found {name}")),
+                Err(underlay::Refused::Page) => {
+                    say(format!("underlay-page-not-found {name} {}", fact.page));
+                }
+                Err(underlay::Refused::Unreadable) => say(format!("underlay-unreadable {name}")),
+            },
+        }
+    }
+    (lines, notes)
+}
+
 /// A leaf's geometry in the least room that gives back the same [`RawGeometry`], bit for bit: a line,
 /// an arc or a circle in the drawing's plane and a polyline in it are held as their numbers alone,
 /// anything else as the value it is.
@@ -4921,6 +5212,12 @@ pub(crate) struct ModelPass {
     decisions: Decisions,
     /// What the OLE2FRAME leaves among them draw besides lines (#1705).
     ole: BTreeMap<LeafKey, ole_preview::OleDrawn>,
+    /// What the pass has to say about the underlays it met (#1742).
+    notes: Vec<String>,
+    /// The classes of the custom objects among them (#1749), and those whose strokes carry a colour of
+    /// their own.
+    proxy_classes: BTreeSet<String>,
+    proxy_coloured: BTreeSet<String>,
     /// The flattened leaves the profile keeps.
     shown: usize,
     /// What the pass holds, in bytes, counted from what it built.
@@ -4968,6 +5265,7 @@ impl ModelPass {
     fn build<P: DwgProvider>(
         provider: &P,
         ole_previews: bool,
+        underlays: Option<&Path>,
         key: ViewProfile,
         view_profile: &ViewProfile,
         model: &crate::pvec::LayoutState,
@@ -5028,6 +5326,13 @@ impl ModelPass {
             lines.extend(ole_lines);
             ole = drawn;
         }
+        let (underlay_lines, notes) = underlay_leaves(provider, &flat.entities, underlays);
+        lines.extend(underlay_lines);
+        let proxies = proxy_leaves(provider, &flat.entities);
+        lines.extend(proxies.lines);
+        ole.extend(proxies.rest);
+        let proxy_classes = proxies.classes;
+        let proxy_coloured = proxies.coloured;
         let flattened = flat.entities.len();
         let total = flattened + lines.len();
 
@@ -5168,6 +5473,9 @@ impl ModelPass {
             styles,
             decisions,
             ole,
+            notes,
+            proxy_classes,
+            proxy_coloured,
             shown,
             held,
         })
@@ -5444,6 +5752,86 @@ fn ole_leaves<P: DwgProvider>(
         drawn.insert(flat_key(f), made);
     }
     (lines, drawn)
+}
+
+/// What the graphics saved with the custom objects of a flatten draw (#1749).
+struct ProxyLeaves {
+    /// The strokes, as leaves with the object's provenance, each in its own colour and weight.
+    lines: Vec<FlatEntity>,
+    /// What is left of each object (its regions, its text and its notes) by the object's leaf key.
+    rest: BTreeMap<LeafKey, ole_preview::OleDrawn>,
+    /// The classes of the objects among them, so the leaf of each finds what is left of it.
+    classes: BTreeSet<String>,
+    /// The classes whose strokes carry a colour of their own.
+    coloured: BTreeSet<String>,
+    /// Objects drawn from their graphics, by class.
+    drawn: BTreeMap<String, u64>,
+}
+
+/// The leaves the saved graphics of a custom object draw (#1749): for each leaf the provider has no
+/// geometry for, the strokes its graphics make go out as polylines with the object's provenance and
+/// its own style under the colour and weight the graphics set. An object past 256 thousand strokes
+/// in all draws nothing more and says so; each object is also held to the graphics caps.
+fn proxy_leaves<P: DwgProvider>(provider: &P, leaves: &[FlatEntity]) -> ProxyLeaves {
+    // The most strokes the objects of one flatten draw between them.
+    const MAX_STROKES: usize = 1 << 18;
+    let mut out = ProxyLeaves {
+        lines: Vec::new(),
+        rest: BTreeMap::new(),
+        classes: BTreeSet::new(),
+        coloured: BTreeSet::new(),
+        drawn: BTreeMap::new(),
+    };
+    for f in leaves {
+        let p = &f.entity.provenance;
+        if !matches!(f.entity.geometry, RawGeometry::Unmapped { .. }) {
+            continue;
+        }
+        let Some(mut made) = p.handle.and_then(|h| provider.proxy_graphics(h)) else {
+            continue;
+        };
+        let mut notes = std::mem::take(&mut made.notes);
+        let room = MAX_STROKES.saturating_sub(out.lines.len());
+        if made.strokes.len() > room {
+            made.strokes.truncate(room);
+            notes.push(format!("proxy-graphics-missing {}", p.class_name));
+        }
+        if !made.strokes.is_empty() || !made.runs.is_empty() {
+            *out.drawn.entry(made.class.clone()).or_default() += 1;
+        }
+        out.classes.insert(p.class_name.clone());
+        for s in made.strokes {
+            let mut style = f.entity.style.clone();
+            if let Some(c) = s.colour {
+                style.colour = SourceFact::Present(c);
+                out.coloured.insert(p.class_name.clone());
+            }
+            if let Some(w) = s.lineweight {
+                style.lineweight = SourceFact::Present(SourceLineweight::Hundredths(w));
+            }
+            out.lines.push(f.carrying(RawEntity {
+                geometry: RawGeometry::Polyline {
+                    vertices: s.vertices,
+                    closed: s.closed,
+                    elevation: 0.0,
+                    normal: [0.0, 0.0, 1.0],
+                },
+                provenance: p.clone(),
+                style,
+            }));
+        }
+        out.rest.insert(
+            flat_key(f),
+            ole_preview::OleDrawn {
+                lines: Vec::new(),
+                elevation: 0.0,
+                runs: made.runs,
+                picture: None,
+                notes,
+            },
+        );
+    }
+    out
 }
 
 /// A leaf's handle, block path and class, which says which view pass decision is its own.
@@ -5731,6 +6119,12 @@ fn promote_leaf(
 /// (#1658).
 fn is_dimension_class(class: &str) -> bool {
     class.starts_with("DIMENSION_") || matches!(class, "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION")
+}
+
+/// Whether a source class is a 3D body the plot cannot draw: a solid, a region, a body or one of the
+/// surfaces (#1748).
+fn is_solid_class(class: &str) -> bool {
+    matches!(class, "3DSOLID" | "BODY" | "REGION") || class.ends_with("SURFACE")
 }
 
 /// A leaf the basic extractor does not take: a SPLINE goes through the exact spline extractor

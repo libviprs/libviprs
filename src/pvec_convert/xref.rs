@@ -18,10 +18,10 @@ use crate::cad::plot_files::PlotFileError;
 use crate::cad::support_files::{Lookup, SupportDir};
 use crate::cad::{CadSource, ItemHandle};
 use crate::pvec::{
-    Annotation, DwgProvider, EntityCursor, EntityFacts, EntityScope, ImageFrame, InsertClip,
-    InstancePath, LayerState, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState,
-    OleFrame, ProviderCaps, ProviderError, RawEntity, RawGeometry, SourceFact, SourceUnit,
-    TextStyleRef, ViewportEntity, XrefAttachment,
+    Annotation, DwgProvider, EntityCursor, EntityFacts, EntityHyperlink, EntityScope, ImageFrame,
+    InsertClip, InstancePath, LayerState, LayoutId, LayoutKind, LayoutPlot, LayoutState,
+    NamedLayerState, OleFrame, ProviderCaps, ProviderError, ProxyDrawn, RawEntity, RawGeometry,
+    SourceFact, SourceUnit, TextStyleRef, UnderlayFact, ViewportEntity, XrefAttachment,
 };
 
 /// What a conversion learned about its xrefs, for the report.
@@ -610,6 +610,26 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
 
     fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
         self.host.text_background(handle)
+    }
+
+    fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
+        self.host.underlay(handle)
+    }
+
+    fn sheet_notes(&self, layout: &str) -> Vec<String> {
+        self.host.sheet_notes(layout)
+    }
+
+    fn proxy_graphics(&self, handle: ItemHandle) -> Option<ProxyDrawn> {
+        self.host.proxy_graphics(handle)
+    }
+
+    fn hyperlink(&self, handle: ItemHandle) -> Option<EntityHyperlink> {
+        self.host.hyperlink(handle)
+    }
+
+    fn hyperlink_base(&self) -> String {
+        self.host.hyperlink_base()
     }
 
     fn layers(&self) -> Result<Vec<LayerState>, ProviderError> {
