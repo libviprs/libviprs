@@ -853,6 +853,19 @@ pub struct UnderlayFact {
     pub clip: Vec<[f64; 2]>,
     /// Whether the clip keeps what is outside it.
     pub clip_inverted: bool,
+    /// The fade toward white, 0 to 80 percent; 0 leaves the page's colours alone.
+    pub fade: u8,
+    /// Whether the entity shows the page in one grey, by luminance.
+    pub monochrome: bool,
+}
+
+/// An attachment nobody in the stack can draw (#1742).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachmentKind {
+    /// A `POINTCLOUD` or `POINTCLOUDEX`, whose scan is an `.rcp` or `.rcs` file.
+    PointCloud,
+    /// A coordination model, whose file is an `.nwd` or `.nwc`.
+    CoordinationModel,
 }
 
 /// An XCLIP boundary (#1741): the polygon an INSERT's block is cut to, in the block definition's own
@@ -865,6 +878,82 @@ pub struct InsertClip {
     pub boundary: Vec<[f64; 2]>,
     /// The clip also has a front or back plane, which a plan ignores.
     pub planes_ignored: bool,
+}
+
+/// What a `SHAPE` entity says (#1751): which shape of which compiled shape file it draws, and where.
+/// The outline is not in the drawing, so the conversion looks `file` up in the fonts directory.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ShapeFact {
+    /// The insertion point, in the coordinates of the block the entity is in.
+    pub position: Point3,
+    /// The size, a multiplier of the shape's own units.
+    pub size: f64,
+    /// The rotation in radians.
+    pub rotation: f64,
+    /// The relative X scale, 1 when the entity leaves it alone.
+    pub x_scale: f64,
+    /// The oblique angle in radians.
+    pub oblique: f64,
+    /// The shape's number in its file.
+    pub number: u32,
+    /// The shape's name, which finds it when the number is 0.
+    pub name: String,
+    /// The shape file the entity's style names, as the style spells it; empty when the style is not
+    /// found.
+    pub file: String,
+    /// The extrusion normal.
+    pub normal: Point3,
+}
+
+/// What a complex linetype puts along its dashes (#1751): its text and shape elements, each at the
+/// place in the pattern where the table lists it.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ComplexLinetype {
+    /// The pattern's period, the sum of its dash, gap and dot lengths, in pattern units.
+    pub period: f64,
+    /// The dash, gap and dot lengths as the table lists them (positive pen down, negative pen up,
+    /// zero a dot), without the text and shape elements, which have no length.
+    pub pen: Vec<f64>,
+    /// The text and shape elements, in pattern order.
+    pub symbols: Vec<LinetypeSymbol>,
+}
+
+/// One text or shape element of a complex linetype.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct LinetypeSymbol {
+    /// How far along the pattern the element sits: the lengths of the dashes and gaps before it.
+    pub at: f64,
+    /// What it shows.
+    pub content: SymbolContent,
+    /// The file its style names (a shape file, or a font), empty when the style is not found.
+    pub file: String,
+    /// The style's fixed text height, 0 when the height is free.
+    pub style_height: f64,
+    /// The style's width factor.
+    pub width_factor: f64,
+    /// The scale (`S=`), a text's height when the style's is free.
+    pub scale: f64,
+    /// The rotation (`R=`) in radians, from the line unless `absolute`.
+    pub rotation: f64,
+    /// The rotation is from the X axis (`A=`).
+    pub absolute: bool,
+    /// The element stays readable whatever way the line runs (`U=`).
+    pub upright: bool,
+    /// The offset (`X=`, `Y=`): along the line, then across it.
+    pub offset: [f64; 2],
+}
+
+/// What a complex linetype element shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SymbolContent {
+    /// A shape of the style's shape file, by number.
+    Shape(u32),
+    /// A string.
+    Text(String),
 }
 
 /// What an `OLE2FRAME` carries to draw (#1705): the two corners of the frame and the picture the
@@ -1537,6 +1626,15 @@ pub trait DwgProvider {
         None
     }
 
+    /// The solid colour a hatch has under its pattern (#1763), as RGBA, from its
+    /// HATCHBACKGROUNDCOLOR XDATA. `None` when it has none.
+    ///
+    /// The default says there is none.
+    fn hatch_background(&self, handle: ItemHandle) -> Option<u32> {
+        let _ = handle;
+        None
+    }
+
     /// The draw order the block's ACAD_SORTENTS table gives (#1747): an entity's handle to its sort
     /// handle. An entity with no entry sorts by its own handle. Empty when the block has no table.
     ///
@@ -1683,6 +1781,20 @@ pub trait DwgProvider {
         None
     }
 
+    /// The `SHAPE` entity with this handle, or `None` for any other entity (#1751). The default
+    /// has none.
+    fn shape_fact(&self, handle: ItemHandle) -> Option<ShapeFact> {
+        let _ = handle;
+        None
+    }
+
+    /// The text and shape elements of the linetype called `name`, or `None` when it has none or
+    /// is not there (#1751). The default has none.
+    fn complex_linetype(&self, name: &str) -> Option<ComplexLinetype> {
+        let _ = name;
+        None
+    }
+
     /// Whether the drawing keeps the layer state of its xrefs (`VISRETAIN` 1, the default): then a
     /// layer row `XREF|LAYER` of this drawing is what a plot shows, and with 0 the xref file's own row
     /// is (#1741).
@@ -1709,10 +1821,29 @@ pub trait DwgProvider {
         0
     }
 
+    /// The text style the `TEXT` or `MTEXT` entity with this handle names, with the fonts its table
+    /// entry points at (#1744), or `None` for any other entity. The default has none.
+    fn text_style(&self, handle: ItemHandle) -> Option<TextStyleRef> {
+        let _ = handle;
+        None
+    }
+
+    /// Every text style of the drawing's style table (#1744). The default has none.
+    fn text_style_table(&self) -> Vec<TextStyleRef> {
+        Vec::new()
+    }
+
     /// The file paths the drawing's image definitions carry, verbatim and in no particular order
     /// (#1746). A definition counts whether or not an entity uses it. The default has none.
     fn image_files(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// The kind and file of the point cloud or coordination model the entity `handle` is, or `None` for
+    /// any other entity (#1742). The conversion names the file in a note and draws nothing.
+    fn attachment(&self, handle: ItemHandle) -> Option<(AttachmentKind, String)> {
+        let _ = handle;
+        None
     }
 
     /// The frame and cached picture of the `OLE2FRAME` entity with this handle, or `None` for any

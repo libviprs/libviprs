@@ -129,6 +129,7 @@ fn without_frame(events: Vec<String>) -> Vec<String> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_a_wipeout_hides_what_is_under_it() {
     let mut doc = new_sheet();
     doc.add_entity_to_layout(line(150.0), SHEET).unwrap();
@@ -143,6 +144,7 @@ fn issue_1743_a_wipeout_hides_what_is_under_it() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_a_wipeout_does_not_hide_what_is_after_it() {
     let mut doc = new_sheet();
     doc.add_entity_to_layout(EntityType::Wipeout(wipeout()), SHEET)
@@ -155,6 +157,7 @@ fn issue_1743_a_wipeout_does_not_hide_what_is_after_it() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_a_wipeout_is_never_mapped_through_the_plot_style_table() {
     // Its colour is ACI 7 by layer and the table plots ACI 7 black, as a table that maps white to
     // black does; the paper does not turn black with it.
@@ -175,6 +178,7 @@ fn issue_1743_a_wipeout_is_never_mapped_through_the_plot_style_table() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_the_frame_is_an_ordinary_stroke_after_the_fill() {
     // WIPEOUTFRAME is 1 in a new drawing: the frame is shown and plotted.
     let mut doc = new_sheet();
@@ -209,6 +213,7 @@ fn fill_y_range(pdf: &[u8]) -> (f64, f64) {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_a_polygon_clip_is_read_top_left_origin_y_down_as_an_image_clip_is() {
     // Three corners: top left, top right, and the middle of the left edge. The wipeout is the box
     // (0, 100) to (100, 200), so a triangle in its upper half stays above y = 150.
@@ -230,6 +235,7 @@ fn issue_1743_a_polygon_clip_is_read_top_left_origin_y_down_as_an_image_clip_is(
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_a_pvec_sheet_has_a_white_fill_in_the_paint_order() {
     let mut doc = new_sheet();
     doc.add_entity_to_layout(line(150.0), SHEET).unwrap();
@@ -283,6 +289,7 @@ fn masked_text(flags: i32, colour: Color) -> CadDocument {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_an_mtext_background_blanks_a_paper_coloured_box_before_its_text() {
     let doc = masked_text(2, Color::ByLayer);
     assert_eq!(
@@ -292,6 +299,7 @@ fn issue_1743_an_mtext_background_blanks_a_paper_coloured_box_before_its_text() 
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_an_mtext_colour_mask_is_its_colour_when_a_table_plots_in_colour() {
     let doc = masked_text(1, Color::Index(1));
     let table = PlotStyleTable::identity("colour.ctb");
@@ -308,6 +316,7 @@ fn issue_1743_an_mtext_colour_mask_is_its_colour_when_a_table_plots_in_colour() 
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_an_mtext_with_no_background_draws_no_box() {
     let doc = masked_text(0, Color::ByLayer);
     assert_eq!(drawn(&plot(&doc, "mask-none", None)), ["L0", "T", "L1"]);

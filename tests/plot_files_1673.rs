@@ -392,6 +392,7 @@ fn device(printable: [f64; 4]) -> PlotDevice {
         printable_mm: printable,
         raster_limit_dpi: Some(400.0),
         text_as_text: Some(true),
+        pmp: None,
     }
 }
 

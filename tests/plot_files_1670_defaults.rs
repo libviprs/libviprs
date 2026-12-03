@@ -85,6 +85,7 @@ fn issue_1670_the_default_pc3_names_the_pdf_device_and_an_a3_page() {
             printable_mm: [0.0, 0.0, 420.0, 297.0],
             raster_limit_dpi: Some(400.0),
             text_as_text: Some(true),
+            pmp: None,
         }
     );
     let named = pc3.device().unwrap();
