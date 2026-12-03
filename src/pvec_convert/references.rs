@@ -101,7 +101,80 @@ pub(crate) fn collect<P: DwgProvider>(
     images: Option<&Path>,
     scan_ole: bool,
 ) -> PlotReferences {
-    // Inert until the preflight is written: nothing is listed.
-    let _ = (provider, images, scan_ole);
-    PlotReferences::default()
+    let mut out = PlotReferences::default();
+    let mut notes = Vec::new();
+
+    let stored: BTreeSet<String> = provider.image_files().into_iter().collect();
+    let mut support = images.map(SupportDir::open);
+    let mut budget = PlotImageBudget::new();
+    for (n, path) in stored.into_iter().enumerate() {
+        let mut file = ReferencedFile {
+            kind: SupportKind::Image,
+            stored: path.clone(),
+            resolved: None,
+            error: None,
+        };
+        match support.as_mut() {
+            None => notes.push(format!("image-not-placed {}", named(&path))),
+            Some(Err(e)) => file.error = Some(e.clone()),
+            Some(Ok(_)) if n >= MAX_REFERENCED_IMAGES => {
+                file.error = Some(PlotFileError::TooMany(n + 1));
+            }
+            Some(Ok(dir)) => match dir.lookup(&path, None) {
+                Err(e) => file.error = Some(e),
+                Ok(Lookup::NotFound) => notes.push(format!("image-not-placed {}", named(&path))),
+                Ok(Lookup::Refused(note)) => {
+                    notes.push(note);
+                    notes.push(format!("image-not-placed {}", named(&path)));
+                }
+                Ok(Lookup::Found(found)) => {
+                    notes.extend(found.ambiguous.clone());
+                    file.resolved = Some(found.path().to_path_buf());
+                    file.error = dir
+                        .read(&found, MAX_PLOT_IMAGE_BYTES)
+                        .and_then(|bytes| budget.load(&bytes))
+                        .err();
+                }
+            },
+        }
+        out.files.push(file);
+    }
+
+    // The drawing's xref attachments. Nothing looks them up until a directory for them exists.
+    let mut xrefs: Vec<String> = provider
+        .xref_blocks()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|x| x.path)
+        .collect();
+    xrefs.sort();
+    xrefs.dedup();
+    for path in xrefs {
+        out.files.push(ReferencedFile {
+            kind: SupportKind::Xref,
+            stored: path,
+            resolved: None,
+            error: None,
+        });
+    }
+
+    if scan_ole {
+        let mut frames = 0usize;
+        for layout in provider.layouts().unwrap_or_default() {
+            if let Ok(mut cursor) = provider.entities(&EntityScope::Layout(layout.id))
+                && let Ok(all) = cursor.collect_all()
+            {
+                frames += all
+                    .iter()
+                    .filter(|e| e.provenance.class_name == "OLE2FRAME")
+                    .count();
+            }
+        }
+        if frames > 0 {
+            notes.push(format!("ole-previews-off {frames}"));
+        }
+    }
+
+    out.notes = tidy_notes(notes);
+    out
 }

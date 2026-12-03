@@ -193,12 +193,24 @@ impl SupportDir {
     /// `plot-file-unsafe` for a match that leaves the root or is not a regular file, and
     /// `plot-file-dir-too-large` for a directory over [`MAX_SUPPORT_DIR_ENTRIES`].
     pub fn lookup(&mut self, stored: &str, near: Option<&Path>) -> Result<Lookup, PlotFileError> {
-        // Inert until the lookup is written: nothing is ever found.
-        let _ = (stored, near, &mut self.listings);
+        let Some(parts) = split_stored(stored) else {
+            return Ok(Lookup::Refused(format!("support-path-refused {stored}")));
+        };
+        let mut bases = Vec::new();
+        if let Some(n) = near {
+            bases.push(self.root.join(n));
+        }
+        bases.push(self.root.clone());
+        for base in bases {
+            for start in 0..parts.len() {
+                if let Some((path, ambiguous)) = self.walk(&base, &parts[start..])? {
+                    return self.confirm(&path, ambiguous);
+                }
+            }
+        }
         Ok(Lookup::NotFound)
     }
 
-    #[allow(dead_code)]
     fn walk(&mut self, base: &Path, parts: &[&str]) -> Result<Option<(PathBuf, Option<String>)>, PlotFileError> {
         let mut at = base.to_path_buf();
         let mut ambiguous = None;
@@ -242,7 +254,27 @@ impl SupportDir {
     /// another, or is no longer a regular file), `plot-file-too-large` over `max`, and
     /// `plot-file-unreadable` otherwise.
     pub fn read(&self, found: &Found, max: usize) -> Result<Vec<u8>, PlotFileError> {
-        let _ = (found, max);
-        Err(PlotFileError::Unreadable("not written yet".into()))
+        let name = found.path.display();
+        let unsafe_path = |why: &str| PlotFileError::Unsafe(format!("{name}: {why}"));
+        let now = fs::symlink_metadata(&found.path).map_err(|e| unsafe_path(&e.to_string()))?;
+        if !now.is_file() || file_id(&now) != found.id {
+            return Err(unsafe_path("is not the file the lookup saw"));
+        }
+        let file = fs::File::open(&found.path).map_err(|e| PlotFileError::Unreadable(format!("{name}: {e}")))?;
+        let meta = file.metadata().map_err(|e| PlotFileError::Unreadable(format!("{name}: {e}")))?;
+        if !meta.is_file() || file_id(&meta) != found.id {
+            return Err(unsafe_path("is not the file the lookup saw"));
+        }
+        if meta.len() > max as u64 {
+            return Err(PlotFileError::TooLarge(usize::try_from(meta.len()).unwrap_or(usize::MAX)));
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
+        file.take(max as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| PlotFileError::Unreadable(format!("{name}: {e}")))?;
+        if bytes.len() > max {
+            return Err(PlotFileError::TooLarge(bytes.len()));
+        }
+        Ok(bytes)
     }
 }
