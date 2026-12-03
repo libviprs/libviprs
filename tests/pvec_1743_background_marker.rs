@@ -108,6 +108,7 @@ fn convert(
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_a_wipeouts_hatch_record_is_marked_as_the_background() {
     let (_, hatch, marker) = convert(vec![wipeout()], None, "wipeout");
     let hatch = hatch.expect("a hatch stream");
@@ -120,6 +121,7 @@ fn issue_1743_a_wipeouts_hatch_record_is_marked_as_the_background() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_the_marker_names_hatch_records_by_place_and_ascends() {
     let (_, hatch, marker) = convert(
         vec![
@@ -137,6 +139,7 @@ fn issue_1743_the_marker_names_hatch_records_by_place_and_ascends() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_a_colour_mask_a_table_asks_for_is_not_the_background() {
     let (_, hatch, marker) = convert(
         vec![
@@ -152,6 +155,7 @@ fn issue_1743_a_colour_mask_a_table_asks_for_is_not_the_background() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_an_mtext_without_a_background_writes_no_marker() {
     let (_, _hatch, marker) = convert(
         vec![masked(20.0, 0, Color::ByLayer), wipeout_none()],
@@ -168,6 +172,7 @@ fn wipeout_none() -> EntityType {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_the_paper_colour_note_goes_now_that_the_marker_says_it() {
     let (out, _, _) = convert(vec![wipeout()], None, "note");
     let notes = out
@@ -183,6 +188,7 @@ fn issue_1743_the_paper_colour_note_goes_now_that_the_marker_says_it() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1743_the_pdf_plot_still_fills_the_wipeout_white() {
     let mut doc = new_sheet();
     doc.add_entity_to_layout(wipeout(), SHEET).unwrap();
