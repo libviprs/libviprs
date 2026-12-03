@@ -92,16 +92,18 @@ fn named(stored: &str) -> &str {
 pub(crate) fn open_and_collect<P: DwgProvider>(
     source: CadSource<'_>,
     images: Option<&Path>,
+    xrefs: Option<&Path>,
     ole_previews: bool,
 ) -> Result<PlotReferences, ProviderError> {
     let provider = P::open(source)?;
-    Ok(collect(&provider, images, ole_previews))
+    Ok(collect(&provider, images, xrefs, ole_previews))
 }
 
 /// What `provider`'s drawing names, looked up in `images`.
 pub(crate) fn collect<P: DwgProvider>(
     provider: &P,
     images: Option<&Path>,
+    xrefs: Option<&Path>,
     scan_ole: bool,
 ) -> PlotReferences {
     let mut out = PlotReferences::default();
@@ -143,22 +145,41 @@ pub(crate) fn collect<P: DwgProvider>(
         out.files.push(file);
     }
 
-    // The drawing's xref attachments. Nothing looks them up until a directory for them exists.
-    let mut xrefs: Vec<String> = provider
-        .xref_blocks()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|x| x.path)
-        .collect();
-    xrefs.sort();
-    xrefs.dedup();
-    for path in xrefs {
-        out.files.push(ReferencedFile {
+    // The drawing's xref attachments (the host's own: what an xref names in turn is only known once
+    // it is opened). One that is unloaded is not looked up.
+    let mut attached = provider.xref_blocks().unwrap_or_default();
+    attached.sort_by(|a, b| a.path.cmp(&b.path));
+    attached.dedup_by(|a, b| a.path == b.path);
+    let mut xsupport = xrefs.map(SupportDir::open);
+    for x in attached {
+        let mut file = ReferencedFile {
             kind: SupportKind::Xref,
-            stored: path,
+            stored: x.path.clone(),
             resolved: None,
             error: None,
-        });
+        };
+        if x.unloaded {
+            notes.push(format!("xref-unloaded {}", x.block_name));
+        } else {
+            match xsupport.as_mut() {
+                None => {}
+                Some(Err(e)) => file.error = Some(e.clone()),
+                Some(Ok(dir)) => match dir.lookup(&x.path, None) {
+                    Err(e) => file.error = Some(e),
+                    Ok(Lookup::NotFound) => notes.push(format!("xref-not-found {}", x.path)),
+                    Ok(Lookup::Refused(note)) => {
+                        notes.push(note);
+                        notes.push(format!("xref-not-found {}", x.path));
+                    }
+                    Ok(Lookup::Found(found)) => {
+                        notes.extend(found.ambiguous.clone());
+                        file.resolved = Some(found.path().to_path_buf());
+                        file.error = dir.read(&found, super::xref::MAX_XREF_BYTES).err();
+                    }
+                },
+            }
+        }
+        out.files.push(file);
     }
 
     if scan_ole {

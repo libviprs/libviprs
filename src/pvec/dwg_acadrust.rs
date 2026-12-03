@@ -65,7 +65,7 @@ use acr::{DwgReader, DxfReader, EntityType};
 use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
 use crate::pvec::provider::{
     Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
-    EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InstancePath, LayerState,
+    EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InsertClip, InstancePath, LayerState,
     LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState, OleFrame,
     OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, RawEntity,
     RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
@@ -1334,6 +1334,67 @@ impl DwgProvider for AcadrustProvider {
             clip,
             clip_inverted: img.clip_boundary.clip_mode == acr::entities::ClipMode::Inside,
         })
+    }
+
+    fn insert_clip(&self, handle: ItemHandle) -> Option<InsertClip> {
+        let EntityType::Insert(ins) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let dictionary = |h: acr::Handle, key: &str| -> Option<acr::Handle> {
+            match self.doc.objects.get(&h)? {
+                ObjectType::Dictionary(d) => d
+                    .entries
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                    .map(|(_, v)| *v),
+                _ => None,
+            }
+        };
+        let filters = dictionary(ins.common.xdictionary_handle?, "ACAD_FILTER")?;
+        let ObjectType::SpatialFilter(s) =
+            self.doc.objects.get(&dictionary(filters, "SPATIAL")?)?
+        else {
+            return None;
+        };
+        if !s.display_enabled {
+            return None;
+        }
+        let corners: Vec<[f64; 2]> = match s.boundary_points.as_slice() {
+            [a, b] => vec![[a.x, a.y], [b.x, a.y], [b.x, b.y], [a.x, b.y]],
+            many if many.len() >= 3 => many.iter().map(|p| [p.x, p.y]).collect(),
+            _ => return None,
+        };
+        // The boundary is in the clip's own system: its transform, then the inverse block
+        // transform, lands it in the block definition's.
+        let boundary = corners
+            .into_iter()
+            .map(|[x, y]| {
+                let q = s
+                    .clip_bound_transform
+                    .transform_point(acr::Vector3::new(x, y, 0.0));
+                let w = s.inverse_block_transform.transform_point(q);
+                [w.x, w.y]
+            })
+            .collect();
+        Some(InsertClip {
+            boundary,
+            planes_ignored: s.front_clip.is_some() || s.back_clip.is_some(),
+        })
+    }
+
+    fn has_insert_clips(&self) -> bool {
+        self.doc
+            .objects
+            .values()
+            .any(|o| matches!(o, ObjectType::SpatialFilter(_)))
+    }
+
+    fn xclip_frame(&self) -> u8 {
+        u8::try_from(self.doc.header.xclip_frame.clamp(0, 2)).unwrap_or(0)
+    }
+
+    fn retains_xref_layer_state(&self) -> bool {
+        self.doc.header.retain_xref_visibility
     }
 
     fn image_files(&self) -> Vec<String> {

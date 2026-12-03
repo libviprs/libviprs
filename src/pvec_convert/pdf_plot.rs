@@ -66,6 +66,7 @@ pub struct PdfPlot<'a> {
     texts: bool,
     fills: bool,
     images: Option<PathBuf>,
+    xrefs: Option<PathBuf>,
     ole_previews: bool,
     all_layers: bool,
     embedded_font: bool,
@@ -92,6 +93,7 @@ impl<'a> PdfPlot<'a> {
             texts: false,
             fills: false,
             images: None,
+            xrefs: None,
             ole_previews: false,
             all_layers: false,
             embedded_font: true,
@@ -216,8 +218,17 @@ impl<'a> PdfPlot<'a> {
         super::references::open_and_collect::<P>(
             self.source,
             self.images.as_deref(),
+            self.xrefs.as_deref(),
             !self.ole_previews,
         )
+    }
+
+    /// Draw the drawings the host's xref blocks name, found under `dir` as
+    /// [`PvecConversion::xrefs`] does (#1741).
+    #[must_use]
+    pub fn xrefs(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.xrefs = Some(dir.into());
+        self
     }
 
     /// Draw an OLE2FRAME from its cached preview, as [`PvecConversion::ole_previews`] does (#1705).
@@ -315,6 +326,20 @@ impl<'a> PdfPlot<'a> {
             .unit
             .or_else(|| file_unit(&provider))
             .ok_or(PvecConvertError::UnitRequired)?;
+        // The xrefs the caller's directory holds are opened once for the whole plot and charged to
+        // its budget; the same wrapper cuts blocks to their XCLIP boundary (#1741).
+        let xref_note: Arc<Mutex<super::xref::XrefNote>> = Arc::default();
+        let provider = match &self.xrefs {
+            Some(dir) => super::xref::attach(
+                provider,
+                &[],
+                Some(dir),
+                self.limits.unwrap_or(self.profile.limits).max_block_depth,
+                xref_note.clone(),
+                (ceiling, opened),
+            )?,
+            None => super::xref::XrefProvider::clipped(provider, xref_note.clone()),
+        };
         let paper: Vec<String> = provider
             .layouts()
             .map_err(|e| PvecConvertError::View(e.into()))?
@@ -447,6 +472,7 @@ impl<'a> PdfPlot<'a> {
             if let Some(dir) = &self.images {
                 conversion = conversion.images(dir.clone());
             }
+            conversion.xref_note = xref_note.clone();
             if let Some(limits) = self.limits {
                 conversion = conversion.limits(limits);
             }
