@@ -65,12 +65,12 @@ use acr::{DwgReader, DxfReader, EntityType};
 use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
 use crate::pvec::provider::{
     Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
-    EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InsertClip, InstancePath, LayerState,
-    LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState, OleFrame,
-    OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn,
-    ProxyStroke, RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype,
-    SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind,
-    ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
+    EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InsertClip,
+    InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState,
+    NamedLayerState, OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps,
+    ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry, RawVertex, SourceColour,
+    SourceFact, SourceLinetype, SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef,
+    UnderlayFact, UnderlayKind, ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
 };
 use crate::pvec::units::SourceUnit;
 
@@ -1790,6 +1790,35 @@ impl DwgProvider for AcadrustProvider {
                 .map(|t| format!("proxy-graphics-record-skipped {t}")),
         );
         Some(out)
+    }
+
+    fn hyperlink(&self, handle: ItemHandle) -> Option<EntityHyperlink> {
+        use acr::xdata::XDataValue as V;
+        // AutoCAD writes the address as the first string, then the description between braces.
+        let entity = self.doc.get_entity(acr::Handle::new(handle.get()))?;
+        let record = entity.common().extended_data.get_record("PE_URL")?;
+        let (mut uri, mut description, mut braced) = (None, String::new(), false);
+        for v in &record.values {
+            match v {
+                V::String(s) if uri.is_none() => uri = Some(s.clone()),
+                V::ControlString(c) if c == "{" => braced = true,
+                V::String(s) if braced && description.is_empty() => description = s.clone(),
+                _ => {}
+            }
+        }
+        Some(EntityHyperlink {
+            uri: uri?,
+            description,
+        })
+    }
+
+    fn hyperlink_base(&self) -> String {
+        let info = &self.doc.summary_info.hyperlink_base;
+        if info.is_empty() {
+            self.doc.header.hyperlink_base.clone()
+        } else {
+            info.clone()
+        }
     }
 
     fn ole_frame(&self, handle: ItemHandle) -> Option<OleFrame> {

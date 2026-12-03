@@ -924,6 +924,15 @@ pub struct ProxyStroke {
     pub lineweight: Option<u16>,
 }
 
+/// A hyperlink attached to an entity (#1750), as the drawing stores it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntityHyperlink {
+    /// The address, unchecked: a scheme nobody vetted, or a relative path.
+    pub uri: String,
+    /// The description the person gave it, possibly empty.
+    pub description: String,
+}
+
 /// What a text-like or fill-like entity draws, in the coordinates of the block it sits in, for the
 /// text and hatch component streams (#1609). A provider that cannot report one says nothing.
 ///
@@ -1730,6 +1739,19 @@ pub trait DwgProvider {
     fn proxy_graphics(&self, handle: ItemHandle) -> Option<ProxyDrawn> {
         let _ = handle;
         None
+    }
+
+    /// The hyperlink attached to the entity with this handle (`PE_URL` extended data in a DWG), as
+    /// the drawing stores it and unchecked, or `None` for an entity with none (#1750). The default
+    /// has none.
+    fn hyperlink(&self, handle: ItemHandle) -> Option<EntityHyperlink> {
+        let _ = handle;
+        None
+    }
+
+    /// The drawing's HYPERLINKBASE, empty when it has none (#1750). The default has none.
+    fn hyperlink_base(&self) -> String {
+        String::new()
     }
 
     /// Opens one traversal pass.

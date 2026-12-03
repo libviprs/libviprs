@@ -26,7 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 
 use super::{
-    ModelPass, OPENED_BYTES_PER_SOURCE_BYTE, PlotSettings, PvecConversion, PvecConvertError,
+    EntityLink, ModelPass, OPENED_BYTES_PER_SOURCE_BYTE, PlotSettings, PvecConversion,
+    PvecConvertError,
 };
 use crate::CancelToken;
 use crate::cad::CadSource;
@@ -74,6 +75,7 @@ pub struct PdfPlot<'a> {
     ole_previews: bool,
     all_layers: bool,
     paint_order: bool,
+    hyperlinks: bool,
     embedded_font: bool,
     hairline_below_mm: f64,
 }
@@ -103,6 +105,7 @@ impl<'a> PdfPlot<'a> {
             ole_previews: false,
             all_layers: false,
             paint_order: true,
+            hyperlinks: true,
             embedded_font: true,
             hairline_below_mm: 0.0,
         }
@@ -268,6 +271,16 @@ impl<'a> PdfPlot<'a> {
     #[must_use]
     pub fn underlays(mut self, dir: impl Into<PathBuf>) -> Self {
         self.underlays = Some(dir.into());
+        self
+    }
+
+    /// Write each entity's hyperlink as a `/Link` annotation with a `/URI` action, over the page box
+    /// of what the entity draws, cut to the viewport it is seen through (#1750). On by default, as
+    /// AutoCAD's PDF presets have it. Only `http`, `https` and `mailto` links are written; see
+    /// [`PvecConversion::hyperlinks`] for what is refused and how a page is capped.
+    #[must_use]
+    pub fn hyperlinks(mut self, on: bool) -> Self {
+        self.hyperlinks = on;
         self
     }
 
@@ -480,6 +493,7 @@ impl<'a> PdfPlot<'a> {
                 .texts(self.texts)
                 .fills(self.fills)
                 .ole_previews(self.ole_previews)
+                .hyperlinks(self.hyperlinks)
                 .components(StreamSelection::ALL)
                 .cancel(cancel.clone());
             if let Some(o) = &self.observer {
@@ -524,6 +538,7 @@ impl<'a> PdfPlot<'a> {
                         text: false,
                         images: Vec::new(),
                         notes: Vec::new(),
+                        links: Vec::new(),
                     }
                 } else {
                     let budget = Budget {
@@ -547,6 +562,7 @@ impl<'a> PdfPlot<'a> {
                         paper_frame(sheet.as_ref(), unit),
                         &done.hatch_patterns,
                         &done.hatch_backgrounds,
+                        &done.links,
                         &self,
                         &cancel,
                         &mut out,
@@ -671,6 +687,16 @@ struct PageRef {
     images: Vec<u32>,
     /// What the page could not draw as asked, in the vocabulary of the sheet report's notes.
     notes: Vec<String>,
+    /// The links the page carries, as annotations (#1750).
+    links: Vec<PageLink>,
+}
+
+/// One `/Link` annotation of a page: its rectangle in the page's own coordinates, the address it
+/// opens and the description that goes with it (#1750).
+struct PageLink {
+    rect: [f64; 4],
+    uri: String,
+    description: String,
 }
 
 /// A path segment in page points.
@@ -730,6 +756,7 @@ fn read_page(
     frame: Option<([f64; 2], [f64; 2])>,
     patterns: &BTreeMap<u32, Vec<PlacedPatternLine>>,
     backgrounds: &BTreeSet<u32>,
+    links: &[EntityLink],
     plot: &PdfPlot<'_>,
     cancel: &CancelToken,
     pdf: &mut PdfOut,
@@ -1177,6 +1204,52 @@ fn read_page(
         }
         content.finish()
     })?;
+    // The links (#1750): each is the box of the entities it was written as, as the page draws them
+    // (cut to the viewport already, since a cut entity is what was written), at least a point thick
+    // so a click on a thin line finds it, and turned into the box the way the content is.
+    let by_index: std::collections::HashMap<u32, usize> = entities
+        .iter()
+        .enumerate()
+        .map(|(n, (id, _))| (id.index(), n))
+        .collect();
+    let turn = |x: f64, y: f64| match rotate {
+        270 => (y, size[0] - x),
+        90 => (size[1] - y, x),
+        _ => (x, y),
+    };
+    let mut page_links: Vec<PageLink> = Vec::new();
+    for link in links {
+        let mut at: Option<[f64; 4]> = None;
+        for n in link.entities.iter().filter_map(|e| by_index.get(e)) {
+            for seg in segments(&entities[*n].1, &to_pt) {
+                let points: Vec<(f64, f64)> = match seg {
+                    Seg::Move(x, y) | Seg::Line(x, y) => vec![(x, y)],
+                    Seg::Curve(c) => vec![(c[0], c[1]), (c[2], c[3]), (c[4], c[5])],
+                };
+                for (x, y) in points {
+                    let (x, y) = turn(x, y);
+                    at = Some(at.map_or([x, y, x, y], |b| {
+                        [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+                    }));
+                }
+            }
+        }
+        let Some(mut r) = at.filter(|r| r.iter().all(|v| v.is_finite())) else {
+            continue;
+        };
+        for axis in 0..2 {
+            if r[axis + 2] - r[axis] < 1.0 {
+                let mid = (r[axis] + r[axis + 2]) / 2.0;
+                r[axis] = mid - 0.5;
+                r[axis + 2] = mid + 0.5;
+            }
+        }
+        page_links.push(PageLink {
+            rect: r,
+            uri: link.uri.clone(),
+            description: link.description.clone(),
+        });
+    }
     Ok(PageRef {
         size,
         rotate,
@@ -1184,7 +1257,25 @@ fn read_page(
         text,
         images,
         notes,
+        links: page_links,
     })
+}
+
+/// A URI as a PDF literal string: bytes outside printable ASCII and spaces are percent-encoded, and
+/// the characters a literal string reserves are escaped (#1750).
+fn pdf_uri(uri: &str) -> String {
+    let mut out = String::with_capacity(uri.len());
+    for b in uri.bytes() {
+        match b {
+            b'\\' | b'(' | b')' => {
+                out.push('\\');
+                out.push(char::from(b));
+            }
+            0x21..=0x7E => out.push(char::from(b)),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 /// Writes the pixels of `image` as `bytes` gives them, a few thousand at a time.
@@ -1574,9 +1665,37 @@ impl PdfOut {
                 .collect();
             format!("/XObject << {} >> ", list.join(" "))
         };
+        // The links are objects of their own, written before the page that lists them.
+        let mut annots = String::new();
+        for l in &page.links {
+            let contents = if l.description.is_empty() {
+                String::new()
+            } else {
+                let hex: String = std::iter::once(0xFEFFu16)
+                    .chain(l.description.encode_utf16())
+                    .map(|u| format!("{u:04X}"))
+                    .collect();
+                format!(" /Contents <{hex}>")
+            };
+            let id = self.object(&format!(
+                "<< /Type /Annot /Subtype /Link /Rect [{:.4} {:.4} {:.4} {:.4}] /Border [0 0 0] \
+                 /F 4 /A << /S /URI /URI ({}) >>{contents} >>",
+                l.rect[0],
+                l.rect[1],
+                l.rect[2],
+                l.rect[3],
+                pdf_uri(&l.uri)
+            ))?;
+            annots.push_str(&format!("{id} 0 R "));
+        }
+        let annots = if annots.is_empty() {
+            String::new()
+        } else {
+            format!(" /Annots [{annots}]")
+        };
         self.object(&format!(
             "<< /Type /Page /Parent {PAGES} 0 R /MediaBox [0 0 {} {}] /Rotate {} \
-             /Resources << {font}{xobjects}>> /Contents {} 0 R >>",
+             /Resources << {font}{xobjects}>> /Contents {} 0 R{annots} >>",
             w as f32, h as f32, page.rotate, page.content
         ))
     }
