@@ -17,16 +17,15 @@
 //!   spec text on hand that settles it, so it wants checking against a drawing with an off-centre clip. A pixel is kept when its centre is inside the boundary (outside it for an
 //!   inverted clip), inside the box the conversion cuts to and inside the viewport's polygon. A kept
 //!   area that is a pixel rectangle only sets `visible_box`; anything else is baked into alpha.
-//! * The file is looked up by the last component of the path the drawing carries, in the directory
-//!   the caller gave and nowhere else, ASCII case ignored when the exact name is not there.
+//! * The file is looked up by the tail of the path the drawing carries, in the directory the caller
+//!   gave and nowhere else (`cad::support_files`, #1746).
 //! * What is not carried: brightness, contrast, fade and the bitonal transparency flag.
 
-use std::fs;
 use std::io::Cursor;
-use std::path::Path;
 
 use ::image::{DynamicImage, ImageDecoder, ImageReader, Limits};
 
+use crate::cad::support_files::{Lookup, SupportDir};
 use crate::pixel::PixelFormat;
 use crate::planner::{Layout, PyramidPlanner};
 use crate::pvec::{ImageFrame, Point3};
@@ -44,9 +43,9 @@ pub(super) const MAX_TOTAL_PIXELS: u64 = 256 << 20;
 /// The most memory the decoder may allocate for one image, bytes.
 const MAX_ALLOC: u64 = 1 << 30;
 /// The largest file read.
-const MAX_FILE_BYTES: u64 = 256 << 20;
+pub(super) const MAX_FILE_BYTES: u64 = 256 << 20;
 
-/// The pyramid of `frame`'s picture read from `dir`, or why the image is not placed. `map` is the
+/// The pyramid of `frame`'s picture read from the support directory, or why the image is not placed. `map` is the
 /// leaf's map from block space into the artifact's frame; `clip_box` and `ring` are what the
 /// conversion cuts to there (the sheet or a viewport's rectangle, and its polygon). `max_pixels` is
 /// what this image may have: the per-image cap, or what is left of the conversion's total. The size
@@ -54,7 +53,7 @@ const MAX_FILE_BYTES: u64 = 256 << 20;
 pub(super) fn place(
     frame: &ImageFrame,
     map: impl Fn(Point3) -> [f64; 2],
-    dir: &Path,
+    support: &mut SupportDir,
     clip_box: Option<[f64; 4]>,
     ring: Option<&[[f64; 2]]>,
     max_pixels: u64,
@@ -62,7 +61,7 @@ pub(super) fn place(
     if !frame.visible {
         return Err("its display is switched off".to_owned());
     }
-    let picture = read(dir, &frame.file_name, max_pixels.min(MAX_PIXELS))?;
+    let picture = read(support, &frame.file_name, max_pixels.min(MAX_PIXELS))?;
     place_picture(frame, picture, map, clip_box, ring)
 }
 
@@ -76,6 +75,7 @@ pub(super) fn place_picture(
     clip_box: Option<[f64; 4]>,
     ring: Option<&[[f64; 2]]>,
 ) -> Result<RasterPyramid, String> {
+    let picture = adjusted(picture, frame);
     let (w, h) = (picture.width(), picture.height());
     let (wf, hf) = (f64::from(w), f64::from(h));
 
@@ -191,41 +191,76 @@ pub(super) fn place_picture(
     Ok(pyramid)
 }
 
-/// The picture the drawing's path names, from `dir` by its last component. The file has to resolve,
-/// symlinks followed, to a regular file inside `dir`, and its header size has to be within
-/// `max_pixels` before anything is decoded.
-fn read(dir: &Path, path: &str, max_pixels: u64) -> Result<DynamicImage, String> {
-    let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
-    if name.is_empty() || name == "." || name == ".." || name.contains('\0') {
-        return Err(format!("the path {path:?} names no file"));
+/// `picture` with the entity's brightness, contrast and fade baked in (#1742), and the white of a
+/// bitonal picture made transparent when the entity says so. AutoCAD does not publish its curve, so
+/// this is the one the spec pins: on a channel `v` in 0 to 1, `v1 = 0.5 + (v - 0.5) * contrast / 50 +
+/// (brightness - 50) / 100` clamped, then `v1 + (1 - v1) * fade / 100`. 50, 50 and 0 is the identity
+/// and returns the picture untouched, byte for byte.
+fn adjusted(picture: DynamicImage, frame: &ImageFrame) -> DynamicImage {
+    let [brightness, contrast, fade] = frame.adjust;
+    let identity = (brightness, contrast, fade) == (50, 50, 0);
+    if identity && !frame.transparent {
+        return picture;
     }
-    let root = fs::canonicalize(dir).map_err(|e| format!("the image directory: {e}"))?;
-    let exact = dir.join(name);
-    let found = if fs::symlink_metadata(&exact).is_ok() {
-        exact
+    let had_alpha = picture.color().has_alpha();
+    let mut rgba = picture.into_rgba8();
+    let is_white = |p: &::image::Rgba<u8>| p.0[..3].iter().all(|c| *c == 255);
+    let bitonal = frame.transparent
+        && rgba
+            .pixels()
+            .all(|p| p.0[..3].iter().all(|c| *c == 0) || is_white(p));
+    // What the file said was white, before any adjustment moves it.
+    let whites: Vec<bool> = if bitonal {
+        rgba.pixels().map(is_white).collect()
     } else {
-        fs::read_dir(dir)
-            .map_err(|e| format!("{name} is not in the image directory ({e})"))?
-            .filter_map(Result::ok)
-            .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
-            .map(|e| e.path())
-            .ok_or_else(|| format!("{name} is not in the image directory"))?
+        Vec::new()
     };
-    let file = fs::canonicalize(&found).map_err(|e| format!("{name}: {e}"))?;
-    if !file.starts_with(&root) {
-        return Err(format!("{name} resolves outside the image directory"));
+    if !identity {
+        let map: Vec<u8> = (0..=255u32)
+            .map(|c| {
+                let v = f64::from(c) / 255.0;
+                let v1 = (0.5
+                    + (v - 0.5) * f64::from(contrast.min(100)) / 50.0
+                    + (f64::from(brightness.min(100)) - 50.0) / 100.0)
+                    .clamp(0.0, 1.0);
+                let v2 = v1 + (1.0 - v1) * f64::from(fade.min(100)) / 100.0;
+                (v2 * 255.0).round() as u8
+            })
+            .collect();
+        for p in rgba.pixels_mut() {
+            for c in &mut p.0[..3] {
+                *c = map[usize::from(*c)];
+            }
+        }
     }
-    let meta = fs::metadata(&file).map_err(|e| format!("{name}: {e}"))?;
-    if !meta.is_file() {
-        return Err(format!("{name} is not a regular file"));
+    if bitonal {
+        for (p, white) in rgba.pixels_mut().zip(whites) {
+            if white {
+                p.0[3] = 0;
+            }
+        }
     }
-    if meta.len() > MAX_FILE_BYTES {
-        return Err(format!(
-            "{name} is {} bytes, over the {MAX_FILE_BYTES} limit",
-            meta.len()
-        ));
+    let out = DynamicImage::ImageRgba8(rgba);
+    if had_alpha || bitonal {
+        out
+    } else {
+        DynamicImage::ImageRgb8(out.into_rgb8())
     }
-    let bytes = fs::read(&file).map_err(|e| format!("{name}: {e}"))?;
+}
+
+/// The picture the drawing's path names, found in the support directory by the shared lookup
+/// (#1746): the tail of the stored path, case ignored, confined to the directory. The header size has
+/// to be within `max_pixels` before anything is decoded.
+fn read(support: &mut SupportDir, path: &str, max_pixels: u64) -> Result<DynamicImage, String> {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    let found = match support.lookup(path, None).map_err(|e| e.to_string())? {
+        Lookup::Found(f) => f,
+        Lookup::NotFound => return Err(format!("{name} is not in the image directory")),
+        Lookup::Refused(note) => return Err(note),
+    };
+    let bytes = support
+        .read(&found, MAX_FILE_BYTES as usize)
+        .map_err(|e| format!("{name}: {e}"))?;
     decode(bytes, name, max_pixels)
 }
 

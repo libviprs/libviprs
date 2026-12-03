@@ -188,12 +188,19 @@ fn bomb_png(w: u32, h: u32) -> Vec<u8> {
     png
 }
 
-fn image_row(out: &PvecConversionOutput) -> &libviprs::pvec::report::EntityRow {
-    out.report
-        .entities
-        .iter()
-        .find(|r| r.source_class == "IMAGE")
-        .expect("a row for the IMAGE")
+/// The refusal a conversion stops with (#1746): a file the drawing names is there and bad.
+fn convert_refused(bytes: &[u8], dir: &Path, images: &Path) -> String {
+    let dest = dir.join("refused.pvec");
+    let err = PvecConversion::new(CadSource::Bytes(bytes), &dest)
+        .view_profile(ViewProfile::print_profile(SHEET))
+        .images(images)
+        .convert()
+        .expect_err("a bad file stops the conversion");
+    assert!(!dest.exists(), "nothing is written");
+    match err {
+        libviprs::pvec_convert::PvecConvertError::PlotFile(e) => e.code().to_owned(),
+        other => panic!("not a plot file refusal: {other:?}"),
+    }
 }
 
 fn convert(bytes: &[u8], dir: &Path, images: Option<&Path>) -> PvecConversionOutput {
@@ -526,8 +533,8 @@ fn issue_1667_without_the_option_nothing_is_placed() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1667_the_drawings_own_path_is_never_followed() {
-    // The definition names a path with directories, the Windows kind: only the file name is looked
-    // up, in the directory the caller gave.
+    // The definition names a path with directories, the Windows kind: its tail is looked up, in the
+    // directory the caller gave and nowhere else (#1746).
     let dir = scratch("path");
     write_logo(&dir);
     let bytes = sheet(
@@ -608,17 +615,11 @@ fn issue_1667_a_huge_declared_size_is_refused_before_it_is_allocated() {
     let dir = scratch("bomb");
     fs::write(dir.join("logo.png"), bomb_png(60_000, 60_000)).unwrap();
     let bytes = sheet("logo.png", logo("logo.png"));
-    let out = convert(&bytes, &dir, Some(&dir));
-    assert!(rasters(&out).is_empty());
-    let row = image_row(&out);
-    assert!(
-        row.warnings
-            .iter()
-            .any(|w| w.contains("not drawn") && w.contains("60000 x 60000")),
-        "{row:#?}"
+    // The file is there and bad, so the conversion stops before it writes (#1746).
+    assert_eq!(
+        convert_refused(&bytes, &dir, &dir),
+        "plot-file-too-many-pixels"
     );
-    // The sheet itself still converts, with its line.
-    assert_eq!(out.written, 1);
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -652,15 +653,7 @@ fn issue_1667_a_symlink_out_of_the_directory_is_not_followed() {
     write_logo(&outside);
     std::os::unix::fs::symlink(outside.join("logo.png"), inside.join("logo.png")).unwrap();
     let bytes = sheet("logo.png", logo("logo.png"));
-    let out = convert(&bytes, &dir, Some(&inside));
-    assert!(rasters(&out).is_empty());
-    let row = image_row(&out);
-    assert!(
-        row.warnings
-            .iter()
-            .any(|w| w.contains("outside the image directory")),
-        "{row:#?}"
-    );
+    assert_eq!(convert_refused(&bytes, &dir, &inside), "plot-file-unsafe");
     // A symlink that stays inside is fine.
     fs::remove_file(inside.join("logo.png")).unwrap();
     fs::copy(outside.join("logo.png"), inside.join("real.png")).unwrap();
@@ -675,15 +668,6 @@ fn issue_1667_a_directory_named_like_the_file_is_not_read() {
     let dir = scratch("notfile");
     fs::create_dir(dir.join("logo.png")).unwrap();
     let bytes = sheet("logo.png", logo("logo.png"));
-    let out = convert(&bytes, &dir, Some(&dir));
-    assert!(rasters(&out).is_empty());
-    assert!(
-        image_row(&out)
-            .warnings
-            .iter()
-            .any(|w| w.contains("not a regular file")),
-        "{:#?}",
-        image_row(&out)
-    );
+    assert_eq!(convert_refused(&bytes, &dir, &dir), "plot-file-unsafe");
     fs::remove_dir_all(&dir).unwrap();
 }

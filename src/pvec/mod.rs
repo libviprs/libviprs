@@ -166,12 +166,12 @@ pub use pdf_vector::{
 };
 pub use provider::{
     Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
-    EntityHyperlink, EntityScope, EntityStyle, Facet, FacetCap, FacetSource, ImageFrame,
+    EntityHyperlink, EntityScope, EntityStyle, Facet, FacetCap, FacetSource, ImageFrame, InsertClip,
     InstancePath, InstanceStep, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot,
     LayoutState, NamedLayerState, OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub,
     ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry, RawVertex,
     SourceColour, SourceFact, SourceLinetype, SourceLineweight, SourceTransform, TextAnchorV,
-    TextStyleRef, ViewportClip, ViewportEntity, XrefAttachment,
+    TextStyleRef, UnderlayFact, UnderlayKind, ViewportClip, ViewportEntity, XrefAttachment,
 };
 pub use text_policy::{
     DwgTextCounts, PdfTextOperatorCounts, TextFontOutcome, TextReport, shx_outcome,
