@@ -616,6 +616,10 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
         self.host.underlay(handle)
     }
 
+    fn sheet_notes(&self, layout: &str) -> Vec<String> {
+        self.host.sheet_notes(layout)
+    }
+
     fn layers(&self) -> Result<Vec<LayerState>, ProviderError> {
         let mut out = self.host.layers()?;
         let mut at: BTreeMap<String, usize> = out
