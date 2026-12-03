@@ -53,17 +53,14 @@ fn scratch(tag: &str) -> PathBuf {
 #[test]
 fn issue_1738_a_png_is_accepted_and_its_declared_size_is_returned() {
     let mut budget = PlotImageBudget::new();
-    assert_eq!(
-        budget.load("logo.png", &png_declaring(300, 200)).unwrap(),
-        (300, 200)
-    );
+    assert_eq!(budget.load(&png_declaring(300, 200)).unwrap(), (300, 200));
 }
 
 #[test]
 fn issue_1738_a_file_over_the_byte_cap_is_plot_file_too_large() {
     let mut budget = PlotImageBudget::new();
     let err = budget
-        .load("big.png", &vec![0u8; MAX_PLOT_IMAGE_BYTES + 1])
+        .load(&vec![0u8; MAX_PLOT_IMAGE_BYTES + 1])
         .unwrap_err();
     assert_eq!(err.code(), "plot-file-too-large", "{err:?}");
 }
@@ -71,9 +68,7 @@ fn issue_1738_a_file_over_the_byte_cap_is_plot_file_too_large() {
 #[test]
 fn issue_1738_bytes_that_are_no_image_are_plot_file_unrecognised() {
     let mut budget = PlotImageBudget::new();
-    let err = budget
-        .load("notes.txt", b"not an image at all")
-        .unwrap_err();
+    let err = budget.load(b"not an image at all").unwrap_err();
     assert_eq!(err, PlotFileError::Unrecognised);
     assert_eq!(err.code(), "plot-file-unrecognised");
 }
@@ -82,9 +77,7 @@ fn issue_1738_bytes_that_are_no_image_are_plot_file_unrecognised() {
 fn issue_1738_an_image_over_the_pixel_cap_is_refused_before_it_is_decoded() {
     let mut budget = PlotImageBudget::new();
     let side = 8192; // 64 Mi pixels is 8192 x 8192, one more row is over
-    let err = budget
-        .load("huge.png", &png_declaring(side, side + 1))
-        .unwrap_err();
+    let err = budget.load(&png_declaring(side, side + 1)).unwrap_err();
     assert_eq!(err.code(), "plot-file-too-many-pixels", "{err:?}");
     assert!(u64::from(side) * u64::from(side) <= MAX_PLOT_IMAGE_PIXELS);
 }
@@ -95,7 +88,7 @@ fn issue_1738_the_pixels_of_all_the_images_are_held_to_a_total() {
     let each = png_declaring(8000, 7000); // 56 M pixels, five of them pass 256 Mi
     let mut accepted = 0u64;
     let err = loop {
-        match budget.load("a.png", &each) {
+        match budget.load(&each) {
             Ok(_) => accepted += 56_000_000,
             Err(e) => break e,
         }
@@ -112,9 +105,9 @@ fn issue_1738_the_pixels_of_all_the_images_are_held_to_a_total() {
 fn issue_1738_a_refused_image_charges_nothing() {
     let mut budget = PlotImageBudget::new();
     for _ in 0..3 {
-        budget.load("x.png", b"junk").unwrap_err();
+        budget.load(b"junk").unwrap_err();
     }
-    assert!(budget.load("ok.png", &png_declaring(8000, 7000)).is_ok());
+    assert!(budget.load(&png_declaring(8000, 7000)).is_ok());
 }
 
 #[test]

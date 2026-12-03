@@ -96,7 +96,6 @@ pub const MAX_PLOT_IMAGES_TOTAL_PIXELS: u64 = 256 << 20;
 
 /// What a run's image files have used of the byte and pixel budgets (#1738).
 #[derive(Debug, Default)]
-#[allow(dead_code)] // the stub reads neither field until the fix
 pub struct PlotImageBudget {
     bytes: usize,
     pixels: u64,
@@ -116,9 +115,31 @@ impl PlotImageBudget {
     ///
     /// [`PlotFileError`] with `plot-file-too-large`, `plot-file-unrecognised` or
     /// `plot-file-too-many-pixels`; nothing is charged for an image that is refused.
-    pub fn load(&mut self, name: &str, bytes: &[u8]) -> Result<(u32, u32), PlotFileError> {
-        let _ = (name, bytes);
-        Err(PlotFileError::Unrecognised)
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(u32, u32), PlotFileError> {
+        if bytes.len() > MAX_PLOT_IMAGE_BYTES {
+            return Err(PlotFileError::TooLarge(bytes.len()));
+        }
+        let total = self.bytes.saturating_add(bytes.len());
+        if total > MAX_PLOT_IMAGES_TOTAL_BYTES {
+            return Err(PlotFileError::TooLarge(total));
+        }
+        let decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|_| PlotFileError::Unrecognised)?
+            .into_decoder()
+            .map_err(|_| PlotFileError::Unrecognised)?;
+        let (w, h) = image::ImageDecoder::dimensions(&decoder);
+        let pixels = u64::from(w) * u64::from(h);
+        if w == 0 || h == 0 || pixels > MAX_PLOT_IMAGE_PIXELS {
+            return Err(PlotFileError::TooManyPixels(pixels));
+        }
+        let all = self.pixels.saturating_add(pixels);
+        if all > MAX_PLOT_IMAGES_TOTAL_PIXELS {
+            return Err(PlotFileError::TooManyPixels(all));
+        }
+        self.bytes = total;
+        self.pixels = all;
+        Ok((w, h))
     }
 }
 

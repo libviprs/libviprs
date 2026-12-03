@@ -129,7 +129,15 @@ fn validate(which: PlotDefaultFile, bytes: &[u8]) -> Result<(), PlotDefaultsErro
             }
             Pc3File::Binary(_) => return Err(PlotDefaultsError::NoDevice),
         },
-        PlotDefaultFile::Images => {}
+        // The path of a directory: absolute, text, no NUL, and short enough to be one.
+        PlotDefaultFile::Images => {
+            let unreadable = |why: &str| PlotDefaultsError::Unreadable(why.to_owned());
+            let text =
+                std::str::from_utf8(bytes).map_err(|_| unreadable("the path is not text"))?;
+            if text.len() > 4096 || text.contains('\0') || !Path::new(text).is_absolute() {
+                return Err(unreadable("the images directory is not an absolute path"));
+            }
+        }
     }
     Ok(())
 }
