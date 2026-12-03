@@ -17,12 +17,7 @@ use super::{OPENED_BYTES_PER_SOURCE_BYTE, PvecConvertError};
 use crate::cad::plot_files::PlotFileError;
 use crate::cad::support_files::{Lookup, SupportDir};
 use crate::cad::{CadSource, ItemHandle};
-use crate::pvec::{
-    Annotation, DwgProvider, EntityCursor, EntityFacts, EntityScope, ImageFrame, InsertClip,
-    InstancePath, LayerState, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState,
-    OleFrame, ProviderCaps, ProviderError, RawEntity, RawGeometry, SourceFact, SourceUnit,
-    TextStyleRef, ViewportEntity, XrefAttachment,
-};
+use crate::pvec::{Annotation, DwgProvider, EntityCursor, EntityFacts, EntityScope, ImageFrame, InsertClip, InstancePath, LayerState, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState, OleFrame, ProviderCaps, ProviderError, RawEntity, RawGeometry, SourceFact, SourceUnit, TextStyleRef, UnderlayFact, ViewportEntity, XrefAttachment};
 
 /// What a conversion learned about its xrefs, for the report.
 #[derive(Debug, Default)]
@@ -610,6 +605,10 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
 
     fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
         self.host.text_background(handle)
+    }
+
+    fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
+        self.host.underlay(handle)
     }
 
     fn layers(&self) -> Result<Vec<LayerState>, ProviderError> {
