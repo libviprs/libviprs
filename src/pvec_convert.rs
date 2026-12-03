@@ -3124,6 +3124,7 @@ impl<'a> PvecConversion<'a> {
                 let mut pending: Option<Body> = None;
                 // The text run carries an MTEXT background mask (#1743): its fill has no edge of its own.
                 let mut mask_here = false;
+                let mut mask_paper = false;
                 // Texts and fills are two choices (#1624): a class whose choice is off stays
                 // unmapped and says so, so a caller that asked for one never gets the other. A
                 // MULTILEADER's or TOLERANCE's text is a text too, and so is a DIMENSION's when it
@@ -3248,6 +3249,7 @@ impl<'a> PvecConversion<'a> {
                                         // black box would hide its own text.
                                         let paper = colour.is_none() || table.is_none();
                                         mask_here = true;
+                                        mask_paper = paper;
                                         text_mask(&a, scale, colour.filter(|_| !paper))
                                     })
                                     .or_else(|| {
@@ -3693,8 +3695,11 @@ impl<'a> PvecConversion<'a> {
                                 Body::Text(lines) => texts.extend(mine.into_iter().zip(lines)),
                                 Body::Fill(mut f) => {
                                     // Only the mask is the paper's; a hatch's pattern after its
-                                    // background fill is an ordinary fill (#1763).
-                                    f.background = std::mem::take(&mut mask_here);
+                                    // background fill is an ordinary fill (#1763), and a hatch's
+                                    // background colour is never the paper (#1777).
+                                    let mask = std::mem::take(&mut mask_here);
+                                    f.background = mask;
+                                    f.paper = mask && mask_paper;
                                     fills.push((mine, f));
                                 }
                                 Body::Runs(_) => {}
@@ -3704,11 +3709,7 @@ impl<'a> PvecConversion<'a> {
                     Some(Body::Fill(mut f)) => {
                         // A wipeout blanks in the paper colour: no table maps it (#1743).
                         f.background = raw.provenance.class_name == "WIPEOUT";
-                        if f.background
-                            && !picture_notes.iter().any(|n| n == "wipeout-as-paper-colour")
-                        {
-                            picture_notes.push("wipeout-as-paper-colour".to_owned());
-                        }
+                        f.paper = f.background;
                         // The plot style table's colour and screening for the fill's ACI, as a stroke
                         // gets them: a table that plots ACI 9 black plots a fill in ACI 9 black (#1670).
                         if let (Some(t), Some(LeafPaint::Colour(SourceColour::Aci(aci)))) = (

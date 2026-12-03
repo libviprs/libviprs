@@ -953,7 +953,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1763 adds 9: the `tests/pvec_1763_frame_dimtfill_hatchbg.rs` cells that plot a drawing into a temp dir. It said 1752 before this line moved.
 /// The underlay gaps (#1742) add 11: the `tests/pvec_1742_underlay_gaps.rs` cells that plot a drawing with an underlay directory in a temp dir. It said 1761 before this line moved.
 /// #1776 adds 7: the `tests/pvec_1750_pvec_links.rs` cells that convert a drawing with hyperlinks in a temp dir. It said 1772 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1779;
+/// #1777 adds 6: the `tests/pvec_1743_background_marker.rs` cells that convert or plot a drawing with a wipeout in a temp dir. It said 1779 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1785;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {
