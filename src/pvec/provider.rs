@@ -855,6 +855,18 @@ pub struct UnderlayFact {
     pub clip_inverted: bool,
 }
 
+/// An XCLIP boundary (#1741): the polygon an INSERT's block is cut to, in the block definition's own
+/// coordinates (a two point rectangle is already four corners). An inverted clip is stored as the
+/// polygon to keep, so it is the same shape.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct InsertClip {
+    /// The boundary vertices, at least three.
+    pub boundary: Vec<[f64; 2]>,
+    /// The clip also has a front or back plane, which a plan ignores.
+    pub planes_ignored: bool,
+}
+
 /// What an `OLE2FRAME` carries to draw (#1705): the two corners of the frame and the picture the
 /// application cached for display. A linked object has its cached picture and nothing else: the
 /// linked file is never opened.
@@ -1478,6 +1490,32 @@ pub trait DwgProvider {
         Err(ProviderError::CannotReport(Facet::EntityVisibility))
     }
 
+    /// The background an MTEXT blanks behind its text (#1743): the border scale and the colour, `None`
+    /// for the drawing's own background (the paper). `None` when it has no background fill.
+    ///
+    /// The default says there is none.
+    fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
+        let _ = handle;
+        None
+    }
+
+    /// The draw order the block's ACAD_SORTENTS table gives (#1747): an entity's handle to its sort
+    /// handle. An entity with no entry sorts by its own handle. Empty when the block has no table.
+    ///
+    /// The default says there is none, so a provider that does not read the table draws in handle
+    /// order.
+    ///
+    /// # Errors
+    ///
+    /// [`ProviderError::NoSuchScope`] as for [`entities`](Self::entities).
+    fn sort_handles(
+        &self,
+        scope: &EntityScope,
+    ) -> Result<BTreeMap<ItemHandle, u64>, ProviderError> {
+        let _ = scope;
+        Ok(BTreeMap::new())
+    }
+
     /// Every viewport entity of every paper layout, in storage order.
     ///
     /// The default says the provider cannot report them.
@@ -1605,6 +1643,38 @@ pub trait DwgProvider {
     fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
         let _ = handle;
         None
+    }
+
+    /// Whether the drawing keeps the layer state of its xrefs (`VISRETAIN` 1, the default): then a
+    /// layer row `XREF|LAYER` of this drawing is what a plot shows, and with 0 the xref file's own row
+    /// is (#1741).
+    fn retains_xref_layer_state(&self) -> bool {
+        true
+    }
+
+    /// The XCLIP boundary of the INSERT with this handle, or `None` for an INSERT with none or a
+    /// clip that is switched off (#1741). The default has none.
+    fn insert_clip(&self, handle: ItemHandle) -> Option<InsertClip> {
+        let _ = handle;
+        None
+    }
+
+    /// Whether any INSERT of the drawing carries an XCLIP boundary, so a consumer that has to cut
+    /// to it knows to look (#1741). The default says no.
+    fn has_insert_clips(&self) -> bool {
+        false
+    }
+
+    /// `XCLIPFRAME`: 0 draws no clip frame, 1 draws and plots it, 2 draws it and does not plot
+    /// it (#1741). The default is 0.
+    fn xclip_frame(&self) -> u8 {
+        0
+    }
+
+    /// The file paths the drawing's image definitions carry, verbatim and in no particular order
+    /// (#1746). A definition counts whether or not an entity uses it. The default has none.
+    fn image_files(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// The frame and cached picture of the `OLE2FRAME` entity with this handle, or `None` for any

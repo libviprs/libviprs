@@ -1,18 +1,18 @@
 //! A PDF underlay drawn as the strokes of the page it names (#1742).
 //!
-//! The page is read from the directory the caller gave, by the last component of the path the drawing
-//! stores, through the PDF vector reader and its limits. Each stroked path becomes a polyline (a Bezier
-//! is cut into 12 chords) in the plane of the underlay entity, with the entity's own colour and
+//! The page is read from the directory the caller gave, by the tail of the path the drawing stores
+//! (the shared lookup of #1746), through the PDF vector reader and its limits. Each stroked path
+//! becomes a polyline (a Bezier is cut into 12 chords) in the plane of the underlay entity, with the entity's own colour and
 //! lineweight: the page's own stroke colours are not carried. A point of the page lands at
 //! `insertion + R(rotation) * (scale * point)`, so a scale of 1 is one PDF point to a drawing unit and
 //! the scale AutoCAD stores already holds the unit conversion. The clip, in page units, keeps what is
 //! inside it (or outside, when it is inverted). A path that only fills, and the page's images and
 //! text, are not drawn, and the sheet says so.
 
-use std::fs;
 use std::path::Path;
 
-use super::dwg_image::locate;
+use super::dwg_image::MAX_FILE_BYTES;
+use crate::cad::support_files::{Lookup, SupportDir};
 use crate::pvec::{
     PdfPathSegment, PdfVectorError, PdfVectorLimits, RawGeometry, RawVertex, UnderlayFact,
     extract_page_paths_from_bytes,
@@ -113,8 +113,15 @@ pub(super) fn draw(
     map: [f64; 6],
 ) -> Result<Drawn, Refused> {
     let dir = dir.ok_or(Refused::NotFound)?;
-    let (file, _) = locate(dir, &fact.file_name).map_err(|_| Refused::NotFound)?;
-    let bytes = fs::read(&file).map_err(|_| Refused::Unreadable)?;
+    // The shared lookup of #1746: the tail of the stored path under `dir`, case ignored, confined
+    // to `dir`.
+    let mut support = SupportDir::open(dir).map_err(|_| Refused::NotFound)?;
+    let Ok(Lookup::Found(found)) = support.lookup(&fact.file_name, None) else {
+        return Err(Refused::NotFound);
+    };
+    let bytes = support
+        .read(&found, MAX_FILE_BYTES as usize)
+        .map_err(|_| Refused::Unreadable)?;
     let digits: String = fact.page.chars().filter(char::is_ascii_digit).collect();
     let page = digits
         .parse::<usize>()

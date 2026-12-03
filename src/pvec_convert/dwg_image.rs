@@ -17,16 +17,15 @@
 //!   spec text on hand that settles it, so it wants checking against a drawing with an off-centre clip. A pixel is kept when its centre is inside the boundary (outside it for an
 //!   inverted clip), inside the box the conversion cuts to and inside the viewport's polygon. A kept
 //!   area that is a pixel rectangle only sets `visible_box`; anything else is baked into alpha.
-//! * The file is looked up by the last component of the path the drawing carries, in the directory
-//!   the caller gave and nowhere else, ASCII case ignored when the exact name is not there.
+//! * The file is looked up by the tail of the path the drawing carries, in the directory the caller
+//!   gave and nowhere else (`cad::support_files`, #1746).
 //! * What is not carried: brightness, contrast, fade and the bitonal transparency flag.
 
-use std::fs;
 use std::io::Cursor;
-use std::path::Path;
 
 use ::image::{DynamicImage, ImageDecoder, ImageReader, Limits};
 
+use crate::cad::support_files::{Lookup, SupportDir};
 use crate::pixel::PixelFormat;
 use crate::planner::{Layout, PyramidPlanner};
 use crate::pvec::{ImageFrame, Point3};
@@ -44,9 +43,9 @@ pub(super) const MAX_TOTAL_PIXELS: u64 = 256 << 20;
 /// The most memory the decoder may allocate for one image, bytes.
 const MAX_ALLOC: u64 = 1 << 30;
 /// The largest file read.
-const MAX_FILE_BYTES: u64 = 256 << 20;
+pub(super) const MAX_FILE_BYTES: u64 = 256 << 20;
 
-/// The pyramid of `frame`'s picture read from `dir`, or why the image is not placed. `map` is the
+/// The pyramid of `frame`'s picture read from the support directory, or why the image is not placed. `map` is the
 /// leaf's map from block space into the artifact's frame; `clip_box` and `ring` are what the
 /// conversion cuts to there (the sheet or a viewport's rectangle, and its polygon). `max_pixels` is
 /// what this image may have: the per-image cap, or what is left of the conversion's total. The size
@@ -54,7 +53,7 @@ const MAX_FILE_BYTES: u64 = 256 << 20;
 pub(super) fn place(
     frame: &ImageFrame,
     map: impl Fn(Point3) -> [f64; 2],
-    dir: &Path,
+    support: &mut SupportDir,
     clip_box: Option<[f64; 4]>,
     ring: Option<&[[f64; 2]]>,
     max_pixels: u64,
@@ -62,7 +61,7 @@ pub(super) fn place(
     if !frame.visible {
         return Err("its display is switched off".to_owned());
     }
-    let picture = read(dir, &frame.file_name, max_pixels.min(MAX_PIXELS))?;
+    let picture = read(support, &frame.file_name, max_pixels.min(MAX_PIXELS))?;
     place_picture(frame, picture, map, clip_box, ring)
 }
 
@@ -249,50 +248,20 @@ fn adjusted(picture: DynamicImage, frame: &ImageFrame) -> DynamicImage {
     }
 }
 
-/// The picture the drawing's path names, from `dir` by its last component. The file has to resolve,
-/// symlinks followed, to a regular file inside `dir`, and its header size has to be within
-/// `max_pixels` before anything is decoded.
-fn read(dir: &Path, path: &str, max_pixels: u64) -> Result<DynamicImage, String> {
-    let (file, name) = locate(dir, path)?;
-    let bytes = fs::read(&file).map_err(|e| format!("{name}: {e}"))?;
-    decode(bytes, &name, max_pixels)
-}
-
-/// The file the drawing's `path` names, by its last component, in `dir` and nowhere else (#1742). It has
-/// to resolve, symlinks followed, to a regular file inside `dir` and be within the size limit; the name
-/// comes back with it.
-pub(super) fn locate(dir: &Path, path: &str) -> Result<(std::path::PathBuf, String), String> {
+/// The picture the drawing's path names, found in the support directory by the shared lookup
+/// (#1746): the tail of the stored path, case ignored, confined to the directory. The header size has
+/// to be within `max_pixels` before anything is decoded.
+fn read(support: &mut SupportDir, path: &str, max_pixels: u64) -> Result<DynamicImage, String> {
     let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
-    if name.is_empty() || name == "." || name == ".." || name.contains('\0') {
-        return Err(format!("the path {path:?} names no file"));
-    }
-    let root = fs::canonicalize(dir).map_err(|e| format!("the image directory: {e}"))?;
-    let exact = dir.join(name);
-    let found = if fs::symlink_metadata(&exact).is_ok() {
-        exact
-    } else {
-        fs::read_dir(dir)
-            .map_err(|e| format!("{name} is not in the image directory ({e})"))?
-            .filter_map(Result::ok)
-            .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
-            .map(|e| e.path())
-            .ok_or_else(|| format!("{name} is not in the image directory"))?
+    let found = match support.lookup(path, None).map_err(|e| e.to_string())? {
+        Lookup::Found(f) => f,
+        Lookup::NotFound => return Err(format!("{name} is not in the image directory")),
+        Lookup::Refused(note) => return Err(note),
     };
-    let file = fs::canonicalize(&found).map_err(|e| format!("{name}: {e}"))?;
-    if !file.starts_with(&root) {
-        return Err(format!("{name} resolves outside the image directory"));
-    }
-    let meta = fs::metadata(&file).map_err(|e| format!("{name}: {e}"))?;
-    if !meta.is_file() {
-        return Err(format!("{name} is not a regular file"));
-    }
-    if meta.len() > MAX_FILE_BYTES {
-        return Err(format!(
-            "{name} is {} bytes, over the {MAX_FILE_BYTES} limit",
-            meta.len()
-        ));
-    }
-    Ok((file, name.to_owned()))
+    let bytes = support
+        .read(&found, MAX_FILE_BYTES as usize)
+        .map_err(|e| format!("{name}: {e}"))?;
+    decode(bytes, name, max_pixels)
 }
 
 /// The picture in `bytes`, whose header size is checked against `max_pixels` before a pixel is
