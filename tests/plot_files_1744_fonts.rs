@@ -60,7 +60,9 @@ fn the_fonts_directory_is_a_stored_default() {
     let fonts = scratch("default-fonts");
     let text = fonts.to_str().unwrap().as_bytes().to_vec();
     plot_defaults::store(&cfg, PlotDefaultFile::Fonts, &text).unwrap();
-    let back = plot_defaults::load(&cfg, PlotDefaultFile::Fonts).unwrap().unwrap();
+    let back = plot_defaults::load(&cfg, PlotDefaultFile::Fonts)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         PathBuf::from(String::from_utf8(back).unwrap()),
         fs::canonicalize(&fonts).unwrap()
@@ -91,7 +93,10 @@ fn pc3_with_pmp(name: &str) -> PlotDevice {
 
 #[test]
 fn a_pc3_that_names_a_pmp_gives_its_bare_file_name() {
-    assert_eq!(pc3_with_pmp("HP DesignJet.pmp").pmp.as_deref(), Some("HP DesignJet.pmp"));
+    assert_eq!(
+        pc3_with_pmp("HP DesignJet.pmp").pmp.as_deref(),
+        Some("HP DesignJet.pmp")
+    );
 }
 
 #[test]

@@ -1490,11 +1490,15 @@ fn shx_run(
             }
             let points: Vec<[f64; 2]> = match stroke.arc {
                 Some(a) if a.radius.is_finite() && a.sweep.is_finite() => {
-                    let n = ((a.sweep.abs() / (std::f64::consts::PI / 16.0)).ceil() as usize).clamp(1, 64);
+                    let n = ((a.sweep.abs() / (std::f64::consts::PI / 16.0)).ceil() as usize)
+                        .clamp(1, 64);
                     (0..=n)
                         .map(|i| {
                             let t = a.start_angle + a.sweep * i as f64 / n as f64;
-                            [cursor + a.center[0] + a.radius * t.cos(), a.center[1] + a.radius * t.sin()]
+                            [
+                                cursor + a.center[0] + a.radius * t.cos(),
+                                a.center[1] + a.radius * t.sin(),
+                            ]
                         })
                         .collect()
                 }
@@ -1777,7 +1781,11 @@ impl PdfOut {
             w.write_all(face.bytes()).map_err(publish_io)
         })?;
         let ([x0, y0, x1, y1], ascent, descent, cap) = face.metrics();
-        let base = format!("AAAAA{}+{}", (b'B' + (key % 24) as u8) as char, if name.is_empty() { "Font" } else { name });
+        let base = format!(
+            "AAAAA{}+{}",
+            (b'B' + (key % 24) as u8) as char,
+            if name.is_empty() { "Font" } else { name }
+        );
         let descriptor = self
             .object(&format!(
                 "<< /Type /FontDescriptor /FontName /{base} /Flags 32 /FontBBox [{x0} {y0} {x1} {y1}] \

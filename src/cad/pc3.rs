@@ -271,7 +271,11 @@ impl Pc3 {
                 Value::Object(members) => members.iter().find_map(|(k, v)| match v {
                     Value::Str(s) if k.to_ascii_lowercase().contains("pmp") && !s.is_empty() => {
                         let path = unescape(s);
-                        let bare = path.rsplit(['\\', '/']).next().unwrap_or_default().to_owned();
+                        let bare = path
+                            .rsplit(['\\', '/'])
+                            .next()
+                            .unwrap_or_default()
+                            .to_owned();
                         (!bare.is_empty()).then_some(bare)
                     }
                     _ => find(v, depth + 1),

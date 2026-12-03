@@ -213,8 +213,14 @@ pub(crate) fn collect<P: DwgProvider>(
 /// Adds the font files the drawing's text styles name to `out`, looked up in `fonts` (#1744). Every
 /// style of the style table is listed, used or not. Nothing is looked up, and no note is made, when
 /// no directory was given.
-pub(crate) fn fonts_of<P: DwgProvider>(provider: &P, fonts: Option<&Path>, out: &mut PlotReferences) {
-    use crate::cad::plot_files::{MAX_PLOT_FONT_BYTES, MAX_PLOT_FONTS, load_shx_font, load_truetype};
+pub(crate) fn fonts_of<P: DwgProvider>(
+    provider: &P,
+    fonts: Option<&Path>,
+    out: &mut PlotReferences,
+) {
+    use crate::cad::plot_files::{
+        MAX_PLOT_FONT_BYTES, MAX_PLOT_FONTS, load_shx_font, load_truetype,
+    };
     let mut wanted: BTreeSet<(SupportKind, String)> = BTreeSet::new();
     for s in provider.text_style_table() {
         let (primary, truetype) = if !s.font_file.trim().is_empty() {
@@ -227,9 +233,16 @@ pub(crate) fn fonts_of<P: DwgProvider>(provider: &P, fonts: Option<&Path>, out: 
             continue;
         };
         let shx = |n: &str| {
-            if named(n).contains('.') { n.to_owned() } else { format!("{n}.shx") }
+            if named(n).contains('.') {
+                n.to_owned()
+            } else {
+                format!("{n}.shx")
+            }
         };
-        wanted.insert((SupportKind::Font, if truetype { primary } else { shx(&primary) }));
+        wanted.insert((
+            SupportKind::Font,
+            if truetype { primary } else { shx(&primary) },
+        ));
         if !truetype && !s.big_font_file.trim().is_empty() {
             wanted.insert((SupportKind::BigFont, shx(s.big_font_file.trim())));
         }
@@ -262,13 +275,16 @@ pub(crate) fn fonts_of<P: DwgProvider>(provider: &P, fonts: Option<&Path>, out: 
                 Ok(Lookup::Found(found)) => {
                     notes.extend(found.ambiguous.clone());
                     file.resolved = Some(found.path().to_path_buf());
-                    file.error = dir.read(&found, MAX_PLOT_FONT_BYTES).and_then(|bytes| {
-                        if path.to_ascii_lowercase().ends_with(".ttf") {
-                            load_truetype(&bytes).map(|_| ())
-                        } else {
-                            load_shx_font(&bytes).map(|_| ())
-                        }
-                    }).err();
+                    file.error = dir
+                        .read(&found, MAX_PLOT_FONT_BYTES)
+                        .and_then(|bytes| {
+                            if path.to_ascii_lowercase().ends_with(".ttf") {
+                                load_truetype(&bytes).map(|_| ())
+                            } else {
+                                load_shx_font(&bytes).map(|_| ())
+                            }
+                        })
+                        .err();
                 }
             },
         }

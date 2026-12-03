@@ -81,7 +81,12 @@ impl FontSet {
     }
 
     /// Looks `stored` up and loads it (`None` and a note when it is not there).
-    fn load(&mut self, stored: &str, truetype: bool, near_note: Option<String>) -> Result<Option<&Loaded>, PlotFileError> {
+    fn load(
+        &mut self,
+        stored: &str,
+        truetype: bool,
+        near_note: Option<String>,
+    ) -> Result<Option<&Loaded>, PlotFileError> {
         let key = format!("{}:{}", u8::from(truetype), stored.to_ascii_lowercase());
         if !self.loaded.contains_key(&key) {
             if self.loaded.len() >= MAX_PLOT_FONTS {
@@ -97,14 +102,14 @@ impl FontSet {
                         let n = self.next_face;
                         self.next_face += 1;
                         {
-                        let stem: String = bare(stored)
-                            .rsplit_once('.')
-                            .map_or(bare(stored), |(s, _)| s)
-                            .chars()
-                            .filter(char::is_ascii_alphanumeric)
-                            .collect();
-                        Loaded::TrueType(n, Arc::new(load_truetype(&bytes)?), stem)
-                    }
+                            let stem: String = bare(stored)
+                                .rsplit_once('.')
+                                .map_or(bare(stored), |(s, _)| s)
+                                .chars()
+                                .filter(char::is_ascii_alphanumeric)
+                                .collect();
+                            Loaded::TrueType(n, Arc::new(load_truetype(&bytes)?), stem)
+                        }
                     } else {
                         Loaded::Shx(Arc::new(load_shx_font(&bytes)?))
                     })
@@ -173,7 +178,11 @@ impl FontSet {
                     None
                 } else {
                     let b = style.big_font_file.trim();
-                    let b = if b.to_ascii_lowercase().ends_with(".shx") { b.to_owned() } else { format!("{b}.shx") };
+                    let b = if b.to_ascii_lowercase().ends_with(".shx") {
+                        b.to_owned()
+                    } else {
+                        format!("{b}.shx")
+                    };
                     let miss = format!("big-font-not-found {}", bare(&b));
                     match self.load(&b, false, Some(miss))? {
                         Some(Loaded::Shx(f)) => Some(f.clone()),
@@ -193,4 +202,3 @@ impl FontSet {
         }
     }
 }
-

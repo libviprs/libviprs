@@ -4100,7 +4100,8 @@ impl<'a> PvecConversion<'a> {
                     annotation_streams(&texts, &fills, &open.source_ids)
                         .map_err(PvecConvertError::Components)?;
                 *hatch_patterns.borrow_mut() = patterns;
-                *text_faces.borrow_mut() = crate::pvec::components::text_faces(&texts, &open.source_ids);
+                *text_faces.borrow_mut() =
+                    crate::pvec::components::text_faces(&texts, &open.source_ids);
                 *hatch_backgrounds.borrow_mut() = anchors.2.clone();
                 // A link names the artifact's entities by place: the writer's order is the way back.
                 let place: BTreeMap<EntityId, u32> = open

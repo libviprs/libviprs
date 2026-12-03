@@ -78,7 +78,8 @@ fn drawing(styles: &[TextStyle]) -> Vec<u8> {
     layout.paper_size = "USER_(420.00_x_297.00_MM)".into();
     for (n, s) in styles.iter().enumerate() {
         doc.text_styles.add(s.clone()).unwrap();
-        let mut t = Text::with_value("LL", Vector3::new(20.0, 20.0 + 40.0 * n as f64, 0.0)).with_height(10.0);
+        let mut t = Text::with_value("LL", Vector3::new(20.0, 20.0 + 40.0 * n as f64, 0.0))
+            .with_height(10.0);
         t.style = s.name.clone();
         doc.add_entity_to_layout(EntityType::Text(t), "A3").unwrap();
     }
@@ -110,7 +111,9 @@ fn ops(pdf: &Path) -> Vec<Operation> {
 }
 
 fn real(o: &lopdf::Object) -> f64 {
-    o.as_float().map(f64::from).unwrap_or_else(|_| o.as_i64().unwrap() as f64)
+    o.as_float()
+        .map(f64::from)
+        .unwrap_or_else(|_| o.as_i64().unwrap() as f64)
 }
 
 /// The paths of the page as lists of points (moves start one, lines extend it).
@@ -152,7 +155,11 @@ fn issue_1744_shx_text_is_drawn_as_strokes_from_the_fonts_directory() {
     let (out, pdf) = plot("strokes", &bytes, Some(&dir));
     let out = out.unwrap();
     let o = ops(&pdf);
-    assert_eq!(count(&o, "BT"), 0, "no text is shown, the glyphs are strokes");
+    assert_eq!(
+        count(&o, "BT"),
+        0,
+        "no text is shown, the glyphs are strokes"
+    );
     assert_eq!(count(&o, "Tj"), 0);
     // A capital 10 mm high: the up stroke is 10 mm and the stroke across 5 mm, for each of the two letters.
     let up_across: Vec<_> = paths(&o)
@@ -167,8 +174,15 @@ fn issue_1744_shx_text_is_drawn_as_strokes_from_the_fonts_directory() {
         .collect();
     assert_eq!(up_across.len(), 2, "two letters: {:?}", paths(&o));
     // The second letter starts one advance (5 mm) after the first.
-    assert!(near(up_across[1][0][0] - up_across[0][0][0], 5.0 * PT_PER_MM));
-    assert!(!out.notes.iter().any(|n| n.starts_with("font-substituted")), "{:?}", out.notes);
+    assert!(near(
+        up_across[1][0][0] - up_across[0][0][0],
+        5.0 * PT_PER_MM
+    ));
+    assert!(
+        !out.notes.iter().any(|n| n.starts_with("font-substituted")),
+        "{:?}",
+        out.notes
+    );
 }
 
 #[test]
@@ -178,9 +192,17 @@ fn issue_1744_a_missing_shx_is_set_in_the_built_in_face_and_noted() {
     let dir = fonts_dir("missing");
     let (out, pdf) = plot("missing", &bytes, Some(&dir));
     let out = out.unwrap();
-    assert!(out.notes.contains(&"font-substituted gone.shx".to_string()), "{:?}", out.notes);
+    assert!(
+        out.notes.contains(&"font-substituted gone.shx".to_string()),
+        "{:?}",
+        out.notes
+    );
     let o = ops(&pdf);
-    assert_eq!(count(&o, "Tj"), 1, "the text is still there, in the built-in face");
+    assert_eq!(
+        count(&o, "Tj"),
+        1,
+        "the text is still there, in the built-in face"
+    );
 }
 
 #[test]
@@ -189,7 +211,11 @@ fn issue_1744_without_a_fonts_directory_nothing_changes() {
     let bytes = drawing(&[style("S1", "tiny.shx", "")]);
     let (out, pdf) = plot("nodir", &bytes, None);
     let out = out.unwrap();
-    assert!(!out.notes.iter().any(|n| n.starts_with("font-substituted")), "{:?}", out.notes);
+    assert!(
+        !out.notes.iter().any(|n| n.starts_with("font-substituted")),
+        "{:?}",
+        out.notes
+    );
     assert_eq!(count(&ops(&pdf), "Tj"), 1);
 }
 
@@ -200,7 +226,12 @@ fn issue_1744_a_missing_big_font_is_noted_and_the_primary_font_still_draws() {
     let dir = fonts_dir("bigmissing");
     let (out, pdf) = plot("bigmissing", &bytes, Some(&dir));
     let out = out.unwrap();
-    assert!(out.notes.contains(&"big-font-not-found bigf.shx".to_string()), "{:?}", out.notes);
+    assert!(
+        out.notes
+            .contains(&"big-font-not-found bigf.shx".to_string()),
+        "{:?}",
+        out.notes
+    );
     assert_eq!(count(&ops(&pdf), "Tj"), 0);
 }
 
@@ -242,7 +273,11 @@ fn issue_1744_a_truetype_style_embeds_the_face_from_the_directory() {
     fs::copy("fonts/LibviprsLatin-Regular.ttf", dir.join("arial.ttf")).unwrap();
     let (out, pdf) = plot("ttf", &bytes, Some(&dir));
     let out = out.unwrap();
-    assert!(!out.notes.iter().any(|n| n.starts_with("font-substituted")), "{:?}", out.notes);
+    assert!(
+        !out.notes.iter().any(|n| n.starts_with("font-substituted")),
+        "{:?}",
+        out.notes
+    );
     let o = ops(&pdf);
     assert_eq!(count(&o, "Tj"), 1);
     let doc = Document::load(&pdf).unwrap();
@@ -250,7 +285,8 @@ fn issue_1744_a_truetype_style_embeds_the_face_from_the_directory() {
     let fonts = doc.get_page_fonts(id).unwrap();
     assert_eq!(fonts.len(), 1);
     let font = fonts.values().next().unwrap();
-    let base = String::from_utf8_lossy(font.get(b"BaseFont").unwrap().as_name().unwrap()).into_owned();
+    let base =
+        String::from_utf8_lossy(font.get(b"BaseFont").unwrap().as_name().unwrap()).into_owned();
     assert!(base.ends_with("arial"), "{base}");
     let descriptor = doc
         .get_dictionary(font.get(b"FontDescriptor").unwrap().as_reference().unwrap())
@@ -265,49 +301,84 @@ fn issue_1744_a_missing_truetype_face_is_noted() {
     let dir = scratch("ttfgone");
     let (out, pdf) = plot("ttfgone", &bytes, Some(&dir));
     let out = out.unwrap();
-    assert!(out.notes.contains(&"font-substituted arial.ttf".to_string()), "{:?}", out.notes);
+    assert!(
+        out.notes
+            .contains(&"font-substituted arial.ttf".to_string()),
+        "{:?}",
+        out.notes
+    );
     assert_eq!(count(&ops(&pdf), "Tj"), 1);
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1744_references_lists_the_fonts_and_where_each_was_found() {
-    let bytes = drawing(&[style("S1", "tiny.shx", "bigf.shx"), style("S2", "gone.shx", "")]);
+    let bytes = drawing(&[
+        style("S1", "tiny.shx", "bigf.shx"),
+        style("S2", "gone.shx", ""),
+    ]);
     let dir = fonts_dir("refs");
     let dest = dir.join("x.pdf");
     let p = PdfPlot::new(CadSource::Bytes(&bytes), &dest).fonts(&dir);
     let r = p.references().unwrap();
-    let font = |name: &str| r.files.iter().find(|f| f.stored == name).unwrap_or_else(|| panic!("{name}: {:?}", r.files));
+    let font = |name: &str| {
+        r.files
+            .iter()
+            .find(|f| f.stored == name)
+            .unwrap_or_else(|| panic!("{name}: {:?}", r.files))
+    };
     assert_eq!(font("tiny.shx").kind, SupportKind::Font);
     assert!(font("tiny.shx").resolved.is_some());
     assert_eq!(font("bigf.shx").kind, SupportKind::BigFont);
     assert!(font("bigf.shx").resolved.is_none());
     assert!(font("gone.shx").resolved.is_none());
-    assert!(r.notes.contains(&"font-substituted gone.shx".to_string()), "{:?}", r.notes);
-    assert!(r.notes.contains(&"big-font-not-found bigf.shx".to_string()), "{:?}", r.notes);
+    assert!(
+        r.notes.contains(&"font-substituted gone.shx".to_string()),
+        "{:?}",
+        r.notes
+    );
+    assert!(
+        r.notes.contains(&"big-font-not-found bigf.shx".to_string()),
+        "{:?}",
+        r.notes
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1744_references_refuses_more_font_files_than_a_plot_takes() {
-    let styles: Vec<TextStyle> = (0..70).map(|n| style(&format!("S{n}"), &format!("f{n}.shx"), "")).collect();
+    let styles: Vec<TextStyle> = (0..70)
+        .map(|n| style(&format!("S{n}"), &format!("f{n}.shx"), ""))
+        .collect();
     let bytes = drawing(&styles);
     let dir = scratch("many");
     let dest = dir.join("x.pdf");
     let p = PdfPlot::new(CadSource::Bytes(&bytes), &dest).fonts(&dir);
     let r = p.references().unwrap();
-    assert_eq!(r.first_error().map(|e| e.code()), Some("plot-file-too-many"));
+    assert_eq!(
+        r.first_error().map(|e| e.code()),
+        Some("plot-file-too-many")
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1744_a_pmp_named_by_the_pc3_is_a_note() {
-    use libviprs::cad::plot_files::{PlotDevice, load_pc3, Pc3File};
+    use libviprs::cad::plot_files::{Pc3File, PlotDevice, load_pc3};
     use libviprs::pvec_convert::PlotSettings;
     let text = String::from_utf8(include_bytes!("../src/cad/default-pdf.pc3").to_vec()).unwrap();
-    let text = text.replacen("\"custom\" :", "\"pmp_file_name\" : \"HP-DesignJet.pmp\",\n  \"custom\" :", 1);
-    let Pc3File::Json(pc3) = load_pc3(text.as_bytes()).unwrap() else { panic!() };
-    let settings = PlotSettings { device: Some(PlotDevice::from_pc3(&pc3).unwrap()), ..PlotSettings::default() };
+    let text = text.replacen(
+        "\"custom\" :",
+        "\"pmp_file_name\" : \"HP-DesignJet.pmp\",\n  \"custom\" :",
+        1,
+    );
+    let Pc3File::Json(pc3) = load_pc3(text.as_bytes()).unwrap() else {
+        panic!()
+    };
+    let settings = PlotSettings {
+        device: Some(PlotDevice::from_pc3(&pc3).unwrap()),
+        ..PlotSettings::default()
+    };
     let bytes = drawing(&[style("S1", "tiny.shx", "")]);
     let dir = scratch("pmp");
     let dest = dir.join("out.pdf");
@@ -318,5 +389,10 @@ fn issue_1744_a_pmp_named_by_the_pc3_is_a_note() {
         .plot_settings(settings)
         .convert_with::<AcadrustProvider>()
         .unwrap();
-    assert!(out.notes.contains(&"pmp-not-read HP-DesignJet.pmp".to_string()), "{:?}", out.notes);
+    assert!(
+        out.notes
+            .contains(&"pmp-not-read HP-DesignJet.pmp".to_string()),
+        "{:?}",
+        out.notes
+    );
 }

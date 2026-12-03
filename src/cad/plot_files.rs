@@ -309,11 +309,15 @@ pub fn load_truetype(bytes: &[u8]) -> Result<TrueTypeFace, PlotFileError> {
     }
     let bad = |why: &str| PlotFileError::Unreadable(format!("TrueType: {why}"));
     let u16_at = |at: usize| -> Option<u16> {
-        bytes.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]]))
+        bytes
+            .get(at..at + 2)
+            .map(|b| u16::from_be_bytes([b[0], b[1]]))
     };
     let i16_at = |at: usize| u16_at(at).map(|v| v as i16);
     let u32_at = |at: usize| -> Option<u32> {
-        bytes.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     };
     let count = usize::from(u16_at(4).ok_or_else(|| bad("no table directory"))?);
     if count > 256 {
@@ -329,7 +333,9 @@ pub fn load_truetype(bytes: &[u8]) -> Result<TrueTypeFace, PlotFileError> {
     let hhea = table(b"hhea").ok_or_else(|| bad("no hhea table"))?;
     let hmtx = table(b"hmtx").ok_or_else(|| bad("no hmtx table"))?;
     let cmap = table(b"cmap").ok_or_else(|| bad("no cmap table"))?;
-    let em = u16_at(head + 18).filter(|e| *e >= 16).ok_or_else(|| bad("bad units per em"))?;
+    let em = u16_at(head + 18)
+        .filter(|e| *e >= 16)
+        .ok_or_else(|| bad("bad units per em"))?;
     let per = |v: i64| v * 1000 / i64::from(em);
     let bbox = [36, 38, 40, 42].map(|o| i16_at(head + o).map_or(0, |v| per(i64::from(v))));
     let ascent = per(i64::from(i16_at(hhea + 4).unwrap_or(0)));
@@ -357,8 +363,12 @@ pub fn load_truetype(bytes: &[u8]) -> Result<TrueTypeFace, PlotFileError> {
     let segs = usize::from(u16_at(sub + 6).ok_or_else(|| bad("cut cmap"))? / 2);
     let glyph_of = |c: u32| -> Option<u32> {
         let c = u16::try_from(c).ok()?;
-        let (ends, starts, deltas, ranges) =
-            (sub + 14, sub + 16 + 2 * segs, sub + 16 + 4 * segs, sub + 16 + 6 * segs);
+        let (ends, starts, deltas, ranges) = (
+            sub + 14,
+            sub + 16 + 2 * segs,
+            sub + 16 + 4 * segs,
+            sub + 16 + 6 * segs,
+        );
         for s in 0..segs {
             if c > u16_at(ends + 2 * s)? {
                 continue;
@@ -386,8 +396,14 @@ pub fn load_truetype(bytes: &[u8]) -> Result<TrueTypeFace, PlotFileError> {
     };
     let widths = (32u32..256)
         .map(|code| {
-            let uni = if (0x80..0xA0).contains(&code) { CP1252_HIGH[(code - 0x80) as usize] } else { code };
-            if uni == 0 { return 0; }
+            let uni = if (0x80..0xA0).contains(&code) {
+                CP1252_HIGH[(code - 0x80) as usize]
+            } else {
+                code
+            };
+            if uni == 0 {
+                return 0;
+            }
             glyph_of(uni).and_then(advance).unwrap_or(0)
         })
         .collect();
