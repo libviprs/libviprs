@@ -2450,8 +2450,7 @@ impl<'a> PvecConversion<'a> {
                             overridden |= cold(parent) && by_override(parent);
                         }
                     }
-                    let frozen =
-                        through_cold || model_layer(&flat_key(f)).is_some_and(|layer| cold(layer));
+                    let frozen = through_cold || model_layer(&flat_key(f)).is_some_and(cold);
                     overridden |= model_layer(&flat_key(f))
                         .is_some_and(|layer| cold(layer) && by_override(layer));
                     if frozen {
@@ -5228,6 +5227,7 @@ impl ModelPass {
     /// Walks model space under `key`'s rules. `carried` is what the plot already holds (the opened
     /// drawing): the walks are bounded by what is left of the allocation ceiling, and one that passes it
     /// is refused as the budget's own refusal naming `layout`.
+    #[allow(clippy::too_many_arguments)]
     fn build<P: DwgProvider>(
         provider: &P,
         ole_previews: bool,
