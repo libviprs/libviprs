@@ -21,6 +21,7 @@ const KINDS: [(PlotDefaultFile, &str); 2] = [
 ];
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1774_the_directory_is_a_stored_default_in_its_own_file() {
     for (kind, name) in KINDS {
         let config = scratch(&format!("config-{name}"));
@@ -39,6 +40,7 @@ fn issue_1774_the_directory_is_a_stored_default_in_its_own_file() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1774_the_kinds_do_not_share_a_file() {
     let config = scratch("config-apart");
     let (xrefs, underlays, images) = (scratch("x"), scratch("u"), scratch("i"));
@@ -69,6 +71,7 @@ fn issue_1774_the_kinds_do_not_share_a_file() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1774_a_relative_or_nul_path_is_not_stored() {
     for (kind, _) in KINDS {
         let config = scratch("config-bad");
@@ -87,6 +90,7 @@ fn issue_1774_a_relative_or_nul_path_is_not_stored() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1774_the_stored_path_is_canonical() {
     for (kind, _) in KINDS {
         let config = scratch("config-canon");
@@ -103,6 +107,7 @@ fn issue_1774_the_stored_path_is_canonical() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1774_a_missing_or_file_path_is_not_stored() {
     for (kind, _) in KINDS {
         let config = scratch("config-missing");
@@ -119,6 +124,7 @@ fn issue_1774_a_missing_or_file_path_is_not_stored() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1774_a_stored_dir_that_is_gone_is_unreadable() {
     for (kind, _) in KINDS {
         let config = scratch("config-gone");
