@@ -405,6 +405,9 @@ pub(crate) struct FillBody {
     pub rgba: u32,
     /// For a pattern fill, its line families placed on the sheet.
     pub lines: Vec<PlacedPatternLine>,
+    /// The fill is the paper colour a WIPEOUT blanks with (#1743): no plot style table maps it, and a
+    /// monochrome plot keeps it white.
+    pub background: bool,
 }
 
 #[cfg(feature = "pvec-convert")]
@@ -430,9 +433,14 @@ pub struct PlacedPatternLine {
 }
 
 /// The entity each record of the text stream and of the hatch stream hangs on (a hatch on the first
-/// of its boundary), in record order, so the paint order can put a record where its entity is (#1747).
+/// of its boundary), in record order, so the paint order can put a record where its entity is (#1747),
+/// and the hatch records that are a wipeout's paper colour (#1743).
 #[cfg(feature = "pvec-convert")]
-pub(crate) type Anchors = (Vec<EntityId>, Vec<EntityId>);
+pub(crate) type Anchors = (
+    Vec<EntityId>,
+    Vec<EntityId>,
+    std::collections::BTreeSet<u32>,
+);
 
 #[cfg(feature = "pvec-convert")]
 /// The text and hatch streams for the annotations a run mapped, against the artifact written with
@@ -468,7 +476,7 @@ pub(crate) fn annotation_streams(
             reason,
         });
     };
-    let mut anchors: Anchors = (Vec::new(), Vec::new());
+    let mut anchors: Anchors = (Vec::new(), Vec::new(), std::collections::BTreeSet::new());
     let mut records = Vec::new();
     for (id, t) in texts {
         let Some(&entity) = pvec_ids.get(id) else {
@@ -537,6 +545,11 @@ pub(crate) fn annotation_streams(
         };
         if !f.lines.is_empty() {
             patterns.insert(boundary[0].index(), f.lines.clone());
+        }
+        if f.background {
+            anchors
+                .2
+                .insert(u32::try_from(records.len()).unwrap_or(u32::MAX));
         }
         anchors.1.push(*first);
         records.push(HatchRecord { boundary, fill });

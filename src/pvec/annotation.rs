@@ -409,6 +409,7 @@ pub(crate) fn map(
                     pattern,
                     rgba,
                     lines,
+                    background: false,
                 }),
             ))
         }

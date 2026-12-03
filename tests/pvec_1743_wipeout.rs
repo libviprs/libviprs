@@ -7,9 +7,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use acadrust::entities::{Line, Wipeout};
-use acadrust::plot_style::PlotStyleTable;
+use acadrust::entities::{Line, MText, Wipeout};
 use acadrust::objects::ObjectType;
+use acadrust::plot_style::PlotStyleTable;
 use acadrust::types::{Color, Vector3};
 use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
@@ -108,6 +108,7 @@ fn drawn(pdf: &[u8]) -> Vec<String> {
                 points = 0;
             }
             "f*" => events.push((format!("F:{fill}"), 0.0)),
+            "ET" => events.push(("T".into(), 0.0)),
             _ => {}
         }
     }
@@ -182,6 +183,52 @@ fn issue_1743_the_frame_is_an_ordinary_stroke_after_the_fill() {
     assert_eq!(drawn(&plot(&doc, "frame", None)), ["F:ffffff", "R"]);
 }
 
+/// The lowest and highest y, in millimetres, of the path the first fill paints.
+fn fill_y_range(pdf: &[u8]) -> (f64, f64) {
+    let doc = Document::load_mem(pdf).unwrap();
+    let ops = doc
+        .get_and_decode_page_content(doc.get_pages()[&1])
+        .unwrap()
+        .operations;
+    let mut ys: Vec<f64> = Vec::new();
+    for o in &ops {
+        match o.operator.as_str() {
+            "m" => ys = vec![o.operands[1].as_float().map(f64::from).unwrap()],
+            "l" => ys.push(o.operands[1].as_float().map(f64::from).unwrap()),
+            "f*" => {
+                let mm = |v: f64| v * 25.4 / 72.0;
+                return (
+                    mm(ys.iter().copied().fold(f64::MAX, f64::min)),
+                    mm(ys.iter().copied().fold(f64::MIN, f64::max)),
+                );
+            }
+            _ => {}
+        }
+    }
+    panic!("no fill on the page");
+}
+
+#[test]
+fn issue_1743_a_polygon_clip_is_read_top_left_origin_y_down_as_an_image_clip_is() {
+    // Three corners: top left, top right, and the middle of the left edge. The wipeout is the box
+    // (0, 100) to (100, 200), so a triangle in its upper half stays above y = 150.
+    let mut doc = new_sheet();
+    let mut w = wipeout();
+    w.clip_type = acadrust::entities::WipeoutClipType::Polygonal;
+    w.clip_boundary_vertices = vec![
+        acadrust::types::Vector2::new(-0.5, -0.5),
+        acadrust::types::Vector2::new(0.5, -0.5),
+        acadrust::types::Vector2::new(-0.5, 0.0),
+    ];
+    doc.add_entity_to_layout(EntityType::Wipeout(w), SHEET)
+        .unwrap();
+    let (low, high) = fill_y_range(&plot(&doc, "polygon", None));
+    assert!(
+        (low - 150.0).abs() < 0.01 && (high - 200.0).abs() < 0.01,
+        "{low} {high}"
+    );
+}
+
 #[test]
 fn issue_1743_a_pvec_sheet_has_a_white_fill_in_the_paint_order() {
     let mut doc = new_sheet();
@@ -221,4 +268,47 @@ fn issue_1743_a_pvec_sheet_has_a_white_fill_in_the_paint_order() {
         .collect();
     use ItemKind::{Fill as F, Stroke};
     assert_eq!(kinds[..3], [Stroke, F, Stroke]);
+}
+
+fn masked_text(flags: i32, colour: Color) -> CadDocument {
+    let mut doc = new_sheet();
+    doc.add_entity_to_layout(line(10.0), SHEET).unwrap();
+    let mut m = MText::with_value("HELLO", Vector3::new(20.0, 100.0, 0.0)).with_height(5.0);
+    m.background_fill_flags = flags;
+    m.background_color = colour;
+    doc.add_entity_to_layout(EntityType::MText(Box::new(m)), SHEET)
+        .unwrap();
+    doc.add_entity_to_layout(line(250.0), SHEET).unwrap();
+    doc
+}
+
+#[test]
+fn issue_1743_an_mtext_background_blanks_a_paper_coloured_box_before_its_text() {
+    let doc = masked_text(2, Color::ByLayer);
+    assert_eq!(
+        drawn(&plot(&doc, "mask-paper", None)),
+        ["L0", "F:ffffff", "T", "L1"]
+    );
+}
+
+#[test]
+fn issue_1743_an_mtext_colour_mask_is_its_colour_when_a_table_plots_in_colour() {
+    let doc = masked_text(1, Color::Index(1));
+    let table = PlotStyleTable::identity("colour.ctb");
+    assert_eq!(
+        drawn(&plot(&doc, "mask-colour", Some(table))),
+        ["L0", "F:ff0000", "T", "L1"]
+    );
+    // And white in a monochrome plot, where a black box would hide its own text.
+    let doc = masked_text(1, Color::Index(1));
+    assert_eq!(
+        drawn(&plot(&doc, "mask-mono", None)),
+        ["L0", "F:ffffff", "T", "L1"]
+    );
+}
+
+#[test]
+fn issue_1743_an_mtext_with_no_background_draws_no_box() {
+    let doc = masked_text(0, Color::ByLayer);
+    assert_eq!(drawn(&plot(&doc, "mask-none", None)), ["L0", "T", "L1"]);
 }
