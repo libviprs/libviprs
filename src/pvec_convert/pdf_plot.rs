@@ -789,7 +789,7 @@ fn read_page(
     backgrounds: &BTreeSet<u32>,
     links: &[EntityLink],
     text_faces: &BTreeMap<u32, super::TextFace>,
-    mut fonts: Option<&mut super::fonts::FontSet>,
+    fonts: Option<&mut super::fonts::FontSet>,
     plot: &PdfPlot<'_>,
     cancel: &CancelToken,
     pdf: &mut PdfOut,
