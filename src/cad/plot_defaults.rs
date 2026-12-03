@@ -20,8 +20,24 @@ use super::plot_files::{
     MAX_PLOT_FILE_BYTES, Pc3File, PlotDevice, PlotFileError, load_pc3, load_plot_style,
 };
 
-/// Which of the two default files.
+/// Which default file.
+///
+/// A caller outside the crate cannot match this exhaustively, so a later kind of default (the xrefs,
+/// underlays and fonts directories of EPIC D) is not a breaking change (#1738):
+///
+/// ```compile_fail
+/// use libviprs::cad::plot_defaults::PlotDefaultFile;
+///
+/// fn name(which: PlotDefaultFile) -> &'static str {
+///     match which {
+///         PlotDefaultFile::Ctb => "ctb",
+///         PlotDefaultFile::Pc3 => "pc3",
+///         PlotDefaultFile::Images => "images",
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PlotDefaultFile {
     /// The plot style table, a CTB.
     Ctb,
@@ -190,6 +206,23 @@ fn plot_dir(dir: &Path, create: bool) -> Result<Option<PathBuf>, PlotDefaultsErr
 /// [`PlotDefaultsError`]; nothing is written when the bytes are refused.
 pub fn store(dir: &Path, which: PlotDefaultFile, bytes: &[u8]) -> Result<(), PlotDefaultsError> {
     validate(which, bytes)?;
+    // An images directory is kept as the resolved path of a directory that exists now, so the
+    // spelling (dot-dots, a trailing slash, a symlink) does not outlive the call.
+    let canonical;
+    let bytes = if which == PlotDefaultFile::Images {
+        let text = std::str::from_utf8(bytes).unwrap_or_default();
+        let resolved = fs::canonicalize(text)
+            .ok()
+            .filter(|p| p.is_dir())
+            .and_then(|p| p.to_str().map(str::to_owned))
+            .ok_or_else(|| {
+                PlotDefaultsError::Unreadable("the images directory is not a directory".into())
+            })?;
+        canonical = resolved.into_bytes();
+        &canonical[..]
+    } else {
+        bytes
+    };
     let plot =
         plot_dir(dir, true)?.ok_or_else(|| PlotDefaultsError::Io("no plot directory".into()))?;
     let target = plot.join(file_name(which));
@@ -268,6 +301,11 @@ pub fn load(dir: &Path, which: PlotDefaultFile) -> Result<Option<Vec<u8>>, PlotD
         })
         .map_err(|e| unreadable(e.to_string()))?;
     validate(which, &bytes).map_err(|e| unreadable(e.to_string()))?;
+    if which == PlotDefaultFile::Images
+        && !std::str::from_utf8(&bytes).is_ok_and(|p| Path::new(p).is_dir())
+    {
+        return Err(unreadable("the images directory is not a directory".into()));
+    }
     Ok(Some(bytes))
 }
 
