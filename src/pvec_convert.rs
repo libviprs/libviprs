@@ -74,6 +74,7 @@ pub use references::{MAX_NOTES, PlotReferences, ReferencedFile, SupportKind};
 mod pdf;
 #[cfg(feature = "pdfium")]
 mod pmtiles_plot;
+mod xclip;
 mod xref;
 pub use crate::pvec::LayerOverride;
 pub use crate::pvec::writer::recalibrate;
@@ -343,7 +344,6 @@ pub struct PvecConversion<'a> {
     #[cfg(feature = "pvec-raster-thumbnail")]
     thumbnail_width: Option<u32>,
     xrefs: Vec<(String, CadSource<'a>)>,
-    #[allow(dead_code)]
     xrefs_dir: Option<PathBuf>,
     xref_note: Arc<Mutex<xref::XrefNote>>,
     /// The directory a DWG IMAGE's file is read from (#1667); `None` places no image.
@@ -511,7 +511,12 @@ impl<'a> PvecConversion<'a> {
     ///
     /// [`ProviderError`] when the drawing does not open.
     pub fn references_with<P: DwgProvider>(&self) -> Result<PlotReferences, ProviderError> {
-        references::open_and_collect::<P>(self.source, self.images.as_deref(), !self.ole_previews)
+        references::open_and_collect::<P>(
+            self.source,
+            self.images.as_deref(),
+            self.xrefs_dir.as_deref(),
+            !self.ole_previews,
+        )
     }
 
     /// Draw an OLE2FRAME from the preview it carries (#1705): an EMF is played as vectors (lines,
@@ -610,7 +615,15 @@ impl<'a> PvecConversion<'a> {
     }
 
     /// Draw the drawings the host's xref blocks name, found under `dir` by the path each block stores
-    /// (#1741). Inert until the walk is written: the directory is kept and nothing reads it.
+    /// (#1741): the tail of the stored path under `dir`, case ignored, confined to `dir` (see
+    /// [`cad::support_files`](crate::cad::support_files)). An attached xref and an overlay at the
+    /// first level are drawn; an unloaded xref, an overlay nested under an attached one, a cycle and
+    /// a nesting past the depth limit are skipped, each with a note (`xref-unloaded`,
+    /// `xref-overlay-skipped`, `xref-cycle`, `xref-too-deep`); a drawing that is not under `dir` is
+    /// `xref-not-found` with its stored path. A drawing found and then refused (too big, a symlink out
+    /// of `dir`, a directory over the entry limit) stops the conversion. At most 256 drawings are
+    /// opened and each is charged to the allocation budget before it is. A drawing mapped by name with
+    /// [`xref`](Self::xref) wins over `dir` for that name.
     #[must_use]
     pub fn xrefs(mut self, dir: impl Into<PathBuf>) -> Self {
         self.xrefs_dir = Some(dir.into());
@@ -839,7 +852,15 @@ impl<'a> PvecConversion<'a> {
                 .map_err(PvecConvertError::Open)
                 .and_then(|provider| {
                     let unit = self.unit.unwrap_or_else(|| provider.source_unit());
-                    self.run(&provider, unit)
+                    if self.xrefs.is_empty() && self.xrefs_dir.is_none() {
+                        if provider.has_insert_clips() {
+                            let clipped = xref::XrefProvider::clipped(provider, self.xref_note.clone());
+                            return self.run(&clipped, unit);
+                        }
+                        return self.run(&provider, unit);
+                    }
+                    let with = self.with_xrefs(provider)?;
+                    self.run(&with, unit)
                 })
         };
         report_failure(observer.as_deref(), result)
@@ -862,7 +883,11 @@ impl<'a> PvecConversion<'a> {
                 .ok_or(PvecConvertError::UnitRequired)
                 .and_then(|unit| {
                     let provider = P::open(self.source).map_err(PvecConvertError::Open)?;
-                    if self.xrefs.is_empty() {
+                    if self.xrefs.is_empty() && self.xrefs_dir.is_none() {
+                        if provider.has_insert_clips() {
+                            let clipped = xref::XrefProvider::clipped(provider, self.xref_note.clone());
+                            return self.run(&clipped, unit);
+                        }
                         return self.run(&provider, unit);
                     }
                     let with = self.with_xrefs(provider)?;
@@ -880,10 +905,11 @@ impl<'a> PvecConversion<'a> {
         xref::attach(
             host,
             &self.xrefs,
+            self.xrefs_dir.as_deref(),
             self.view_profile.limits.max_block_depth,
             self.xref_note.clone(),
+            (self.view_profile.limits.max_allocation_bytes, self.carried),
         )
-        .map_err(PvecConvertError::Open)
     }
 
     /// The model walked once under `through`'s rules: the view pass, the flatten and a box per leaf.
@@ -1806,7 +1832,12 @@ impl<'a> PvecConversion<'a> {
         let mut placed_pixels = 0u64;
         // What the plot has to say about the pictures it could not draw (#1736): the rows that carry
         // the reason are not kept by a plot, so the sheet's notes do.
-        let mut picture_notes: Vec<String> = Vec::new();
+        let mut picture_notes: Vec<String> = self
+            .xref_note
+            .lock()
+            .expect("the xref note is not poisoned")
+            .notes
+            .clone();
         // The images directory, opened once so each directory is listed once (#1746). A directory
         // that does not open was refused before the plot started, so none here is the same as none
         // given.
@@ -3366,6 +3397,18 @@ impl<'a> PvecConversion<'a> {
         if ole_off > 0 {
             picture_notes.push(format!("ole-previews-off {ole_off}"));
         }
+        // What the walk learned of the xrefs and the clips while it streamed (#1741).
+        for n in self
+            .xref_note
+            .lock()
+            .expect("the xref note is not poisoned")
+            .notes
+            .iter()
+        {
+            if !picture_notes.contains(n) {
+                picture_notes.push(n.clone());
+            }
+        }
         let sheet = sheet.map(|mut s| {
             s.summary.notes.extend(picture_notes);
             for (key, n) in ["outside", "crossing", "cut", "pieces"]
@@ -3491,7 +3534,7 @@ impl<'a> PvecConversion<'a> {
         // A file the drawing names that is there and bad stops the conversion before anything is
         // written (#1746); one that is missing is only a note.
         if let Some(dir) = &self.images
-            && let Some(e) = references::collect(provider, Some(dir), false).first_error()
+            && let Some(e) = references::collect(provider, Some(dir), None, false).first_error()
         {
             return Err(PvecConvertError::PlotFile(e.clone()));
         }

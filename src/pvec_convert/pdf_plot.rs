@@ -66,6 +66,7 @@ pub struct PdfPlot<'a> {
     texts: bool,
     fills: bool,
     images: Option<PathBuf>,
+    xrefs: Option<PathBuf>,
     ole_previews: bool,
     all_layers: bool,
     embedded_font: bool,
@@ -92,6 +93,7 @@ impl<'a> PdfPlot<'a> {
             texts: false,
             fills: false,
             images: None,
+            xrefs: None,
             ole_previews: false,
             all_layers: false,
             embedded_font: true,
@@ -213,7 +215,20 @@ impl<'a> PdfPlot<'a> {
     pub fn references_with<P: crate::pvec::DwgProvider>(
         &self,
     ) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
-        super::references::open_and_collect::<P>(self.source, self.images.as_deref(), !self.ole_previews)
+        super::references::open_and_collect::<P>(
+            self.source,
+            self.images.as_deref(),
+            self.xrefs.as_deref(),
+            !self.ole_previews,
+        )
+    }
+
+    /// Draw the drawings the host's xref blocks name, found under `dir` as
+    /// [`PvecConversion::xrefs`] does (#1741).
+    #[must_use]
+    pub fn xrefs(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.xrefs = Some(dir.into());
+        self
     }
 
     /// Draw an OLE2FRAME from its cached preview, as [`PvecConversion::ole_previews`] does (#1705).
@@ -442,6 +457,9 @@ impl<'a> PdfPlot<'a> {
             conversion.carried = opened;
             if let Some(dir) = &self.images {
                 conversion = conversion.images(dir.clone());
+            }
+            if let Some(dir) = &self.xrefs {
+                conversion = conversion.xrefs(dir.clone());
             }
             if let Some(limits) = self.limits {
                 conversion = conversion.limits(limits);
