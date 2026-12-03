@@ -28,6 +28,10 @@ pub enum SupportKind {
     Image,
     /// An external reference's drawing.
     Xref,
+    /// The SHX or TrueType font file a text style names (#1744).
+    Font,
+    /// The SHX big font file a text style names (#1744).
+    BigFont,
 }
 
 /// One file a drawing names.
@@ -89,10 +93,13 @@ fn named(stored: &str) -> &str {
 pub(crate) fn open_and_collect<P: DwgProvider>(
     source: CadSource<'_>,
     images: Option<&Path>,
+    fonts: Option<&Path>,
     ole_previews: bool,
 ) -> Result<PlotReferences, ProviderError> {
     let provider = P::open(source)?;
-    Ok(collect(&provider, images, ole_previews))
+    let mut found = collect(&provider, images, ole_previews);
+    fonts_of(&provider, fonts, &mut found);
+    Ok(found)
 }
 
 /// What `provider`'s drawing names, looked up in `images`.
@@ -177,4 +184,72 @@ pub(crate) fn collect<P: DwgProvider>(
 
     out.notes = tidy_notes(notes);
     out
+}
+
+/// Adds the font files the drawing's text styles name to `out`, looked up in `fonts` (#1744). Every
+/// style of the style table is listed, used or not. Nothing is looked up, and no note is made, when
+/// no directory was given.
+pub(crate) fn fonts_of<P: DwgProvider>(provider: &P, fonts: Option<&Path>, out: &mut PlotReferences) {
+    use crate::cad::plot_files::{MAX_PLOT_FONT_BYTES, MAX_PLOT_FONTS, load_shx_font, load_truetype};
+    let mut wanted: BTreeSet<(SupportKind, String)> = BTreeSet::new();
+    for s in provider.text_style_table() {
+        let (primary, truetype) = if !s.font_file.trim().is_empty() {
+            let f = s.font_file.trim().to_owned();
+            let tt = f.to_ascii_lowercase().ends_with(".ttf");
+            (f, tt)
+        } else if !s.true_type_font.trim().is_empty() {
+            (format!("{}.ttf", s.true_type_font.trim()), true)
+        } else {
+            continue;
+        };
+        let shx = |n: &str| {
+            if named(n).contains('.') { n.to_owned() } else { format!("{n}.shx") }
+        };
+        wanted.insert((SupportKind::Font, if truetype { primary } else { shx(&primary) }));
+        if !truetype && !s.big_font_file.trim().is_empty() {
+            wanted.insert((SupportKind::BigFont, shx(s.big_font_file.trim())));
+        }
+    }
+    let mut support = fonts.map(SupportDir::open);
+    let mut notes = Vec::new();
+    for (n, (kind, path)) in wanted.into_iter().enumerate() {
+        let mut file = ReferencedFile {
+            kind,
+            stored: path.clone(),
+            resolved: None,
+            error: None,
+        };
+        let missing = if kind == SupportKind::BigFont {
+            format!("big-font-not-found {}", named(&path))
+        } else {
+            format!("font-substituted {}", named(&path))
+        };
+        match support.as_mut() {
+            None => {}
+            Some(Err(e)) => file.error = Some(e.clone()),
+            Some(Ok(_)) if n >= MAX_PLOT_FONTS => file.error = Some(PlotFileError::TooMany(n + 1)),
+            Some(Ok(dir)) => match dir.lookup(&path, None) {
+                Err(e) => file.error = Some(e),
+                Ok(Lookup::NotFound) => notes.push(missing),
+                Ok(Lookup::Refused(note)) => {
+                    notes.push(note);
+                    notes.push(missing);
+                }
+                Ok(Lookup::Found(found)) => {
+                    notes.extend(found.ambiguous.clone());
+                    file.resolved = Some(found.path().to_path_buf());
+                    file.error = dir.read(&found, MAX_PLOT_FONT_BYTES).and_then(|bytes| {
+                        if path.to_ascii_lowercase().ends_with(".ttf") {
+                            load_truetype(&bytes).map(|_| ())
+                        } else {
+                            load_shx_font(&bytes).map(|_| ())
+                        }
+                    }).err();
+                }
+            },
+        }
+        out.files.push(file);
+    }
+    out.notes.extend(notes);
+    out.notes = tidy_notes(std::mem::take(&mut out.notes));
 }

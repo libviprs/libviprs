@@ -61,6 +61,7 @@ use std::sync::{Arc, Mutex};
 mod calibration;
 mod capability;
 mod dwg_image;
+mod fonts;
 mod georef;
 mod layouts;
 mod manifest;
@@ -69,6 +70,7 @@ mod pdf_hatch;
 mod pdf_plot;
 pub use pdf_plot::{PdfPlot, PdfPlotOutput};
 mod references;
+pub use fonts::TextFace;
 pub use references::{MAX_NOTES, PlotReferences, ReferencedFile, SupportKind};
 #[cfg(feature = "pvec-raster")]
 mod pdf;
@@ -299,6 +301,10 @@ pub struct PvecConversionOutput {
     /// hatch stream keeps only a pattern's name, angle and scale, so a plot draws the pattern from
     /// these. Empty without `fills(true)` and the component streams.
     pub hatch_patterns: BTreeMap<u32, Vec<PlacedPatternLine>>,
+    /// The style, anchor and width of each text whose style the conversion read (with
+    /// [`PvecConversion::fonts`]), keyed by the index of the text's carrier in the artifact. A plot
+    /// sets each text in the font its style names from these (#1744).
+    pub text_faces: BTreeMap<u32, TextFace>,
     /// The sheet as a PNG, when [`PvecConversion::thumbnail`] asked for one (#1629).
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub thumbnail: Option<Vec<u8>>,
@@ -346,6 +352,9 @@ pub struct PvecConversion<'a> {
     xref_note: Arc<Mutex<xref::XrefNote>>,
     /// The directory a DWG IMAGE's file is read from (#1667); `None` places no image.
     images: Option<PathBuf>,
+    /// The directory the fonts a drawing's text styles name are read from (#1744); `None` draws
+    /// every text in the built-in face, as before.
+    fonts: Option<PathBuf>,
     /// A polyline with arc sides is written one record per side (#1717), for a caller (the PDF
     /// plot) that draws the sides and has no use for the polyline as one composite curve, which
     /// PVec's writer refuses (`WRT-08`). Off, a conversion keeps the stored geometry strict.
@@ -473,6 +482,7 @@ impl<'a> PvecConversion<'a> {
             xrefs: Vec::new(),
             xref_note: Arc::default(),
             images: None,
+            fonts: None,
             arc_sides: false,
             ole_previews: false,
         }
@@ -492,6 +502,17 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
+    /// Read the fonts the drawing's text styles name from `dir` (#1744), by the same lookup and
+    /// confinement as [`images`](Self::images). A style's SHX font, big font or TrueType face that is
+    /// in `dir` is the font a text is set in; one that is not is a note on the sheet
+    /// (`font-substituted <name>`, `big-font-not-found <name>`) and the text is set in the built-in
+    /// face. Off by default.
+    #[must_use]
+    pub fn fonts(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.fonts = Some(dir.into());
+        self
+    }
+
     /// Every file the drawing names, where the lookup found each under [`images`](Self::images)
     /// and what the loader makes of it, with the notes a plot would carry. Nothing is written.
     ///
@@ -508,7 +529,12 @@ impl<'a> PvecConversion<'a> {
     ///
     /// [`ProviderError`] when the drawing does not open.
     pub fn references_with<P: DwgProvider>(&self) -> Result<PlotReferences, ProviderError> {
-        references::open_and_collect::<P>(self.source, self.images.as_deref(), !self.ole_previews)
+        references::open_and_collect::<P>(
+            self.source,
+            self.images.as_deref(),
+            self.fonts.as_deref(),
+            !self.ole_previews,
+        )
     }
 
     /// Draw an OLE2FRAME from the preview it carries (#1705): an EMF is played as vectors (lines,
@@ -943,6 +969,7 @@ impl<'a> PvecConversion<'a> {
             plot_style,
             plot_settings,
             images,
+            fonts,
             arc_sides,
             ole_previews,
             ..
@@ -1183,6 +1210,9 @@ impl<'a> PvecConversion<'a> {
                     // The PC3 fills what the layout leaves empty and never replaces what it says
                     // (#1673): a paper of no size takes the device's.
                     let device = plot_settings.device.as_ref();
+                    if let Some(pmp) = device.and_then(|d| d.pmp.as_ref()) {
+                        summary.notes.push(format!("pmp-not-read {pmp}"));
+                    }
                     let layout_paper = if sized(p.paper_width) && sized(p.paper_height) {
                         [p.paper_width, p.paper_height]
                     } else {
@@ -1802,6 +1832,13 @@ impl<'a> PvecConversion<'a> {
         let mut support = images
             .as_deref()
             .and_then(|d| crate::cad::support_files::SupportDir::open(d).ok());
+        // The fonts the texts' styles name, for the notes and the refusal of a bad one (#1744).
+        let mut font_set = match fonts.as_deref() {
+            Some(d) => Some(
+                fonts::FontSet::open(d).map_err(PvecConvertError::PlotFile)?,
+            ),
+            None => None,
+        };
         // OLE2FRAMEs met while the previews are off, for `ole-previews-off` (#1746).
         let mut ole_off = 0usize;
         let (tx, rx) = bounded::<Outcome>(*queue_capacity);
@@ -2976,7 +3013,20 @@ impl<'a> PvecConversion<'a> {
                             failure = Some(e);
                             break;
                         }
-                        Ok(Some((mut pieces, body))) => {
+                        Ok(Some((mut pieces, mut body))) => {
+                            // The style a text names, and the font it asks for (#1744).
+                            if let (Some(set), Some(h), Body::Text(lines)) =
+                                (font_set.as_mut(), raw.provenance.handle, &mut body)
+                                && let Some(style) = provider.text_style(h)
+                            {
+                                if let Err(e) = set.face(&style) {
+                                    failure = Some(PvecConvertError::PlotFile(e));
+                                    break;
+                                }
+                                for line in lines.iter_mut() {
+                                    line.style = Some(style.clone());
+                                }
+                            }
                             // What the stream does not carry of the entity (#1658).
                             let left_out = match class {
                                 _ if dimension => Some(
@@ -3355,6 +3405,9 @@ impl<'a> PvecConversion<'a> {
         if ole_off > 0 {
             picture_notes.push(format!("ole-previews-off {ole_off}"));
         }
+        if let Some(set) = &font_set {
+            picture_notes.extend(set.notes().iter().cloned());
+        }
         let sheet = sheet.map(|mut s| {
             s.summary.notes.extend(picture_notes);
             for (key, n) in ["outside", "crossing", "cut", "pieces"]
@@ -3617,6 +3670,8 @@ impl<'a> PvecConversion<'a> {
         // change a geometry block.
         // The writer takes what it keeps out of the geometry, so the geometry goes the moment the
         // open call returns, whether it succeeded or not, and the report is built without it.
+        let text_faces: std::cell::RefCell<BTreeMap<u32, TextFace>> =
+            std::cell::RefCell::new(BTreeMap::new());
         let hatch_patterns: std::cell::RefCell<BTreeMap<u32, Vec<PlacedPatternLine>>> =
             std::cell::RefCell::new(BTreeMap::new());
         let open = |geometries: Vec<(EntityId, Normalized2DGeometry)>,
@@ -3705,6 +3760,7 @@ impl<'a> PvecConversion<'a> {
                     annotation_streams(&texts, &fills, &open.source_ids)
                         .map_err(PvecConvertError::Components)?;
                 *hatch_patterns.borrow_mut() = patterns;
+                *text_faces.borrow_mut() = crate::pvec::components::text_faces(&texts, &open.source_ids);
                 streams.extend(carried);
                 for d in &dropped {
                     *made
@@ -3873,6 +3929,7 @@ impl<'a> PvecConversion<'a> {
             written,
             peak_queue_depth,
             hatch_patterns: hatch_patterns.into_inner(),
+            text_faces: text_faces.into_inner(),
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
         })

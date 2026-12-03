@@ -258,6 +258,31 @@ impl Pc3 {
         })
     }
 
+    /// The PMP file the PC3 names, as a bare file name (#1744): the first string, found in file
+    /// order at any depth, under a key that has `pmp` in it (ignoring case) and whose value is not
+    /// empty. A PMP is a plotter model file the PC3 points at, and it is named, never read.
+    #[must_use]
+    pub fn pmp_name(&self) -> Option<String> {
+        fn find(v: &Value, depth: usize) -> Option<String> {
+            if depth > MAX_PC3_DEPTH {
+                return None;
+            }
+            match v {
+                Value::Object(members) => members.iter().find_map(|(k, v)| match v {
+                    Value::Str(s) if k.to_ascii_lowercase().contains("pmp") && !s.is_empty() => {
+                        let path = unescape(s);
+                        let bare = path.rsplit(['\\', '/']).next().unwrap_or_default().to_owned();
+                        (!bare.is_empty()).then_some(bare)
+                    }
+                    _ => find(v, depth + 1),
+                }),
+                Value::Array(items) => items.iter().find_map(|v| find(v, depth + 1)),
+                _ => None,
+            }
+        }
+        find(&self.root, 0)
+    }
+
     /// The paper half.
     pub fn media(&self) -> Result<Pc3Media, Pc3Error> {
         let real = |path: &[&str]| -> Result<f64, Pc3Error> {

@@ -252,7 +252,7 @@ impl<'a> PvecLayoutSet<'a> {
     pub fn references_with<P: crate::pvec::DwgProvider>(
         &self,
     ) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
-        super::references::open_and_collect::<P>(self.source, None, true)
+        super::references::open_and_collect::<P>(self.source, None, None, true)
     }
 
     /// Converts with the default provider, acadrust. Each sheet's unit is the header's unless the

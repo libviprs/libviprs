@@ -394,6 +394,39 @@ pub(crate) struct TextBody {
     pub height: f64,
     pub rotation: f64,
     pub text: String,
+    /// The style the text names, when the conversion was asked for fonts (#1744).
+    pub style: Option<super::provider::TextStyleRef>,
+    /// Where the layout anchored the run (0 left, a half centre, 1 right) and the width it gave it, in
+    /// the sheet's unit.
+    pub anchor: f64,
+    pub width: f64,
+}
+
+#[cfg(feature = "pvec-convert")]
+/// The style, anchor and width of each text that names a style, keyed by the index of the text's
+/// carrier in the artifact (#1744), so a plot can set the text in the font its style names.
+pub(crate) fn text_faces(
+    texts: &[(EntityId, TextBody)],
+    source_ids: &[EntityId],
+) -> BTreeMap<u32, crate::pvec_convert::TextFace> {
+    let at: BTreeMap<EntityId, u32> = source_ids
+        .iter()
+        .enumerate()
+        .filter_map(|(n, id)| Some((*id, u32::try_from(n).ok()?)))
+        .collect();
+    texts
+        .iter()
+        .filter_map(|(id, t)| {
+            Some((
+                *at.get(id)?,
+                crate::pvec_convert::TextFace {
+                    style: t.style.clone()?,
+                    anchor: t.anchor,
+                    width: t.width,
+                },
+            ))
+        })
+        .collect()
 }
 
 #[cfg(feature = "pvec-convert")]
