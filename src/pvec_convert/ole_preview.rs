@@ -4,7 +4,7 @@
 //! metafile is played by [`emf::play`] into lines, solid cells and text, all in the frame's own
 //! coordinates, and a raster or a DIB is placed like an IMAGE (#1667): behind the same pixel limits,
 //! with a frame made from the corners. Nothing is read from disk, and a linked object draws its
-//! cached picture only. A Windows metafile is not played, and says so.
+//! cached picture only. A Windows metafile is played by [`wmf::play`] into the same shapes (#1748).
 //!
 //! Every outcome is a note for the entity's row, and a refusal is a note too: a hostile preview
 //! costs the frame its picture and never the sheet.
@@ -13,6 +13,7 @@ use ::image::{DynamicImage, RgbaImage};
 
 use super::dwg_image;
 use crate::pvec::emf::{self, EmfShape};
+use crate::pvec::wmf;
 use crate::pvec::{Annotation, ImageFrame, OleFrame, OlePreview, Point3, RawVertex, TextAnchorV};
 use crate::raster_pvec::pyramid::RasterPyramid;
 
@@ -45,7 +46,7 @@ pub(super) fn draw(frame: OleFrame) -> OleDrawn {
     // The most bytes of a raster or DIB preview; the preview's bytes move into the result, so a
     // frame never holds two copies of them.
     const MAX_PICTURE_BYTES: usize = 32 << 20;
-    let mut picture = |out: &mut OleDrawn, bytes: Vec<u8>, dib: bool| {
+    let picture = |out: &mut OleDrawn, bytes: Vec<u8>, dib: bool| {
         if bytes.len() > MAX_PICTURE_BYTES {
             out.notes.push(format!(
                 "OLE2FRAME: not drawn, its preview is over {MAX_PICTURE_BYTES} bytes"
@@ -66,17 +67,27 @@ pub(super) fn draw(frame: OleFrame) -> OleDrawn {
             visible: true,
             clip: Vec::new(),
             clip_inverted: false,
+            adjust: [50, 50, 0],
+            transparent: false,
+            loaded: true,
         };
         out.picture = Some((image, bytes, dib));
     };
-    match frame.preview {
-        None => refuse(&mut out, "it carries no preview"),
-        Some(OlePreview::Wmf(_)) => refuse(&mut out, "a Windows metafile preview is not played"),
-        Some(OlePreview::Emf(bytes)) => match emf::play(&bytes, [ul[0], ul[1]], [lr[0], lr[1]]) {
+    let played = match &frame.preview {
+        Some(OlePreview::Emf(bytes)) => {
+            Some(("EMF", emf::play(bytes, [ul[0], ul[1]], [lr[0], lr[1]])))
+        }
+        Some(OlePreview::Wmf(bytes)) => {
+            Some(("WMF", wmf::play(bytes, [ul[0], ul[1]], [lr[0], lr[1]])))
+        }
+        _ => None,
+    };
+    if let Some((kind, played)) = played {
+        match played {
             Err(why) => refuse(&mut out, &why.to_string()),
             Ok(drawing) => {
                 out.notes
-                    .push("OLE2FRAME: drawn from its EMF preview".to_owned());
+                    .push(format!("OLE2FRAME: drawn from its {kind} preview"));
                 out.notes
                     .extend(drawing.notes.into_iter().map(|n| format!("OLE2FRAME: {n}")));
                 let normal = [0.0, 0.0, 1.0];
@@ -123,9 +134,14 @@ pub(super) fn draw(frame: OleFrame) -> OleDrawn {
                     }
                 }
             }
-        },
-        Some(OlePreview::Raster(bytes)) => picture(&mut out, bytes, false),
-        Some(OlePreview::Dib(bytes)) => picture(&mut out, bytes, true),
+        }
+    } else {
+        match frame.preview {
+            None => refuse(&mut out, "it carries no preview"),
+            Some(OlePreview::Raster(bytes)) => picture(&mut out, bytes, false),
+            Some(OlePreview::Dib(bytes)) => picture(&mut out, bytes, true),
+            Some(_) => {}
+        }
     }
     out
 }

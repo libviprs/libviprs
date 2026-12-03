@@ -65,12 +65,12 @@ use acr::{DwgReader, DxfReader, EntityType};
 use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
 use crate::pvec::provider::{
     Annotation, ArrayGrid, Availability, BlockRef, DwgProvider, EntityCursor, EntityFacts,
-    EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InstancePath, LayerState,
-    LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState, NamedLayerState, OleFrame,
-    OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, RawEntity,
-    RawGeometry, RawVertex, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
-    SourceTransform, TextAnchorV, TextStyleRef, ViewportClip, ViewportEntity, XrefAttachment,
-    z_axis_flip,
+    EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource, ImageFrame, InsertClip,
+    InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot, LayoutState,
+    NamedLayerState, OleFrame, OlePreview, PatternLine, Point3, ProvenanceStub, ProviderCaps,
+    ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry, RawVertex, SourceColour,
+    SourceFact, SourceLinetype, SourceLineweight, SourceTransform, TextAnchorV, TextStyleRef,
+    UnderlayFact, UnderlayKind, ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
 };
 use crate::pvec::units::SourceUnit;
 
@@ -1433,7 +1433,392 @@ impl DwgProvider for AcadrustProvider {
             visible: img.is_visible(),
             clip,
             clip_inverted: img.clip_boundary.clip_mode == acr::entities::ClipMode::Inside,
+            adjust: [img.brightness, img.contrast, img.fade],
+            transparent: img
+                .flags
+                .contains(acr::entities::ImageDisplayFlags::TRANSPARENCY_ON),
+            loaded: img
+                .definition_handle
+                .and_then(|h| self.doc.objects.get(&h))
+                .is_none_or(|o| !matches!(o, ObjectType::ImageDefinition(d) if !d.is_loaded)),
         })
+    }
+
+    fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
+        use acr::entities::UnderlayType as T;
+        let EntityType::Underlay(u) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let definition = match self.doc.objects.get(&u.definition_handle) {
+            Some(ObjectType::UnderlayDefinition(d)) => Some(d),
+            _ => None,
+        };
+        let (s, c) = u.rotation.sin_cos();
+        let flat = u.normal.x == 0.0 && u.normal.y == 0.0 && u.normal.z > 0.0;
+        Some(UnderlayFact {
+            kind: match u.underlay_type {
+                T::Pdf => UnderlayKind::Pdf,
+                T::Dwf => UnderlayKind::Dwf,
+                T::Dgn => UnderlayKind::Dgn,
+            },
+            file_name: definition.map(|d| d.file_path.clone()).unwrap_or_default(),
+            page: definition.map(|d| d.page_name.clone()).unwrap_or_default(),
+            on: u.is_on(),
+            unloaded: definition.is_some_and(|d| d.unloaded),
+            map: flat.then(|| {
+                [
+                    u.x_scale * c,
+                    u.x_scale * s,
+                    -u.y_scale * s,
+                    u.y_scale * c,
+                    u.insertion_point.x,
+                    u.insertion_point.y,
+                ]
+            }),
+            elevation: u.insertion_point.z,
+            clip: if u.is_clipping() {
+                u.clip_boundary_vertices
+                    .iter()
+                    .map(|v| [v.x, v.y])
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            clip_inverted: u.clip_inverted
+                || u.flags
+                    .contains(acr::entities::UnderlayDisplayFlags::CLIP_INSIDE),
+        })
+    }
+
+    fn insert_clip(&self, handle: ItemHandle) -> Option<InsertClip> {
+        let EntityType::Insert(ins) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let dictionary = |h: acr::Handle, key: &str| -> Option<acr::Handle> {
+            match self.doc.objects.get(&h)? {
+                ObjectType::Dictionary(d) => d
+                    .entries
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                    .map(|(_, v)| *v),
+                _ => None,
+            }
+        };
+        let filters = dictionary(ins.common.xdictionary_handle?, "ACAD_FILTER")?;
+        let ObjectType::SpatialFilter(s) =
+            self.doc.objects.get(&dictionary(filters, "SPATIAL")?)?
+        else {
+            return None;
+        };
+        if !s.display_enabled {
+            return None;
+        }
+        let corners: Vec<[f64; 2]> = match s.boundary_points.as_slice() {
+            [a, b] => vec![[a.x, a.y], [b.x, a.y], [b.x, b.y], [a.x, b.y]],
+            many if many.len() >= 3 => many.iter().map(|p| [p.x, p.y]).collect(),
+            _ => return None,
+        };
+        // The boundary is in the clip's own system: its transform, then the inverse block
+        // transform, lands it in the block definition's.
+        let boundary = corners
+            .into_iter()
+            .map(|[x, y]| {
+                let q = s
+                    .clip_bound_transform
+                    .transform_point(acr::Vector3::new(x, y, 0.0));
+                let w = s.inverse_block_transform.transform_point(q);
+                [w.x, w.y]
+            })
+            .collect();
+        Some(InsertClip {
+            boundary,
+            planes_ignored: s.front_clip.is_some() || s.back_clip.is_some(),
+        })
+    }
+
+    fn has_insert_clips(&self) -> bool {
+        self.doc
+            .objects
+            .values()
+            .any(|o| matches!(o, ObjectType::SpatialFilter(_)))
+    }
+
+    fn xclip_frame(&self) -> u8 {
+        u8::try_from(self.doc.header.xclip_frame.clamp(0, 2)).unwrap_or(0)
+    }
+
+    fn retains_xref_layer_state(&self) -> bool {
+        self.doc.header.retain_xref_visibility
+    }
+
+    fn image_files(&self) -> Vec<String> {
+        self.doc
+            .objects
+            .values()
+            .filter_map(|o| match o {
+                ObjectType::ImageDefinition(d) if !d.file_name.is_empty() => {
+                    Some(d.file_name.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn sheet_notes(&self, layout: &str) -> Vec<String> {
+        use acr::objects::{ClassObjectData, ObjectType};
+        let mut notes = Vec::new();
+        // The spreadsheet a linked table caches its cells from is never opened: the file's name, as
+        // the link stores it, goes in a note. The connection string is the path, then `!` and the range.
+        for e in self.doc.entities() {
+            let EntityType::Table(t) = e else { continue };
+            // The block the table draws from is gone, or was saved empty: nothing is cached to plot.
+            if !self
+                .doc
+                .block_records
+                .get(&table_block_name(&self.doc, t))
+                .is_some_and(|r| !r.entity_handles.is_empty())
+            {
+                notes.push("table-block-missing".to_owned());
+            }
+            for link in t
+                .rows
+                .iter()
+                .flat_map(|r| &r.cells)
+                .filter_map(|c| c.data_link_handle)
+            {
+                let source = match self.doc.objects.get(&link) {
+                    Some(ObjectType::ClassObject(o)) => match &o.data {
+                        ClassObjectData::DataLink(l) => l
+                            .connection_string
+                            .split('!')
+                            .next()
+                            .and_then(|path| path.rsplit(['\\', '/']).next())
+                            .unwrap_or_default()
+                            .to_owned(),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                };
+                notes.push(format!("table-data-link {source}").trim_end().to_owned());
+            }
+        }
+        // A viewport that asks for a visual style or a rendered view is plotted as wireframe.
+        let shaded = self
+            .layouts
+            .iter()
+            .find(|l| l.kind == LayoutKind::Paper && l.name == layout)
+            .and_then(|l| self.doc.block_records.get(&l.block_name))
+            .is_some_and(|record| {
+                record.entity_handles.iter().any(|h| {
+                    matches!(self.doc.get_entity(*h), Some(EntityType::Viewport(v))
+                        if v.id != 1
+                            && v.status.is_on
+                            && (v.shade_plot_mode >= 3
+                                || (v.shade_plot_mode == 0 && (v.render_mode as i16) >= 3)))
+                })
+            });
+        if shaded {
+            notes.push(format!("viewport-shadeplot-not-applied {layout}"));
+        }
+        notes
+    }
+
+    fn proxy_graphics(&self, handle: ItemHandle) -> Option<ProxyDrawn> {
+        use super::dwg_proxy::{Paint, Refusal, draw};
+        use acr::entities::ExtendedEntityData as X;
+        let entity = self.doc.get_entity(acr::Handle::new(handle.get()))?;
+        // A custom class is one whose object enabler a plot does not have; its graphics are the
+        // only picture of it, so a missing or unreadable metafile is said.
+        let custom = match entity {
+            EntityType::Unknown(_) => true,
+            EntityType::Extended(x) => match x.data {
+                X::Proxy(_)
+                | X::Arch(_)
+                | X::RegisteredClass(_)
+                | X::ArcAlignedText(_)
+                | X::RemoteText(_) => true,
+                // Another extended class draws its graphics when it has them and is silent when
+                // it has none; the frame of an OLE object and the print configuration are other
+                // paths' to draw.
+                X::OleFrame(_) | X::LayoutPrintConfig(_) | X::Format(_) | X::Legacy(_) => {
+                    return None;
+                }
+                _ => false,
+            },
+            _ => return None,
+        };
+        let class = match entity {
+            EntityType::Extended(x) => x.class_name().to_owned(),
+            _ => entity.as_entity().entity_type().to_string(),
+        };
+        // The entity's own graphic data, or for a proxy entity the payload it keeps them in (the
+        // DWG writer keeps the metafile there). A payload is kept in chunks, cut to the metafile's
+        // own length so the padding of the last chunk is not part of it.
+        let stored = match entity {
+            EntityType::Extended(x) => match &x.data {
+                X::Proxy(p)
+                    if entity
+                        .common()
+                        .graphic_data
+                        .as_ref()
+                        .is_none_or(Vec::is_empty) =>
+                {
+                    let mut records: Vec<_> = p.graphics.records.iter().collect();
+                    records.sort_by_key(|r| r.sequence);
+                    let mut bytes: Vec<u8> = records
+                        .iter()
+                        .flat_map(|r| r.data.iter().copied())
+                        .collect();
+                    if let Some(total) = bytes
+                        .get(..4)
+                        .and_then(|h| h.try_into().ok())
+                        .map(|h: [u8; 4]| u32::from_le_bytes(h) as usize)
+                        .filter(|t| (8..=bytes.len()).contains(t))
+                    {
+                        bytes.truncate(total);
+                    }
+                    (!bytes.is_empty()).then_some(bytes)
+                }
+                _ => entity
+                    .common()
+                    .graphic_data
+                    .clone()
+                    .filter(|d| !d.is_empty()),
+            },
+            _ => entity
+                .common()
+                .graphic_data
+                .clone()
+                .filter(|d| !d.is_empty()),
+        };
+        let missing = || {
+            custom.then(|| ProxyDrawn {
+                class: class.clone(),
+                notes: vec![format!("proxy-graphics-missing {class}")],
+                ..ProxyDrawn::default()
+            })
+        };
+        let Some(bytes) = stored else {
+            return missing();
+        };
+        let drawn = match draw(&bytes) {
+            Ok(d) => d,
+            Err(Refusal::TooLarge | Refusal::Unreadable) => return missing(),
+        };
+        // A layer the graphics name by its place in the layer table: one the plot does not show
+        // takes its strokes with it.
+        let hidden = |index: Option<u32>| {
+            index
+                .and_then(|i| self.doc.layers.iter().nth(i as usize))
+                .is_some_and(|l| l.is_frozen() || l.is_off() || !l.is_plottable)
+        };
+        let colour = |p: Paint| match p {
+            Paint::Inherit => None,
+            Paint::Aci(i) => Some(SourceColour::Aci(i)),
+            Paint::True([r, g, b]) => Some(SourceColour::True { r, g, b }),
+        };
+        let mut out = ProxyDrawn {
+            class: class.clone(),
+            ..ProxyDrawn::default()
+        };
+        for s in drawn.strokes.iter().filter(|s| !hidden(s.layer)) {
+            out.strokes.push(ProxyStroke {
+                vertices: s
+                    .points
+                    .iter()
+                    .map(|p| RawVertex {
+                        x: p[0],
+                        y: p[1],
+                        bulge: p[2],
+                    })
+                    .collect(),
+                closed: s.closed,
+                colour: colour(s.paint),
+                lineweight: s.lineweight.and_then(|w| u16::try_from(w).ok()),
+            });
+        }
+        let base = self.fill_rgba(entity.common());
+        for f in drawn.fills.iter().filter(|f| !hidden(f.layer)) {
+            let rgba = match colour(f.paint) {
+                Some(SourceColour::Aci(i)) => acr::Color::Index(i).rgb(),
+                Some(SourceColour::True { r, g, b }) => Some((r, g, b)),
+                _ => None,
+            }
+            .map_or(base, |(r, g, b)| {
+                u32::from_be_bytes([r, g, b, base.to_be_bytes()[3]])
+            });
+            out.runs.push(Annotation::Fill {
+                rings: vec![
+                    f.ring
+                        .iter()
+                        .map(|p| RawVertex {
+                            x: p[0],
+                            y: p[1],
+                            bulge: 0.0,
+                        })
+                        .collect(),
+                ],
+                elevation: 0.0,
+                normal: [0.0, 0.0, 1.0],
+                pattern: None,
+                rgba,
+                unread_loops: 0,
+                pattern_lines: Vec::new(),
+            });
+        }
+        for t in drawn.texts.iter().filter(|t| !hidden(t.layer)) {
+            out.runs.push(Annotation::Text {
+                position: [t.at[0], t.at[1], 0.0],
+                height: t.height,
+                rotation: t.rotation,
+                content: t.content.clone(),
+                normal: [0.0, 0.0, 1.0],
+                width_factor: t.width_factor,
+                anchor: (0.0, TextAnchorV::Baseline),
+                fit: None,
+                block_width: 0.0,
+                line_spacing: 1.0,
+            });
+        }
+        if drawn.box_only {
+            out.notes.push(format!("proxy-graphics-box-only {class}"));
+        }
+        out.notes.extend(
+            drawn
+                .skipped
+                .iter()
+                .map(|t| format!("proxy-graphics-record-skipped {t}")),
+        );
+        Some(out)
+    }
+
+    fn hyperlink(&self, handle: ItemHandle) -> Option<EntityHyperlink> {
+        use acr::xdata::XDataValue as V;
+        // AutoCAD writes the address as the first string, then the description between braces.
+        let entity = self.doc.get_entity(acr::Handle::new(handle.get()))?;
+        let record = entity.common().extended_data.get_record("PE_URL")?;
+        let (mut uri, mut description, mut braced) = (None, String::new(), false);
+        for v in &record.values {
+            match v {
+                V::String(s) if uri.is_none() => uri = Some(s.clone()),
+                V::ControlString(c) if c == "{" => braced = true,
+                V::String(s) if braced && description.is_empty() => description = s.clone(),
+                _ => {}
+            }
+        }
+        Some(EntityHyperlink {
+            uri: uri?,
+            description,
+        })
+    }
+
+    fn hyperlink_base(&self) -> String {
+        let info = &self.doc.summary_info.hyperlink_base;
+        if info.is_empty() {
+            self.doc.header.hyperlink_base.clone()
+        } else {
+            info.clone()
+        }
     }
 
     fn ole_frame(&self, handle: ItemHandle) -> Option<OleFrame> {
@@ -2064,6 +2449,39 @@ struct AcadrustCursor<'a> {
     base_points: BTreeMap<String, [f64; 3]>,
 }
 
+impl AcadrustCursor<'_> {
+    /// An INSERT of the anonymous block `block`, placed the way an INSERT places its own: at the
+    /// insertion point (in its OCS), turned by the rotation and scaled, about the block's base point.
+    /// A DIMENSION and an ACAD_TABLE both draw from a block this way.
+    fn anonymous_insert(
+        &mut self,
+        block: &str,
+        at: acr::Vector3,
+        rotation: f64,
+        scale: acr::Vector3,
+        normal: acr::Vector3,
+    ) -> RawGeometry {
+        let base = self.base_point(block);
+        let (sin, cos) = rotation.sin_cos();
+        let (m00, m01, m10, m11) = (cos * scale.x, -sin * scale.y, sin * scale.x, cos * scale.y);
+        let tx = at.x - (m00 * base[0] + m01 * base[1]);
+        let ty = at.y - (m10 * base[0] + m11 * base[1]);
+        match SourceTransform::new([m00, m01, m10, m11, tx, ty]) {
+            Ok(transform) => RawGeometry::Insert(BlockRef {
+                block_name: block.to_owned(),
+                transform,
+                normal: p3(normal),
+                grid: ArrayGrid::SINGLE,
+                elevation: at.z - scale.z * base[2],
+                z_scale: scale.z,
+            }),
+            Err(err) => RawGeometry::Unmapped {
+                reason: format!("the block {block}: {err}"),
+            },
+        }
+    }
+}
+
 impl EntityCursor for AcadrustCursor<'_> {
     fn next_entity(&mut self) -> Result<Option<RawEntity>, ProviderError> {
         for handle in self.handles.by_ref() {
@@ -2088,6 +2506,14 @@ impl EntityCursor for AcadrustCursor<'_> {
         }
         Ok(None)
     }
+}
+
+/// The name of the anonymous block a table draws from: its record's name, which the handle finds
+/// and which is the authority, or else the name the entity stores (#1748).
+fn table_block_name(doc: &acr::CadDocument, t: &acr::entities::Table) -> String {
+    t.block_record_handle
+        .and_then(|h| doc.block_records.iter().find(|r| r.handle == h))
+        .map_or_else(|| t.block_name.clone(), |r| r.name.clone())
 }
 
 fn item_handle(h: acr::Handle) -> Option<ItemHandle> {
@@ -2378,28 +2804,53 @@ impl AcadrustCursor<'_> {
                 } else if self.doc.block_records.get(block).is_none() {
                     unmapped(format!("its block {block} is not in the drawing"))
                 } else {
-                    // The block is placed the way an INSERT places its own: at the dimension's
-                    // insertion point (in its OCS), turned by its insertion rotation and scaled
-                    // by its insertion scale, about the block's base point. A dimension AutoCAD
-                    // wrote leaves all four at their defaults, which is the identity.
+                    // A dimension AutoCAD wrote leaves its insertion rotation and scale at their
+                    // defaults, which is the identity.
                     let b = d.base();
-                    let base = self.base_point(block);
-                    let (sin, cos) = b.insertion_rotation.sin_cos();
-                    let (sx, sy) = (b.insertion_scale.x, b.insertion_scale.y);
-                    let (m00, m01, m10, m11) = (cos * sx, -sin * sy, sin * sx, cos * sy);
-                    let tx = b.insertion_point.x - (m00 * base[0] + m01 * base[1]);
-                    let ty = b.insertion_point.y - (m10 * base[0] + m11 * base[1]);
-                    match SourceTransform::new([m00, m01, m10, m11, tx, ty]) {
-                        Ok(transform) => RawGeometry::Insert(BlockRef {
-                            block_name: block.clone(),
-                            transform,
-                            normal: p3(b.normal),
-                            grid: ArrayGrid::SINGLE,
-                            elevation: b.insertion_point.z - b.insertion_scale.z * base[2],
-                            z_scale: b.insertion_scale.z,
-                        }),
-                        Err(err) => unmapped(format!("the block {block} of a dimension: {err}")),
-                    }
+                    self.anonymous_insert(
+                        block,
+                        b.insertion_point,
+                        b.insertion_rotation,
+                        b.insertion_scale,
+                        b.normal,
+                    )
+                }
+            }
+            // An ACAD_TABLE is drawn from the anonymous *T block AutoCAD wrote for it, the same way
+            // (#1748): an INSERT of that block at the table's insertion point, turned to its
+            // horizontal direction. The block is named by the table's record handle, which is the
+            // authority, or else by the name the entity stores. A table inside a table's block is not
+            // followed, so a block that names itself cannot run away. The cached cells are what
+            // plots; a linked spreadsheet is never opened.
+            EntityType::Table(t) => {
+                let block = table_block_name(self.doc, t);
+                let drawn = self
+                    .doc
+                    .block_records
+                    .get(&block)
+                    .is_some_and(|r| !r.entity_handles.is_empty());
+                let nested = self.path.steps().iter().any(|s| {
+                    matches!(
+                        self.doc.get_entity(acr::Handle::new(s.insert_handle.get())),
+                        Some(EntityType::Table(_))
+                    )
+                });
+                if nested {
+                    unmapped("a table inside a table's block is not expanded".into())
+                } else if block.is_empty() {
+                    unmapped("it names no block".into())
+                } else if !drawn {
+                    unmapped(format!("its block {block} is not in the drawing or holds nothing"))
+                } else {
+                    let h = t.horizontal_direction;
+                    let turn = if h.x == 0.0 && h.y == 0.0 { 0.0 } else { h.y.atan2(h.x) };
+                    self.anonymous_insert(
+                        &block,
+                        t.insertion_point,
+                        turn,
+                        acr::Vector3::new(1.0, 1.0, 1.0),
+                        t.normal,
+                    )
                 }
             }
             _ => unmapped(format!("no mapping for {class_name}")),

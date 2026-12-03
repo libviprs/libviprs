@@ -207,6 +207,7 @@ pub mod plot_defaults;
 pub mod plot_files;
 mod primitive;
 mod report;
+pub mod support_files;
 mod text;
 
 pub use decoder::{

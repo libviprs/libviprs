@@ -809,6 +809,62 @@ pub struct ImageFrame {
     pub clip: Vec<[f64; 2]>,
     /// Whether the clip keeps what is outside the boundary.
     pub clip_inverted: bool,
+    /// The brightness, contrast and fade the entity carries, 0 to 100; 50, 50 and 0 leave the picture
+    /// as it is (#1742).
+    pub adjust: [u8; 3],
+    /// The entity's transparency flag: a bitonal picture drops its white (#1742).
+    pub transparent: bool,
+    /// Whether the definition says the file is loaded; an unloaded one is not drawn (#1742).
+    pub loaded: bool,
+}
+
+/// Which file format an underlay is (#1742).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnderlayKind {
+    /// A PDF page.
+    Pdf,
+    /// A DWF sheet.
+    Dwf,
+    /// A DGN model.
+    Dgn,
+}
+
+/// What a `PDFUNDERLAY`, `DWFUNDERLAY` or `DGNUNDERLAY` says (#1742): the file and page it names, whether
+/// it is shown, and where a point of the page lands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnderlayFact {
+    /// The format.
+    pub kind: UnderlayKind,
+    /// The path the definition stores, as the drawing spells it.
+    pub file_name: String,
+    /// The page, sheet or model the definition names.
+    pub page: String,
+    /// Whether the entity is switched on (flag bit 2); AutoCAD shows nothing for one that is off.
+    pub on: bool,
+    /// Whether the definition is unloaded.
+    pub unloaded: bool,
+    /// From a point of the page to the drawing: `[a, b, c, d, tx, ty]` with `x' = a x + c y + tx` and
+    /// `y' = b x + d y + ty`, the insertion point, the scale and the rotation put together. `None` for an
+    /// underlay whose normal is not the Z axis.
+    pub map: Option<[f64; 6]>,
+    /// The height of the plane the page lies in.
+    pub elevation: f64,
+    /// The clip in page units: empty for none, two corners of a rectangle, or the vertices of a polygon.
+    pub clip: Vec<[f64; 2]>,
+    /// Whether the clip keeps what is outside it.
+    pub clip_inverted: bool,
+}
+
+/// An XCLIP boundary (#1741): the polygon an INSERT's block is cut to, in the block definition's own
+/// coordinates (a two point rectangle is already four corners). An inverted clip is stored as the
+/// polygon to keep, so it is the same shape.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct InsertClip {
+    /// The boundary vertices, at least three.
+    pub boundary: Vec<[f64; 2]>,
+    /// The clip also has a front or back plane, which a plan ignores.
+    pub planes_ignored: bool,
 }
 
 /// What an `OLE2FRAME` carries to draw (#1705): the two corners of the frame and the picture the
@@ -837,6 +893,44 @@ pub enum OlePreview {
     Dib(Vec<u8>),
     /// A Windows metafile.
     Wmf(Vec<u8>),
+}
+
+/// What the saved graphics of a custom object draw (#1749), in the coordinates of the block it sits
+/// in and projected onto the sheet's plane.
+#[derive(Debug, Clone, Default)]
+pub struct ProxyDrawn {
+    /// The class of the object, as the notes name it (`ACAD_PROXY_ENTITY`, an AEC wall's DXF name).
+    pub class: String,
+    /// The strokes, in the order the graphics draw them.
+    pub strokes: Vec<ProxyStroke>,
+    /// The solid regions and text runs.
+    pub runs: Vec<Annotation>,
+    /// What to say about it: the notes of the sheet's vocabulary (`proxy-graphics-box-only <class>`,
+    /// `proxy-graphics-missing <class>`, `proxy-graphics-record-skipped <type>`).
+    pub notes: Vec<String>,
+}
+
+/// One polyline of a custom object's graphics. A colour or a lineweight the graphics set replaces
+/// the object's own for this stroke; one they leave alone is `None`.
+#[derive(Debug, Clone)]
+pub struct ProxyStroke {
+    /// The vertices, with the bulge of the segment that starts at each.
+    pub vertices: Vec<RawVertex>,
+    /// Whether the last vertex joins the first.
+    pub closed: bool,
+    /// The colour the graphics set.
+    pub colour: Option<SourceColour>,
+    /// The lineweight the graphics set, in hundredths of a millimetre.
+    pub lineweight: Option<u16>,
+}
+
+/// A hyperlink attached to an entity (#1750), as the drawing stores it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntityHyperlink {
+    /// The address, unchecked: a scheme nobody vetted, or a relative path.
+    pub uri: String,
+    /// The description the person gave it, possibly empty.
+    pub description: String,
 }
 
 /// What a text-like or fill-like entity draws, in the coordinates of the block it sits in, for the
@@ -1583,6 +1677,44 @@ pub trait DwgProvider {
         None
     }
 
+    /// The underlay the entity `handle` is, or `None` for any other entity (#1742). The default has none.
+    fn underlay(&self, handle: ItemHandle) -> Option<UnderlayFact> {
+        let _ = handle;
+        None
+    }
+
+    /// Whether the drawing keeps the layer state of its xrefs (`VISRETAIN` 1, the default): then a
+    /// layer row `XREF|LAYER` of this drawing is what a plot shows, and with 0 the xref file's own row
+    /// is (#1741).
+    fn retains_xref_layer_state(&self) -> bool {
+        true
+    }
+
+    /// The XCLIP boundary of the INSERT with this handle, or `None` for an INSERT with none or a
+    /// clip that is switched off (#1741). The default has none.
+    fn insert_clip(&self, handle: ItemHandle) -> Option<InsertClip> {
+        let _ = handle;
+        None
+    }
+
+    /// Whether any INSERT of the drawing carries an XCLIP boundary, so a consumer that has to cut
+    /// to it knows to look (#1741). The default says no.
+    fn has_insert_clips(&self) -> bool {
+        false
+    }
+
+    /// `XCLIPFRAME`: 0 draws no clip frame, 1 draws and plots it, 2 draws it and does not plot
+    /// it (#1741). The default is 0.
+    fn xclip_frame(&self) -> u8 {
+        0
+    }
+
+    /// The file paths the drawing's image definitions carry, verbatim and in no particular order
+    /// (#1746). A definition counts whether or not an entity uses it. The default has none.
+    fn image_files(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The frame and cached picture of the `OLE2FRAME` entity with this handle, or `None` for any
     /// other entity (#1705). The conversion draws the picture when the caller asked for it
     /// (`PvecConversion::ole_previews`). The
@@ -1590,6 +1722,36 @@ pub trait DwgProvider {
     fn ole_frame(&self, handle: ItemHandle) -> Option<OleFrame> {
         let _ = handle;
         None
+    }
+
+    /// What a plot of the paper layout `layout` cannot draw as the drawing stores it, in the notes
+    /// vocabulary of the sheet report (#1748): `table-block-missing`, `table-data-link <source>` and
+    /// `viewport-shadeplot-not-applied <layout>`. These are facts about the drawing's objects that no
+    /// entity of the walk carries. The default has none.
+    fn sheet_notes(&self, layout: &str) -> Vec<String> {
+        let _ = layout;
+        Vec::new()
+    }
+
+    /// What the graphics saved with the custom object with this handle draw (#1749), or `None` for
+    /// an entity that is not a custom object and has none. The conversion asks only for entities it
+    /// has no mapping for. The default has none.
+    fn proxy_graphics(&self, handle: ItemHandle) -> Option<ProxyDrawn> {
+        let _ = handle;
+        None
+    }
+
+    /// The hyperlink attached to the entity with this handle (`PE_URL` extended data in a DWG), as
+    /// the drawing stores it and unchecked, or `None` for an entity with none (#1750). The default
+    /// has none.
+    fn hyperlink(&self, handle: ItemHandle) -> Option<EntityHyperlink> {
+        let _ = handle;
+        None
+    }
+
+    /// The drawing's HYPERLINKBASE, empty when it has none (#1750). The default has none.
+    fn hyperlink_base(&self) -> String {
+        String::new()
     }
 
     /// Opens one traversal pass.
