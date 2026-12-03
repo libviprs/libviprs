@@ -1972,3 +1972,16 @@ annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_shell_draws_th
 annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_lwpolyline_draws_with_its_bulges
 annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_xline_ray_and_clips_are_named_not_drawn
 annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_second_form_transform_push_pairs_with_its_pop
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_a_font_that_is_a_link_out_of_the_directory_is_unsafe
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_a_font_that_is_there_and_bad_stops_the_plot_before_anything_is_written
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_a_missing_big_font_is_noted_and_the_primary_font_still_draws
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_a_missing_shx_is_set_in_the_built_in_face_and_noted
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_a_missing_truetype_face_is_noted
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_a_pmp_named_by_the_pc3_is_a_note
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_a_truetype_style_embeds_the_face_from_the_directory
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_references_lists_the_fonts_and_where_each_was_found
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_references_refuses_more_font_files_than_a_plot_takes
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_shx_text_is_drawn_as_strokes_from_the_fonts_directory
+annotated   fs-detected  tests/pvec_1744_fonts.rs::issue_1744_without_a_fonts_directory_nothing_changes
+annotated   fs-detected  tests/plot_files_1744_fonts.rs::a_relative_fonts_default_is_refused
+annotated   fs-detected  tests/plot_files_1744_fonts.rs::the_fonts_directory_is_a_stored_default

@@ -55,6 +55,7 @@ fn bytes_that_are_not_a_font_are_unreadable() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn the_fonts_directory_is_a_stored_default() {
     let cfg = scratch("default-cfg");
     let fonts = scratch("default-fonts");
@@ -72,6 +73,7 @@ fn the_fonts_directory_is_a_stored_default() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn a_relative_fonts_default_is_refused() {
     let cfg = scratch("default-rel");
     let e = plot_defaults::store(&cfg, PlotDefaultFile::Fonts, b"fonts").unwrap_err();

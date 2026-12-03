@@ -948,7 +948,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// EPIC D (#1740, hygiene #1769) adds 115: #1738 8 (`plot_files_1738_images`, `pvec_1738_plot_all_layers`), #1745 4, #1746 21 (`plot_files_1746_lookup`, `pvec_1746_references`), #1741 24 (`pvec_1741_xref_dir`, `pvec_1741_xclip`), #1742 12, #1743 9, #1747 7, #1748 10 (`pvec_1748_notes`, `pvec_1748_table`), #1749 10, #1750 7, and 3 in `pvec_1670_plot_pdf`. The cells plot or convert a synthetic drawing, or list a directory, in a temp dir. It said 1603 before this line moved.
 /// #1774 adds 6: the `tests/plot_defaults_1774_dirs.rs` cells, which store and load the xrefs and underlays directory defaults in a temp dir. It said 1718 before this line moved.
 /// #1766 adds 5: the `issue_1749_pin_*` cells of `tests/pvec_1749_proxy.rs`, which plot a drawing written in memory into a temp dir. It said 1724 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1729;
+/// #1744 adds 13: the `tests/pvec_1744_fonts.rs` cells that plot a drawing with a fonts directory in a temp dir, and the two `tests/plot_files_1744_fonts.rs` cells that store the fonts default. It said 1729 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1742;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {
