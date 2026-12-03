@@ -18,10 +18,11 @@ use crate::cad::plot_files::PlotFileError;
 use crate::cad::support_files::{Lookup, SupportDir};
 use crate::cad::{CadSource, ItemHandle};
 use crate::pvec::{
-    Annotation, DwgProvider, EntityCursor, EntityFacts, EntityHyperlink, EntityScope, ImageFrame,
-    InsertClip, InstancePath, LayerState, LayoutId, LayoutKind, LayoutPlot, LayoutState,
-    NamedLayerState, OleFrame, ProviderCaps, ProviderError, ProxyDrawn, RawEntity, RawGeometry,
-    SourceFact, SourceUnit, TextStyleRef, UnderlayFact, ViewportEntity, XrefAttachment,
+    Annotation, ComplexLinetype, DwgProvider, EntityCursor, EntityFacts, EntityHyperlink,
+    EntityScope, ImageFrame, InsertClip, InstancePath, LayerState, LayoutId, LayoutKind,
+    LayoutPlot, LayoutState, NamedLayerState, OleFrame, ProviderCaps, ProviderError, ProxyDrawn,
+    RawEntity, RawGeometry, ShapeFact, SourceFact, SourceUnit, TextStyleRef, UnderlayFact,
+    ViewportEntity, XrefAttachment,
 };
 
 /// What a conversion learned about its xrefs, for the report.
@@ -580,8 +581,24 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
         self.host.ole_frame(handle)
     }
 
+    fn shape_fact(&self, handle: ItemHandle) -> Option<ShapeFact> {
+        self.host.shape_fact(handle)
+    }
+
+    fn complex_linetype(&self, name: &str) -> Option<ComplexLinetype> {
+        self.host.complex_linetype(name)
+    }
+
     fn image_files(&self) -> Vec<String> {
         self.host.image_files()
+    }
+
+    fn text_style(&self, handle: ItemHandle) -> Option<TextStyleRef> {
+        self.host.text_style(handle)
+    }
+
+    fn text_style_table(&self) -> Vec<TextStyleRef> {
+        self.host.text_style_table()
     }
 
     fn retains_xref_layer_state(&self) -> bool {

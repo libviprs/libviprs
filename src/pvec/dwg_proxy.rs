@@ -12,7 +12,7 @@
 //! true colour, layer, lineweight, fill) and a stack of model transforms. A pop with nothing pushed
 //! is ignored, a push past 16 deep is skipped with its pop, and a record the decoder does not know
 //! is counted by its type and left out; the rest still draws. Nothing here reads a file: the
-//! bytes are the entity's own, behind the caps in [`MAX_BYTES`] and [`MAX_RECORDS`].
+//! bytes are the entity's own, behind the byte cap in [`MAX_BYTES`] and the record and nesting caps of acadrust's checked decoder.
 
 use std::collections::BTreeSet;
 
@@ -23,10 +23,6 @@ use acadrust::types::Vector3;
 
 /// The most bytes of graphics one entity may carry.
 pub(crate) const MAX_BYTES: usize = 1 << 20;
-/// The most records one entity's graphics may hold.
-pub(crate) const MAX_RECORDS: usize = 65_536;
-/// The deepest nesting of model transforms.
-const MAX_DEPTH: usize = 16;
 /// A circle drawn through a transform that is not a similarity is cut into this many chords, and an
 /// arc into at least one in this many degrees.
 const CIRCLE_CHORDS: usize = 72;
@@ -212,8 +208,6 @@ fn circle_through(p: [Vector3; 3]) -> Option<([f64; 3], f64, [f64; 3])> {
 struct Player {
     m: Matrix,
     stack: Vec<Matrix>,
-    /// Pushes skipped for being too deep, whose pops are skipped too.
-    skipped_pushes: usize,
     traits: Traits,
     out: Drawn,
 }
@@ -424,19 +418,13 @@ impl Player {
                 }
             }
             C::PushTransform(m) => {
-                if self.stack.len() >= MAX_DEPTH {
-                    self.skipped_pushes += 1;
-                    self.out.skipped.insert(c.record_type());
-                } else {
-                    let rows = [0, 1, 2, 3].map(|r| [0, 1, 2, 3].map(|k| m[r * 4 + k]));
-                    self.stack.push(self.m);
-                    self.m = product(&self.m, &rows);
-                }
+                // The decoder refuses nesting past sixteen, so the stack is bounded.
+                let rows = [0, 1, 2, 3].map(|r| [0, 1, 2, 3].map(|k| m[r * 4 + k]));
+                self.stack.push(self.m);
+                self.m = product(&self.m, &rows);
             }
             C::PopTransform => {
-                if self.skipped_pushes > 0 {
-                    self.skipped_pushes -= 1;
-                } else if let Some(prev) = self.stack.pop() {
+                if let Some(prev) = self.stack.pop() {
                     self.m = prev;
                 }
             }
@@ -461,8 +449,98 @@ impl Player {
             C::SelectionMarker(_)
             | C::LineTypeIndex(_)
             | C::LineTypeScale(_)
+            | C::PlotStyleName(_)
             | C::Thickness(_)
             | C::Compatibility51Zero => {}
+            // A grid of vertices is drawn as its rows and its columns.
+            C::Mesh {
+                rows,
+                columns,
+                vertices,
+                ..
+            } => {
+                let (r, k) = (*rows as usize, *columns as usize);
+                if r > 0 && k > 0 && r.checked_mul(k) == Some(vertices.len()) {
+                    for i in 0..r {
+                        self.polyline(&vertices[i * k..(i + 1) * k], false);
+                    }
+                    for j in 0..k {
+                        let column: Vec<Vector3> = (0..r).map(|i| vertices[i * k + j]).collect();
+                        self.polyline(&column, false);
+                    }
+                } else {
+                    self.out.skipped.insert(c.record_type());
+                }
+            }
+            // Each face is its vertex count (negative for a hole) and that many indices: a face is
+            // drawn like a polygon, a hole as an outline.
+            C::Shell {
+                vertices,
+                face_list,
+                ..
+            } => {
+                let mut at = 0;
+                while at < face_list.len() {
+                    let n = face_list[at].unsigned_abs() as usize;
+                    let ring: Option<Vec<Vector3>> =
+                        face_list.get(at + 1..at + 1 + n).and_then(|ix| {
+                            ix.iter()
+                                .map(|i| vertices.get(*i as usize).copied())
+                                .collect()
+                        });
+                    let Some(ring) = ring else {
+                        self.out.skipped.insert(c.record_type());
+                        break;
+                    };
+                    if face_list[at] < 0 {
+                        self.polyline(&ring, true);
+                    } else {
+                        self.command(&C::Polygon(ring));
+                    }
+                    at += 1 + n;
+                }
+            }
+            C::LwPolyline(p) => {
+                let z = p.elevation.unwrap_or(0.0);
+                // Bulges are exact only where the map keeps shapes and the sheet plane stays flat; a
+                // mirror turns the arcs the other way.
+                let (eu, ev) = (
+                    direction(&self.m, [1.0, 0.0, 0.0]),
+                    direction(&self.m, [0.0, 1.0, 0.0]),
+                );
+                let kept = similarity(&self.m).is_some()
+                    && eu[2].abs() <= 1e-9 * length(eu)
+                    && ev[2].abs() <= 1e-9 * length(ev);
+                let sign = if eu[0] * ev[1] - eu[1] * ev[0] >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let points = p
+                    .points
+                    .iter()
+                    .enumerate()
+                    .map(|(i, q)| {
+                        let w = point(&self.m, Vector3::new(q[0], q[1], z));
+                        let bulge = p.bulges.get(i).copied().unwrap_or(0.0);
+                        [w[0], w[1], if kept { sign * bulge } else { 0.0 }]
+                    })
+                    .collect();
+                if !kept && p.bulges.iter().any(|b| *b != 0.0) {
+                    self.out.skipped.insert(c.record_type());
+                }
+                self.stroke(points, p.is_closed());
+            }
+            // An infinite line has no place on a sheet, and a clip is not applied: they are named.
+            C::XLine(_) | C::Ray(_) | C::PushClip(_) | C::PopClip => {
+                self.out.skipped.insert(c.record_type());
+            }
+            // The second form of the push nests like the first, but its matrix is not applied: it
+            // keeps the stack in step with its pop and is named.
+            C::PushTransform2(_) => {
+                self.out.skipped.insert(c.record_type());
+                self.stack.push(self.m);
+            }
             C::StyledUnicodeText(t) => self.text(
                 t.position,
                 t.direction,
@@ -494,20 +572,16 @@ impl Player {
 ///
 /// # Errors
 ///
-/// [`Refusal::TooLarge`] over the byte or record cap, and [`Refusal::Unreadable`] for bytes the checked
+/// [`Refusal::TooLarge`] over the byte cap, and [`Refusal::Unreadable`] for bytes the checked
 /// decoder rejects.
 pub(crate) fn draw(bytes: &[u8]) -> Result<Drawn, Refusal> {
     if bytes.len() > MAX_BYTES {
         return Err(Refusal::TooLarge);
     }
     let graphics = CheckedProxyGraphics::decode_checked(bytes).map_err(|_| Refusal::Unreadable)?;
-    if graphics.records.len() > MAX_RECORDS {
-        return Err(Refusal::TooLarge);
-    }
     let mut player = Player {
         m: IDENTITY,
         stack: Vec::new(),
-        skipped_pushes: 0,
         traits: Traits {
             paint: Paint::Inherit,
             lineweight: None,
@@ -694,15 +768,22 @@ mod tests {
     }
 
     #[test]
-    fn pushes_past_sixteen_are_skipped_with_their_pops() {
-        let mut records: Vec<C> = (0..20).map(|_| translate(1.0, 0.0)).collect();
-        records.push(C::Polyline(vec![v(0.0, 0.0), v(1.0, 0.0)]));
-        records.extend((0..20).map(|_| C::PopTransform));
-        records.push(C::Polyline(vec![v(0.0, 0.0), v(1.0, 0.0)]));
-        let d = draw(&bytes(records)).unwrap();
+    fn pushes_past_sixteen_are_refused_by_the_decoder() {
+        // Sixteen deep draws and unwinds; one more is not a metafile acadrust will encode or decode.
+        let nested = |n: usize| -> Vec<C> {
+            let mut records: Vec<C> = (0..n).map(|_| translate(1.0, 0.0)).collect();
+            records.push(C::Polyline(vec![v(0.0, 0.0), v(1.0, 0.0)]));
+            records.extend((0..n).map(|_| C::PopTransform));
+            records.push(C::Polyline(vec![v(0.0, 0.0), v(1.0, 0.0)]));
+            records
+        };
+        let d = draw(&bytes(nested(16))).unwrap();
         assert_eq!(d.strokes[0].points[0][0], 16.0);
         assert_eq!(d.strokes[1].points[0][0], 0.0);
-        assert!(d.skipped.contains(&29));
+        let too_deep = CheckedProxyGraphics {
+            records: nested(17).into_iter().map(R::Command).collect(),
+        };
+        assert!(too_deep.encode_checked().is_err());
     }
 
     #[test]
@@ -771,8 +852,10 @@ mod tests {
             draw(&vec![0; MAX_BYTES + 1]).unwrap_err(),
             Refusal::TooLarge
         );
-        let many = bytes(vec![C::PopTransform; MAX_RECORDS + 1]);
-        assert_eq!(draw(&many).unwrap_err(), Refusal::TooLarge);
+        // One record over the decoder's cap: the header's count is raised, since it will not encode it.
+        let mut many = bytes(vec![C::PopTransform; 65_536]);
+        many[4..8].copy_from_slice(&65_537u32.to_le_bytes());
+        assert_eq!(draw(&many).unwrap_err(), Refusal::Unreadable);
         // A full turn and a zero radius are not arcs with a NaN in them.
         let d = draw(&bytes(vec![C::Circle {
             center: v(0.0, 0.0),

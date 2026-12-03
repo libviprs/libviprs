@@ -126,6 +126,7 @@ fn adjusted(tag: &str, b: u8, c: u8, f: u8) -> image::RgbaImage {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_50_50_0_changes_no_byte() {
     let t = adjusted("identity", 50, 50, 0);
     for y in 0..4 {
@@ -137,6 +138,7 @@ fn issue_1742_50_50_0_changes_no_byte() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_fade_goes_toward_white_by_the_percent() {
     let t = adjusted("fade", 50, 50, 50);
     for (x, y) in [(0, 0), (3, 3), (1, 2)] {
@@ -152,6 +154,7 @@ fn issue_1742_fade_goes_toward_white_by_the_percent() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_brightness_and_contrast_are_monotonic() {
     let value = |t: &image::RgbaImage| t.get_pixel(2, 1).0[0];
     let (dark, mid, bright) = (
@@ -167,6 +170,7 @@ fn issue_1742_brightness_and_contrast_are_monotonic() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_bitonal_image_with_the_transparency_flag_has_transparent_white() {
     let dir = scratch("bitonal");
     write_bitonal(&dir);
@@ -183,6 +187,7 @@ fn issue_1742_a_bitonal_image_with_the_transparency_flag_has_transparent_white()
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_an_unloaded_image_definition_is_not_drawn_and_noted() {
     let dir = scratch("unloaded");
     write_logo(&dir);

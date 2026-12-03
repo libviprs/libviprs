@@ -318,7 +318,7 @@ impl<'a> PmTilesPlot<'a> {
     pub fn references_with<P: crate::pvec::DwgProvider>(
         &self,
     ) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
-        super::references::open_and_collect::<P>(self.source, None, None, true)
+        super::references::open_and_collect::<P>(self.source, None, None, None, true)
     }
 
     /// Writes the archives with provider `P`.
