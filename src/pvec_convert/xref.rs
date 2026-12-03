@@ -608,6 +608,10 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
         r.provider.sort_handles(&r.scope)
     }
 
+    fn text_background(&self, handle: ItemHandle) -> Option<(f64, Option<u32>)> {
+        self.host.text_background(handle)
+    }
+
     fn layers(&self) -> Result<Vec<LayerState>, ProviderError> {
         let mut out = self.host.layers()?;
         let mut at: BTreeMap<String, usize> = out
