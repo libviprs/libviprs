@@ -1155,6 +1155,28 @@ impl DwgProvider for AcadrustProvider {
         Ok(out)
     }
 
+    fn sort_handles(
+        &self,
+        scope: &EntityScope,
+    ) -> Result<BTreeMap<ItemHandle, u64>, ProviderError> {
+        let (record, _) = self.resolve(scope)?;
+        let mut out = BTreeMap::new();
+        for object in self.doc.objects.values() {
+            if let ObjectType::SortEntitiesTable(table) = object
+                && table.block_owner_handle == record.handle
+            {
+                for entry in table.entries() {
+                    if let (Some(e), s) =
+                        (item_handle(entry.entity_handle), entry.sort_handle.value())
+                    {
+                        out.insert(e, s);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn viewports(&self) -> Result<Vec<ViewportEntity>, ProviderError> {
         let mut out = Vec::new();
         for layout in self.layouts.iter().filter(|l| l.kind == LayoutKind::Paper) {

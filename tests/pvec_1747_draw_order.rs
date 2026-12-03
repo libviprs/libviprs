@@ -21,8 +21,8 @@ use libviprs::pvec::dwg_acadrust::AcadrustProvider;
 use libviprs::pvec::publish::open_published;
 use libviprs::pvec::{SourceUnit, ViewProfile};
 use libviprs::pvec_convert::{PdfPlot, PvecConversion};
-use pvec_facade::components::{ItemKind, PaintOrderStream};
 use lopdf::Document;
+use pvec_facade::components::{ItemKind, PaintOrderStream};
 
 const SHEET: &str = "A3";
 
@@ -36,7 +36,11 @@ fn scratch(tag: &str) -> PathBuf {
 fn new_sheet() -> CadDocument {
     let mut doc = CadDocument::new();
     doc.add_layout(SHEET).unwrap();
-    let Some(ObjectType::Layout(l)) = doc.objects.values_mut().find(|o| matches!(o, ObjectType::Layout(l) if l.name == SHEET)) else {
+    let Some(ObjectType::Layout(l)) = doc
+        .objects
+        .values_mut()
+        .find(|o| matches!(o, ObjectType::Layout(l) if l.name == SHEET))
+    else {
         panic!("the layout object");
     };
     l.paper_size = "ISO_A3_(420.00_x_297.00_MM)".into();
@@ -81,7 +85,11 @@ fn sheet_block(doc: &CadDocument) -> Handle {
         .expect("the layout's block record")
 }
 
-fn plot(doc: &CadDocument, tag: &str, configure: impl FnOnce(PdfPlot<'_>) -> PdfPlot<'_>) -> Vec<u8> {
+fn plot(
+    doc: &CadDocument,
+    tag: &str,
+    configure: impl FnOnce(PdfPlot<'_>) -> PdfPlot<'_>,
+) -> Vec<u8> {
     let bytes = DwgWriter::write_to_vec(doc).expect("write");
     let dest = scratch(tag).join("out.pdf");
     configure(
@@ -127,11 +135,7 @@ fn drawn(pdf: &[u8]) -> Vec<String> {
             _ => {}
         }
     }
-    let mut heights: Vec<f64> = events
-        .iter()
-        .filter(|e| e.0 == "L")
-        .map(|e| e.1)
-        .collect();
+    let mut heights: Vec<f64> = events.iter().filter(|e| e.0 == "L").map(|e| e.1).collect();
     heights.sort_by(f64::total_cmp);
     heights.dedup();
     events
@@ -245,9 +249,9 @@ fn issue_1747_a_dwg_sheet_writes_the_paint_order_stream() {
 
 /// FNV-1a over the bytes, for a golden that needs no hashing crate.
 fn fnv(bytes: &[u8]) -> u64 {
-    bytes
-        .iter()
-        .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 #[test]

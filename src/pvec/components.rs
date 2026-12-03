@@ -429,6 +429,11 @@ pub struct PlacedPatternLine {
     pub dashes: Vec<f64>,
 }
 
+/// The entity each record of the text stream and of the hatch stream hangs on (a hatch on the first
+/// of its boundary), in record order, so the paint order can put a record where its entity is (#1747).
+#[cfg(feature = "pvec-convert")]
+pub(crate) type Anchors = (Vec<EntityId>, Vec<EntityId>);
+
 #[cfg(feature = "pvec-convert")]
 /// The text and hatch streams for the annotations a run mapped, against the artifact written with
 /// `source_ids`. A text hangs on its anchor, a hatch lists its boundary entities; one the writer
@@ -442,7 +447,7 @@ pub(crate) fn annotation_streams(
     texts: &[(EntityId, TextBody)],
     fills: &[(Vec<EntityId>, FillBody)],
     source_ids: &[EntityId],
-) -> Result<(Vec<Stream>, Vec<DroppedRow>, PatternMap), ComponentsError> {
+) -> Result<(Vec<Stream>, Vec<DroppedRow>, PatternMap, Anchors), ComponentsError> {
     // PVec's bounds, as for `build_streams`.
     const MAX_NAME: usize = 255;
     const MAX_TEXT: usize = 4_096;
@@ -463,6 +468,7 @@ pub(crate) fn annotation_streams(
             reason,
         });
     };
+    let mut anchors: Anchors = (Vec::new(), Vec::new());
     let mut records = Vec::new();
     for (id, t) in texts {
         let Some(&entity) = pvec_ids.get(id) else {
@@ -478,6 +484,7 @@ pub(crate) fn annotation_streams(
         if text.len() > MAX_TEXT {
             text = &text[..text.floor_char_boundary(MAX_TEXT)];
         }
+        anchors.0.push(*id);
         records.push(TextRecord {
             entity,
             x: t.x,
@@ -531,6 +538,7 @@ pub(crate) fn annotation_streams(
         if !f.lines.is_empty() {
             patterns.insert(boundary[0].index(), f.lines.clone());
         }
+        anchors.1.push(*first);
         records.push(HatchRecord { boundary, fill });
     }
     if !records.is_empty() {
@@ -540,5 +548,65 @@ pub(crate) fn annotation_streams(
                 .map_err(|e| refused(&e))?,
         );
     }
-    Ok((out, dropped, patterns))
+    Ok((out, dropped, patterns, anchors))
+}
+
+/// The paint order stream (capability 23) of a sheet (#1747): every stroke, fill, raster and text the
+/// artifact holds, back to front. A thing is placed by the rank of the entity it hangs on, and one
+/// entity's pieces keep the order raster, fill, stroke, text, as the plot has always stacked them. `drawn` says whether an entity is a visible stroke (a text or fill
+/// carrier is not), `ranks` gives an entity's rank, and a hatch's boundary is left out because the
+/// fill draws it. `None` when a run list would pass the stream's limit.
+///
+/// # Errors
+///
+/// [`ComponentsError::Refused`] when PVec's encoder refuses the payload.
+#[cfg(feature = "pvec-convert")]
+pub(crate) fn paint_order_stream(
+    source_ids: &[EntityId],
+    fills: &[(Vec<EntityId>, FillBody)],
+    anchors: &Anchors,
+    rasters: &[u32],
+    drawn: impl Fn(EntityId) -> bool,
+    rank: impl Fn(EntityId) -> u32,
+) -> Result<Option<Stream>, ComponentsError> {
+    let boundary: std::collections::BTreeSet<EntityId> = fills
+        .iter()
+        .flat_map(|(ids, _)| ids.iter().copied())
+        .collect();
+    // (rank, kind order, number), sorted; a kind order puts a raster under a fill under a stroke
+    // under a text when one entity holds several.
+    let mut items: Vec<(u32, u8, ItemKind, u32)> = Vec::new();
+    for (n, id) in source_ids.iter().enumerate() {
+        if drawn(*id) && !boundary.contains(id) {
+            items.push((rank(*id), 2, ItemKind::Stroke, n as u32));
+        }
+    }
+    for (n, id) in anchors.1.iter().enumerate() {
+        items.push((rank(*id), 1, ItemKind::Fill, n as u32));
+    }
+    for (n, id) in anchors.0.iter().enumerate() {
+        items.push((rank(*id), 3, ItemKind::Text, n as u32));
+    }
+    for (n, r) in rasters.iter().enumerate() {
+        items.push((*r, 0, ItemKind::Raster, n as u32));
+    }
+    items.sort_unstable_by_key(|&(r, band, _, n)| (r, band, n));
+    let mut runs: Vec<PaintRun> = Vec::new();
+    for (_, _, kind, n) in items {
+        match runs.last_mut() {
+            Some(last) if last.kind == kind && last.first + last.count == n => last.count += 1,
+            _ => runs.push(PaintRun {
+                kind,
+                first: n,
+                count: 1,
+            }),
+        }
+    }
+    if runs.is_empty() || runs.len() > pvec_components::MAX_PAINT_RUNS {
+        return Ok(None);
+    }
+    PaintOrderStream { runs }
+        .into_stream(&Registry::v1())
+        .map(Some)
+        .map_err(|e| ComponentsError::Refused(e.to_string()))
 }
