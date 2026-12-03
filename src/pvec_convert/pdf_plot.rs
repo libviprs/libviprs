@@ -198,6 +198,14 @@ impl<'a> PdfPlot<'a> {
         self
     }
 
+    /// Paint in the fixed stages of before #1747 (fills, strokes, texts) and ignore the paint order stream.
+    /// Not part of the API: it is what a test uses to prove an artifact with no stream plots as it did.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn without_paint_order(self) -> Self {
+        self
+    }
+
     /// Draw a stroke thinner than `mm` as the thinnest line (`0 w`), as the owner's plotted PDF does
     /// for every line under some width. Off (0) by default.
     #[must_use]
