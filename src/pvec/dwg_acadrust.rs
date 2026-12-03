@@ -1564,6 +1564,65 @@ impl DwgProvider for AcadrustProvider {
             .collect()
     }
 
+    fn sheet_notes(&self, layout: &str) -> Vec<String> {
+        use acr::objects::{ClassObjectData, ObjectType};
+        let mut notes = Vec::new();
+        // The spreadsheet a linked table caches its cells from is never opened: the file's name, as
+        // the link stores it, goes in a note. The connection string is the path, then `!` and the range.
+        for e in self.doc.entities() {
+            let EntityType::Table(t) = e else { continue };
+            // The block the table draws from is gone, or was saved empty: nothing is cached to plot.
+            if !self
+                .doc
+                .block_records
+                .get(&table_block_name(&self.doc, t))
+                .is_some_and(|r| !r.entity_handles.is_empty())
+            {
+                notes.push("table-block-missing".to_owned());
+            }
+            for link in t
+                .rows
+                .iter()
+                .flat_map(|r| &r.cells)
+                .filter_map(|c| c.data_link_handle)
+            {
+                let source = match self.doc.objects.get(&link) {
+                    Some(ObjectType::ClassObject(o)) => match &o.data {
+                        ClassObjectData::DataLink(l) => l
+                            .connection_string
+                            .split('!')
+                            .next()
+                            .and_then(|path| path.rsplit(['\\', '/']).next())
+                            .unwrap_or_default()
+                            .to_owned(),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                };
+                notes.push(format!("table-data-link {source}").trim_end().to_owned());
+            }
+        }
+        // A viewport that asks for a visual style or a rendered view is plotted as wireframe.
+        let shaded = self
+            .layouts
+            .iter()
+            .find(|l| l.kind == LayoutKind::Paper && l.name == layout)
+            .and_then(|l| self.doc.block_records.get(&l.block_name))
+            .is_some_and(|record| {
+                record.entity_handles.iter().any(|h| {
+                    matches!(self.doc.get_entity(*h), Some(EntityType::Viewport(v))
+                        if v.id != 1
+                            && v.status.is_on
+                            && (v.shade_plot_mode >= 3
+                                || (v.shade_plot_mode == 0 && (v.render_mode as i16) >= 3)))
+                })
+            });
+        if shaded {
+            notes.push(format!("viewport-shadeplot-not-applied {layout}"));
+        }
+        notes
+    }
+
     fn ole_frame(&self, handle: ItemHandle) -> Option<OleFrame> {
         use acr::entities::OlePresentation as P;
         let EntityType::Ole2Frame(o) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
@@ -2192,6 +2251,39 @@ struct AcadrustCursor<'a> {
     base_points: BTreeMap<String, [f64; 3]>,
 }
 
+impl AcadrustCursor<'_> {
+    /// An INSERT of the anonymous block `block`, placed the way an INSERT places its own: at the
+    /// insertion point (in its OCS), turned by the rotation and scaled, about the block's base point.
+    /// A DIMENSION and an ACAD_TABLE both draw from a block this way.
+    fn anonymous_insert(
+        &mut self,
+        block: &str,
+        at: acr::Vector3,
+        rotation: f64,
+        scale: acr::Vector3,
+        normal: acr::Vector3,
+    ) -> RawGeometry {
+        let base = self.base_point(block);
+        let (sin, cos) = rotation.sin_cos();
+        let (m00, m01, m10, m11) = (cos * scale.x, -sin * scale.y, sin * scale.x, cos * scale.y);
+        let tx = at.x - (m00 * base[0] + m01 * base[1]);
+        let ty = at.y - (m10 * base[0] + m11 * base[1]);
+        match SourceTransform::new([m00, m01, m10, m11, tx, ty]) {
+            Ok(transform) => RawGeometry::Insert(BlockRef {
+                block_name: block.to_owned(),
+                transform,
+                normal: p3(normal),
+                grid: ArrayGrid::SINGLE,
+                elevation: at.z - scale.z * base[2],
+                z_scale: scale.z,
+            }),
+            Err(err) => RawGeometry::Unmapped {
+                reason: format!("the block {block}: {err}"),
+            },
+        }
+    }
+}
+
 impl EntityCursor for AcadrustCursor<'_> {
     fn next_entity(&mut self) -> Result<Option<RawEntity>, ProviderError> {
         for handle in self.handles.by_ref() {
@@ -2216,6 +2308,14 @@ impl EntityCursor for AcadrustCursor<'_> {
         }
         Ok(None)
     }
+}
+
+/// The name of the anonymous block a table draws from: its record's name, which the handle finds
+/// and which is the authority, or else the name the entity stores (#1748).
+fn table_block_name(doc: &acr::CadDocument, t: &acr::entities::Table) -> String {
+    t.block_record_handle
+        .and_then(|h| doc.block_records.iter().find(|r| r.handle == h))
+        .map_or_else(|| t.block_name.clone(), |r| r.name.clone())
 }
 
 fn item_handle(h: acr::Handle) -> Option<ItemHandle> {
@@ -2506,28 +2606,53 @@ impl AcadrustCursor<'_> {
                 } else if self.doc.block_records.get(block).is_none() {
                     unmapped(format!("its block {block} is not in the drawing"))
                 } else {
-                    // The block is placed the way an INSERT places its own: at the dimension's
-                    // insertion point (in its OCS), turned by its insertion rotation and scaled
-                    // by its insertion scale, about the block's base point. A dimension AutoCAD
-                    // wrote leaves all four at their defaults, which is the identity.
+                    // A dimension AutoCAD wrote leaves its insertion rotation and scale at their
+                    // defaults, which is the identity.
                     let b = d.base();
-                    let base = self.base_point(block);
-                    let (sin, cos) = b.insertion_rotation.sin_cos();
-                    let (sx, sy) = (b.insertion_scale.x, b.insertion_scale.y);
-                    let (m00, m01, m10, m11) = (cos * sx, -sin * sy, sin * sx, cos * sy);
-                    let tx = b.insertion_point.x - (m00 * base[0] + m01 * base[1]);
-                    let ty = b.insertion_point.y - (m10 * base[0] + m11 * base[1]);
-                    match SourceTransform::new([m00, m01, m10, m11, tx, ty]) {
-                        Ok(transform) => RawGeometry::Insert(BlockRef {
-                            block_name: block.clone(),
-                            transform,
-                            normal: p3(b.normal),
-                            grid: ArrayGrid::SINGLE,
-                            elevation: b.insertion_point.z - b.insertion_scale.z * base[2],
-                            z_scale: b.insertion_scale.z,
-                        }),
-                        Err(err) => unmapped(format!("the block {block} of a dimension: {err}")),
-                    }
+                    self.anonymous_insert(
+                        block,
+                        b.insertion_point,
+                        b.insertion_rotation,
+                        b.insertion_scale,
+                        b.normal,
+                    )
+                }
+            }
+            // An ACAD_TABLE is drawn from the anonymous *T block AutoCAD wrote for it, the same way
+            // (#1748): an INSERT of that block at the table's insertion point, turned to its
+            // horizontal direction. The block is named by the table's record handle, which is the
+            // authority, or else by the name the entity stores. A table inside a table's block is not
+            // followed, so a block that names itself cannot run away. The cached cells are what
+            // plots; a linked spreadsheet is never opened.
+            EntityType::Table(t) => {
+                let block = table_block_name(self.doc, t);
+                let drawn = self
+                    .doc
+                    .block_records
+                    .get(&block)
+                    .is_some_and(|r| !r.entity_handles.is_empty());
+                let nested = self.path.steps().iter().any(|s| {
+                    matches!(
+                        self.doc.get_entity(acr::Handle::new(s.insert_handle.get())),
+                        Some(EntityType::Table(_))
+                    )
+                });
+                if nested {
+                    unmapped("a table inside a table's block is not expanded".into())
+                } else if block.is_empty() {
+                    unmapped("it names no block".into())
+                } else if !drawn {
+                    unmapped(format!("its block {block} is not in the drawing or holds nothing"))
+                } else {
+                    let h = t.horizontal_direction;
+                    let turn = if h.x == 0.0 && h.y == 0.0 { 0.0 } else { h.y.atan2(h.x) };
+                    self.anonymous_insert(
+                        &block,
+                        t.insertion_point,
+                        turn,
+                        acr::Vector3::new(1.0, 1.0, 1.0),
+                        t.normal,
+                    )
                 }
             }
             _ => unmapped(format!("no mapping for {class_name}")),

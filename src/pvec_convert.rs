@@ -1539,6 +1539,13 @@ impl<'a> PvecConversion<'a> {
             .filter(|(class, _)| is_dimension_class(class))
             .map(|(_, n)| n)
             .sum();
+        // So is an ACAD_TABLE drawn from its *T block (#1748).
+        let tables_expanded: u64 = view
+            .expanded_classes
+            .iter()
+            .filter(|(class, _)| class.as_str() == "ACAD_TABLE")
+            .map(|(_, n)| n)
+            .sum();
         let excluded_inserts: BTreeSet<u64> = view
             .excluded
             .iter()
@@ -1911,6 +1918,9 @@ impl<'a> PvecConversion<'a> {
         let mut annotation_counts: BTreeMap<String, u64> = BTreeMap::new();
         if dimensions_expanded > 0 {
             annotation_counts.insert("DIMENSION.expanded".into(), dimensions_expanded);
+        }
+        if tables_expanded > 0 {
+            annotation_counts.insert("ACAD_TABLE.expanded".into(), tables_expanded);
         }
         // The IMAGEs placed as rasters (#1667), in the order they were met.
         let mut rasters: Vec<crate::raster_pvec::pyramid::RasterPyramid> = Vec::new();
@@ -3016,6 +3026,17 @@ impl<'a> PvecConversion<'a> {
                     done.warnings
                         .push(format!("{class}: not carried, {choice} are off"));
                 }
+                // A solid or a surface is not drawn, and the plot says so in one wording (#1748).
+                if !frozen_here
+                    && matches!(item, Item::Leaf(_))
+                    && matches!(raw.geometry, RawGeometry::Unmapped { .. })
+                    && is_solid_class(class_name)
+                {
+                    let note = format!("solid-not-drawn {class_name}");
+                    if !picture_notes.contains(&note) {
+                        picture_notes.push(note);
+                    }
+                }
                 // An OLE2FRAME's preview (#1705): the notes of its row, and its cells and text when
                 // the texts or fills choice lets them in.
                 if !*ole_previews
@@ -3547,7 +3568,15 @@ impl<'a> PvecConversion<'a> {
             }
         }
         let sheet = sheet.map(|mut s| {
-            s.summary.notes.extend(picture_notes);
+            let layout = s.summary.layout.clone();
+            for note in picture_notes
+                .into_iter()
+                .chain(provider.sheet_notes(&layout))
+            {
+                if !s.summary.notes.contains(&note) {
+                    s.summary.notes.push(note);
+                }
+            }
             for (key, n) in ["outside", "crossing", "cut", "pieces"]
                 .into_iter()
                 .zip(clipped)
@@ -5804,6 +5833,12 @@ fn promote_leaf(
 /// (#1658).
 fn is_dimension_class(class: &str) -> bool {
     class.starts_with("DIMENSION_") || matches!(class, "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION")
+}
+
+/// Whether a source class is a 3D body the plot cannot draw: a solid, a region, a body or one of the
+/// surfaces (#1748).
+fn is_solid_class(class: &str) -> bool {
+    matches!(class, "3DSOLID" | "BODY" | "REGION") || class.ends_with("SURFACE")
 }
 
 /// A leaf the basic extractor does not take: a SPLINE goes through the exact spline extractor

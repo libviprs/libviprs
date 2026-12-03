@@ -109,6 +109,9 @@ pub mod transform;
 pub mod units;
 pub mod view;
 pub mod view_profile;
+#[cfg(feature = "pvec-normalized")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pvec-normalized")))]
+pub mod wmf;
 #[cfg(feature = "pvec-write")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pvec-write")))]
 pub mod writer;
