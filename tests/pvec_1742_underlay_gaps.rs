@@ -172,6 +172,7 @@ fn red_page(dir: &Path) {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_page_stroke_keeps_its_own_colour() {
     let dir = scratch("colour");
     let mut ops = vec![rg(1.0, 0.0, 0.0)];
@@ -193,6 +194,7 @@ fn issue_1742_a_page_stroke_keeps_its_own_colour() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_fade_moves_a_colour_toward_white() {
     // Fade 50 puts a red stroke half way to white: 255, 128, 128.
     let dir = scratch("fade");
@@ -204,6 +206,7 @@ fn issue_1742_fade_moves_a_colour_toward_white() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_fade_of_zero_leaves_the_colour_alone() {
     let dir = scratch("nofade");
     red_page(&dir);
@@ -213,6 +216,7 @@ fn issue_1742_a_fade_of_zero_leaves_the_colour_alone() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_monochrome_turns_a_colour_into_its_luminance() {
     // Red is 0.299 of white by luminance (Rec. 601): a grey of 76.
     let dir = scratch("mono");
@@ -224,6 +228,7 @@ fn issue_1742_monochrome_turns_a_colour_into_its_luminance() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_pdf_with_layers_says_its_layer_overrides_are_not_applied() {
     let dir = scratch("layers");
     let mut ops = vec![rg(0.0, 0.0, 0.0)];
@@ -241,6 +246,7 @@ fn issue_1742_a_pdf_with_layers_says_its_layer_overrides_are_not_applied() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_pdf_without_layers_has_nothing_to_say_about_them() {
     let dir = scratch("nolayers");
     red_page(&dir);
@@ -290,6 +296,7 @@ fn point_cloud(files: Vec<String>) -> PointCloudData {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_point_cloud_is_a_note_with_its_file() {
     let dir = scratch("cloud");
     let bytes = drawing(|d| {
@@ -307,6 +314,7 @@ fn issue_1742_a_point_cloud_is_a_note_with_its_file() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_point_cloud_ex_names_the_file_of_its_definition() {
     let dir = scratch("cloudex");
     let bytes = drawing(|d| {
@@ -367,6 +375,7 @@ fn ex_data() -> PointCloudExData {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_coordination_model_is_a_note_with_its_file() {
     let dir = scratch("nwd");
     let bytes = drawing(|d| {
@@ -403,6 +412,7 @@ fn issue_1742_a_coordination_model_is_a_note_with_its_file() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_file_over_256_mib_is_refused_not_read() {
     // A sparse file: the size is what the limit looks at.
     let dir = scratch("huge");
@@ -418,6 +428,7 @@ fn issue_1742_a_file_over_256_mib_is_refused_not_read() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_a_drawing_reads_at_most_64_underlays() {
     let dir = scratch("many");
     red_page(&dir);
