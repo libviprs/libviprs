@@ -849,6 +849,10 @@ pub struct UnderlayFact {
     pub map: Option<[f64; 6]>,
     /// The height of the plane the page lies in.
     pub elevation: f64,
+    /// The clip in page units: empty for none, two corners of a rectangle, or the vertices of a polygon.
+    pub clip: Vec<[f64; 2]>,
+    /// Whether the clip keeps what is outside it.
+    pub clip_inverted: bool,
 }
 
 /// What an `OLE2FRAME` carries to draw (#1705): the two corners of the frame and the picture the

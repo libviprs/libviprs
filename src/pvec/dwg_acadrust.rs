@@ -1376,6 +1376,17 @@ impl DwgProvider for AcadrustProvider {
                 ]
             }),
             elevation: u.insertion_point.z,
+            clip: if u.is_clipping() {
+                u.clip_boundary_vertices
+                    .iter()
+                    .map(|v| [v.x, v.y])
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            clip_inverted: u.clip_inverted
+                || u.flags
+                    .contains(acr::entities::UnderlayDisplayFlags::CLIP_INSIDE),
         })
     }
 

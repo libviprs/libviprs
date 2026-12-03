@@ -4378,7 +4378,7 @@ fn underlay_leaves<P: DwgProvider>(
                 Err(underlay::Refused::Page) => {
                     say(format!("underlay-page-not-found {name} {}", fact.page));
                 }
-                Err(underlay::Refused::Unreadable(_)) => say(format!("underlay-unreadable {name}")),
+                Err(underlay::Refused::Unreadable) => say(format!("underlay-unreadable {name}")),
             },
         }
     }

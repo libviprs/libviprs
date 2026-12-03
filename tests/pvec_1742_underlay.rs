@@ -263,7 +263,11 @@ fn issue_1742_a_clip_keeps_what_is_inside_it() {
     assert_eq!(strokes.len(), 1, "{strokes:?}");
     let [x0, y0, x1, y1] = strokes[0];
     let near = |a: f64, b: f64| (a - b).abs() < 0.05;
-    assert!(near(x0, 50.0) && near(y0, 50.0) && near(x1, 50.0) && near(y1, 75.0), "{:?}", strokes[0]);
+    assert!(
+        near(x0, 50.0) && near(y0, 50.0) && near(x1, 50.0) && near(y1, 75.0),
+        "{:?}",
+        strokes[0]
+    );
 }
 
 #[test]
@@ -272,5 +276,9 @@ fn issue_1742_an_inverted_clip_keeps_what_is_outside_it() {
     assert_eq!(strokes.len(), 1, "{strokes:?}");
     let [x0, y0, x1, y1] = strokes[0];
     let near = |a: f64, b: f64| (a - b).abs() < 0.05;
-    assert!(near(x0, 50.0) && near(y0, 75.0) && near(x1, 50.0) && near(y1, 100.0), "{:?}", strokes[0]);
+    assert!(
+        near(x0, 50.0) && near(y0, 75.0) && near(x1, 50.0) && near(y1, 100.0),
+        "{:?}",
+        strokes[0]
+    );
 }
