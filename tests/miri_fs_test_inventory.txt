@@ -1967,3 +1967,8 @@ annotated   fs-detected  tests/plot_defaults_1774_dirs.rs::issue_1774_a_stored_d
 annotated   fs-detected  tests/plot_defaults_1774_dirs.rs::issue_1774_the_directory_is_a_stored_default_in_its_own_file
 annotated   fs-detected  tests/plot_defaults_1774_dirs.rs::issue_1774_the_kinds_do_not_share_a_file
 annotated   fs-detected  tests/plot_defaults_1774_dirs.rs::issue_1774_the_stored_path_is_canonical
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_mesh_draws_its_rows_and_columns
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_shell_draws_the_outline_of_each_face
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_lwpolyline_draws_with_its_bulges
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_xline_ray_and_clips_are_named_not_drawn
+annotated   fs-detected  tests/pvec_1749_proxy.rs::issue_1749_pin_second_form_transform_push_pairs_with_its_pop
