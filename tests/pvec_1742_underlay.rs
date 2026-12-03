@@ -63,6 +63,8 @@ struct Under {
     file: &'static str,
     page: &'static str,
     on: bool,
+    /// A rectangular clip of the page, opposite corners in page units, and whether it keeps the outside.
+    clip: Option<([f64; 2], [f64; 2], bool)>,
 }
 
 fn drawing(u: &Under) -> Vec<u8> {
@@ -94,6 +96,13 @@ fn drawing(u: &Under) -> Vec<u8> {
     e.set_scale(0.5);
     e.set_rotation_degrees(90.0);
     e.set_on(u.on);
+    if let Some((lo, hi, inside_out)) = u.clip {
+        e.set_rectangular_clip(
+            acadrust::types::Vector2::new(lo[0], lo[1]),
+            acadrust::types::Vector2::new(hi[0], hi[1]),
+        );
+        e.clip_inverted = inside_out;
+    }
     doc.add_entity_to_layout(EntityType::Underlay(e), SHEET)
         .expect("underlay");
     DwgWriter::write_to_vec(&doc).expect("write")
@@ -155,6 +164,7 @@ fn pdf_under(page: &'static str, on: bool) -> Under {
         file: "C:\\Plans\\under.pdf",
         page,
         on,
+        clip: None,
     }
 }
 
@@ -216,6 +226,7 @@ fn issue_1742_a_dwf_or_dgn_underlay_is_a_note_with_its_file() {
         file: "plan.dwf",
         page: "Sheet1",
         on: true,
+        clip: None,
     };
     let (notes, _) = plot("dwf", &dwf, true);
     assert!(
@@ -227,10 +238,39 @@ fn issue_1742_a_dwf_or_dgn_underlay_is_a_note_with_its_file() {
         file: "plan.dgn",
         page: "Default",
         on: true,
+        clip: None,
     };
     let (notes, _) = plot("dgn", &dgn, true);
     assert!(
         notes.iter().any(|n| n == "underlay-dgn-not-drawn plan.dgn"),
         "{notes:?}"
     );
+}
+
+fn clipped(tag: &str, inverted: bool) -> Vec<[f64; 4]> {
+    let u = Under {
+        clip: Some(([-10.0, -10.0], [50.0, 10.0], inverted)),
+        ..pdf_under("1", true)
+    };
+    plot(tag, &u, true).1
+}
+
+#[test]
+fn issue_1742_a_clip_keeps_what_is_inside_it() {
+    // The page line runs (0, 0) to (100, 0); the clip keeps x up to 50. At scale 0.5 turned 90 degrees
+    // from (50, 50) that is the line from (50, 50) to (50, 75).
+    let strokes = clipped("clip-in", false);
+    assert_eq!(strokes.len(), 1, "{strokes:?}");
+    let [x0, y0, x1, y1] = strokes[0];
+    let near = |a: f64, b: f64| (a - b).abs() < 0.05;
+    assert!(near(x0, 50.0) && near(y0, 50.0) && near(x1, 50.0) && near(y1, 75.0), "{:?}", strokes[0]);
+}
+
+#[test]
+fn issue_1742_an_inverted_clip_keeps_what_is_outside_it() {
+    let strokes = clipped("clip-out", true);
+    assert_eq!(strokes.len(), 1, "{strokes:?}");
+    let [x0, y0, x1, y1] = strokes[0];
+    let near = |a: f64, b: f64| (a - b).abs() < 0.05;
+    assert!(near(x0, 50.0) && near(y0, 75.0) && near(x1, 50.0) && near(y1, 100.0), "{:?}", strokes[0]);
 }
