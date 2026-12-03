@@ -6,7 +6,7 @@ acadrust, I run it over the AutoCAD-authored saves and the upstream MIT samples 
 provider back to the existing decoder with the traits unchanged, and I stop and report instead of
 shipping. This is that run.
 
-Gate 0: PASS, rerun at acadrust `ceccd10e` (the fork's main with the compound-file bounds of acadrust#76, libviprs#1705) on MARS, native x86_64. All 22 AutoCAD-authored files open through `AcadrustProvider` and re-read identically, with the same layers, layouts, blocks and entity counts as at `5bf63c7b`. Only the unmapped counts changed, and they fell: libviprs now follows a DIMENSION into its block (#1658), so those are no longer unmapped.
+Gate 0: PASS, rerun at acadrust `38082496` (the fork's main with the proxy graphics records of acadrust#81 and the SHX reader of acadrust#80, libviprs#1766) on MARS, native x86_64. All 22 AutoCAD-authored files open through `AcadrustProvider` and re-read identically, with the same layers, layouts, blocks and entity counts as at `ceccd10e`. Only the unmapped counts of eight files changed, and they fell by two: libviprs now draws an ACAD_TABLE from its `*T` block (#1748), so the two tables of those files are no longer unmapped.
 
 `OPEN_FAILED` means `AcadrustProvider::open` returned an error, or the process running it died,
 for that file. A reader panic counts, because the provider catches it and reports it as an open
@@ -15,9 +15,9 @@ fails if the two disagree, if a Tier A row is `OPEN_FAILED`, or if a corpus file
 
 ## What I ran
 
-- acadrust: libviprs/acadrust at `ceccd10e2a875138034664e61af3b8c7ce9408ff` (the fork's main after acadrust#76; it was `5bf63c7b`, acadrust PR #71, before), the same
+- acadrust: libviprs/acadrust at `38082496848990b5188c09e5c9c2a820ed95c6bd` (the fork's main after acadrust#81; it was `ceccd10e`, after acadrust#76, before), the same
   full rev `Cargo.toml` pins for the `dwg-acadrust` feature. A test checks the two stay equal.
-- Provider: `AcadrustProvider` at libviprs `39b99104` (libviprs#1705), release build,
+- Provider: `AcadrustProvider` at libviprs `7fba9576` (libviprs#1766), release build,
   through `examples/dwg_gate0.rs`, one process per file so a crash is one row.
 - Host: MARS, native x86_64, `viprs-hooks:1.99.1` (rust 1.99.1), in a container, the same build and loop as `acadrust-gate0/run.sh` through `dh.sh`.
 - Corpus: ACadSharp `samples/` at `d7dc111023477d8a9fffc2153139459c95b4f345` (MIT). Tier A is the
@@ -47,14 +47,14 @@ fails if the two disagree, if a Tier A row is `OPEN_FAILED`, or if a corpus file
 | empty.dwg | AC1032 | OPEN_OK | 1 | 3 | 3 | 0 | 0 | 0 |
 | export_sample.dwg | AC1032 | OPEN_OK | 4 | 9 | 32 | 22 | 455 | 164 |
 | geoloc.dwg | AC1032 | OPEN_OK | 1 | 3 | 3 | 0 | 0 | 0 |
-| sample_AC1014.dwg | AC1014 | OPEN_OK | 21 | 4 | 27 | 163 | 341 | 176 |
-| sample_AC1015.dwg | AC1015 | OPEN_OK | 21 | 4 | 27 | 163 | 341 | 176 |
-| sample_AC1018.dwg | AC1018 | OPEN_OK | 21 | 4 | 27 | 163 | 341 | 176 |
-| sample_AC1021.dwg | AC1021 | OPEN_OK | 21 | 4 | 27 | 163 | 341 | 176 |
-| sample_AC1024.dwg | AC1024 | OPEN_OK | 19 | 4 | 27 | 163 | 341 | 176 |
-| sample_AC1027.dwg | AC1027 | OPEN_OK | 19 | 4 | 27 | 163 | 341 | 177 |
-| sample_AC1032.dwg | AC1032 | OPEN_OK | 19 | 4 | 27 | 163 | 341 | 177 |
-| sample_base.dwg | AC1032 | OPEN_OK | 19 | 4 | 27 | 163 | 341 | 177 |
+| sample_AC1014.dwg | AC1014 | OPEN_OK | 21 | 4 | 27 | 163 | 341 | 174 |
+| sample_AC1015.dwg | AC1015 | OPEN_OK | 21 | 4 | 27 | 163 | 341 | 174 |
+| sample_AC1018.dwg | AC1018 | OPEN_OK | 21 | 4 | 27 | 163 | 341 | 174 |
+| sample_AC1021.dwg | AC1021 | OPEN_OK | 21 | 4 | 27 | 163 | 341 | 174 |
+| sample_AC1024.dwg | AC1024 | OPEN_OK | 19 | 4 | 27 | 163 | 341 | 174 |
+| sample_AC1027.dwg | AC1027 | OPEN_OK | 19 | 4 | 27 | 163 | 341 | 175 |
+| sample_AC1032.dwg | AC1032 | OPEN_OK | 19 | 4 | 27 | 163 | 341 | 175 |
+| sample_base.dwg | AC1032 | OPEN_OK | 19 | 4 | 27 | 163 | 341 | 175 |
 
 The plan says Tier A is 23 files with eleven dynamic-block drawings. At that commit upstream has
 ten `BLOCK*.dwg` (22 files in all), so I ran what is there and did not go looking for a missing one...
