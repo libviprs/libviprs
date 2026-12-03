@@ -316,9 +316,7 @@ pub fn load(dir: &Path, which: PlotDefaultFile) -> Result<Option<Vec<u8>>, PlotD
         })
         .map_err(|e| unreadable(e.to_string()))?;
     validate(which, &bytes).map_err(|e| unreadable(e.to_string()))?;
-    if is_dir_kind(which)
-        && !std::str::from_utf8(&bytes).is_ok_and(|p| Path::new(p).is_dir())
-    {
+    if is_dir_kind(which) && !std::str::from_utf8(&bytes).is_ok_and(|p| Path::new(p).is_dir()) {
         return Err(unreadable("the directory is not a directory".into()));
     }
     Ok(Some(bytes))
