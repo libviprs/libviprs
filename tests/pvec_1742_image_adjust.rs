@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use acadrust::entities::{ImageDisplayFlags, RasterImage};
+use acadrust::entities::{ImageDisplayFlags, Line, RasterImage};
 use acadrust::objects::{ImageDefinition, ObjectType};
 use acadrust::types::Vector3;
 use acadrust::{CadDocument, DwgWriter, EntityType};
@@ -71,6 +71,15 @@ fn sheet(set: impl FnOnce(&mut RasterImage), loaded: bool) -> Vec<u8> {
     def.is_loaded = loaded;
     let handle = def.handle;
     doc.objects.insert(handle, ObjectType::ImageDefinition(def));
+    // A sheet with nothing to stroke does not convert, so a line runs along the bottom of the logo.
+    doc.add_entity_to_layout(
+        EntityType::Line(Line::from_points(
+            Vector3::new(50.0, 40.0, 0.0),
+            Vector3::new(90.0, 40.0, 0.0),
+        )),
+        SHEET,
+    )
+    .expect("line");
     let mut image = RasterImage::new("logo.png", Vector3::new(50.0, 40.0, 0.0), 4.0, 4.0);
     image.u_vector = Vector3::new(10.0, 0.0, 0.0);
     image.v_vector = Vector3::new(0.0, 10.0, 0.0);
