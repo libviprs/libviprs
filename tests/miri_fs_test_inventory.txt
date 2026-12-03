@@ -2004,3 +2004,14 @@ annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_d
 annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_wipeoutframe_0_draws_no_frame
 annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_wipeoutframe_1_draws_the_frame
 annotated   fs-detected  tests/pvec_1763_frame_dimtfill_hatchbg.rs::issue_1763_wipeoutframe_2_is_not_plotted
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_coordination_model_is_a_note_with_its_file
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_drawing_reads_at_most_64_underlays
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_fade_of_zero_leaves_the_colour_alone
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_file_over_256_mib_is_refused_not_read
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_page_stroke_keeps_its_own_colour
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_pdf_with_layers_says_its_layer_overrides_are_not_applied
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_pdf_without_layers_has_nothing_to_say_about_them
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_point_cloud_ex_names_the_file_of_its_definition
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_a_point_cloud_is_a_note_with_its_file
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_fade_moves_a_colour_toward_white
+annotated   fs-detected  tests/pvec_1742_underlay_gaps.rs::issue_1742_monochrome_turns_a_colour_into_its_luminance

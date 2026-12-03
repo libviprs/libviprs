@@ -64,12 +64,12 @@ use acr::{DwgReader, DxfReader, EntityType};
 
 use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
 use crate::pvec::provider::{
-    Annotation, ArrayGrid, Availability, BlockRef, ComplexLinetype, DwgProvider, EntityCursor,
-    EntityFacts, EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource, ImageFrame,
-    InsertClip, InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind, LayoutPlot,
-    LayoutState, LinetypeSymbol, NamedLayerState, OleFrame, OlePreview, PatternLine, Point3,
-    ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke, RawEntity, RawGeometry,
-    RawVertex, ShapeFact, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
+    Annotation, ArrayGrid, AttachmentKind, Availability, BlockRef, ComplexLinetype, DwgProvider,
+    EntityCursor, EntityFacts, EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource,
+    ImageFrame, InsertClip, InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind,
+    LayoutPlot, LayoutState, LinetypeSymbol, NamedLayerState, OleFrame, OlePreview, PatternLine,
+    Point3, ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke, RawEntity,
+    RawGeometry, RawVertex, ShapeFact, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
     SourceTransform, SymbolContent, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind,
     ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
 };
@@ -1612,6 +1612,8 @@ impl DwgProvider for AcadrustProvider {
             clip_inverted: u.clip_inverted
                 || u.flags
                     .contains(acr::entities::UnderlayDisplayFlags::CLIP_INSIDE),
+            fade: u.fade.min(80),
+            monochrome: u.is_monochrome(),
         })
     }
 
@@ -1746,6 +1748,43 @@ impl DwgProvider for AcadrustProvider {
             notes.push(format!("viewport-shadeplot-not-applied {layout}"));
         }
         notes
+    }
+
+    fn attachment(&self, handle: ItemHandle) -> Option<(AttachmentKind, String)> {
+        use acr::entities::ExtendedEntityData as D;
+        use acr::objects::ClassObjectData as C;
+        let EntityType::Extended(e) = self.doc.get_entity(acr::Handle::new(handle.get()))? else {
+            return None;
+        };
+        let definition = |h: acr::Handle| match self.doc.objects.get(&h) {
+            Some(ObjectType::ClassObject(o)) => match &o.data {
+                C::PointCloudDefinition(d) | C::PointCloudDefinitionEx(d) => {
+                    Some(d.source_filename.clone())
+                }
+                C::NavisworksModelDefinition(d) => Some(d.path.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        match &e.data {
+            D::PointCloud(d) => Some((
+                AttachmentKind::PointCloud,
+                d.source_files
+                    .first()
+                    .cloned()
+                    .or_else(|| definition(d.definition_handle))
+                    .unwrap_or_else(|| d.saved_filename.clone()),
+            )),
+            D::PointCloudEx(d) => Some((
+                AttachmentKind::PointCloud,
+                definition(d.definition_handle).unwrap_or_default(),
+            )),
+            D::CoordinationModel(d) => Some((
+                AttachmentKind::CoordinationModel,
+                definition(d.definition_handle).unwrap_or_default(),
+            )),
+            _ => None,
+        }
     }
 
     fn proxy_graphics(&self, handle: ItemHandle) -> Option<ProxyDrawn> {

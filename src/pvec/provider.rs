@@ -853,6 +853,19 @@ pub struct UnderlayFact {
     pub clip: Vec<[f64; 2]>,
     /// Whether the clip keeps what is outside it.
     pub clip_inverted: bool,
+    /// The fade toward white, 0 to 80 percent; 0 leaves the page's colours alone.
+    pub fade: u8,
+    /// Whether the entity shows the page in one grey, by luminance.
+    pub monochrome: bool,
+}
+
+/// An attachment nobody in the stack can draw (#1742).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachmentKind {
+    /// A `POINTCLOUD` or `POINTCLOUDEX`, whose scan is an `.rcp` or `.rcs` file.
+    PointCloud,
+    /// A coordination model, whose file is an `.nwd` or `.nwc`.
+    CoordinationModel,
 }
 
 /// An XCLIP boundary (#1741): the polygon an INSERT's block is cut to, in the block definition's own
@@ -1824,6 +1837,13 @@ pub trait DwgProvider {
     /// (#1746). A definition counts whether or not an entity uses it. The default has none.
     fn image_files(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// The kind and file of the point cloud or coordination model the entity `handle` is, or `None` for
+    /// any other entity (#1742). The conversion names the file in a note and draws nothing.
+    fn attachment(&self, handle: ItemHandle) -> Option<(AttachmentKind, String)> {
+        let _ = handle;
+        None
     }
 
     /// The frame and cached picture of the `OLE2FRAME` entity with this handle, or `None` for any

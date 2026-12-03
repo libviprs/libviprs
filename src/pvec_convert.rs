@@ -154,11 +154,12 @@ use crate::pvec::writer::{
     open_geometry,
 };
 use crate::pvec::{
-    Annotation, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity, FidelityClass,
-    LayerStateRule, LayoutKind, Limit, LimitError, PolicyReason, ProvenanceStub, ProviderError,
-    RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits, SourceLineweight,
-    SourceUnit, SpaceSelection, TextAnchorV, UnderlayKind, ViewProfile, ViewProfileError,
-    ViewportClip, ViewportClipping, ViewportEntity, ViewportFreezeRule, select_layout,
+    Annotation, AttachmentKind, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity,
+    FidelityClass, LayerStateRule, LayoutKind, Limit, LimitError, PolicyReason, ProvenanceStub,
+    ProviderError, RawEntity, RawGeometry, RawVertex, SourceColour, SourceFact, SourceLimits,
+    SourceLineweight, SourceUnit, SpaceSelection, TextAnchorV, UnderlayKind, ViewProfile,
+    ViewProfileError, ViewportClip, ViewportClipping, ViewportEntity, ViewportFreezeRule,
+    select_layout,
 };
 use crate::pvec::{LeafPaint, Normalized2DGeometry, ViewedEntity};
 use crate::sync_queue::bounded;
@@ -1814,6 +1815,13 @@ impl<'a> PvecConversion<'a> {
                     .is_some_and(|m| m.proxy_coloured.contains(&p.class_name)))
                 && let SourceFact::Present(c @ (SourceColour::Aci(_) | SourceColour::True { .. })) =
                     s.colour
+            {
+                return Some(LeafPaint::Colour(c));
+            }
+            // A stroke of a PDF underlay's page carries the page's own colour (#1742), which the view
+            // pass does not know.
+            if p.class_name == "PDFUNDERLAY"
+                && let SourceFact::Present(c @ SourceColour::True { .. }) = s.colour
             {
                 return Some(LeafPaint::Colour(c));
             }
@@ -5017,12 +5025,36 @@ fn underlay_leaves<P: DwgProvider>(
             notes.push(note);
         }
     };
+    // What the underlays of the drawing may take together (#1742).
+    const MAX_UNDERLAYS: usize = 64;
+    const MAX_UNDERLAY_BYTES: u64 = 1 << 30;
+    let (mut read, mut total) = (0usize, 0u64);
     for f in leaves {
+        if !matches!(f.entity.geometry, RawGeometry::Unmapped { .. }) {
+            continue;
+        }
+        // A point cloud or a coordination model is an extended entity whose class the provider names.
+        if f.entity.provenance.class_name == "EXTENDED_ENTITY" {
+            if let Some((kind, file)) = f
+                .entity
+                .provenance
+                .handle
+                .and_then(|h| provider.attachment(h))
+            {
+                let name = file.rsplit(['\\', '/']).next().unwrap_or_default();
+                say(match kind {
+                    AttachmentKind::PointCloud => format!("pointcloud-not-drawn {name}"),
+                    AttachmentKind::CoordinationModel => {
+                        format!("coordination-model-not-drawn {name}")
+                    }
+                });
+            }
+            continue;
+        }
         if !matches!(
             f.entity.provenance.class_name.as_str(),
             "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY"
-        ) || !matches!(f.entity.geometry, RawGeometry::Unmapped { .. })
-        {
+        ) {
             continue;
         }
         let Some(fact) = f
@@ -5045,19 +5077,31 @@ fn underlay_leaves<P: DwgProvider>(
             (UnderlayKind::Dgn, _) => say(format!("underlay-dgn-not-drawn {name}")),
             (UnderlayKind::Pdf, _) if fact.unloaded => say(format!("underlay-not-found {name}")),
             (UnderlayKind::Pdf, None) => say(format!("underlay-not-drawn {name}")),
+            (UnderlayKind::Pdf, Some(_)) if read >= MAX_UNDERLAYS || total > MAX_UNDERLAY_BYTES => {
+                say(format!("underlay-over-limits {name}"));
+            }
             (UnderlayKind::Pdf, Some(map)) => match underlay::draw(dir, &fact, map) {
                 Ok(drawn) => {
+                    read += 1;
+                    total += drawn.bytes;
                     if drawn.left_out {
                         say(format!("underlay-content-not-drawn {name}"));
                     }
-                    lines.extend(drawn.lines.into_iter().map(|geometry| {
+                    if drawn.layers {
+                        say(format!("underlay-layers-not-applied {name}"));
+                    }
+                    lines.extend(drawn.lines.into_iter().map(|(geometry, [r, g, b])| {
                         f.carrying(RawEntity {
                             geometry,
                             provenance: f.entity.provenance.clone(),
-                            style: f.entity.style.clone(),
+                            style: EntityStyle {
+                                colour: SourceFact::Present(SourceColour::True { r, g, b }),
+                                ..f.entity.style.clone()
+                            },
                         })
                     }));
                 }
+                Err(underlay::Refused::OverLimits) => say(format!("underlay-over-limits {name}")),
                 Err(underlay::Refused::NotFound) => say(format!("underlay-not-found {name}")),
                 Err(underlay::Refused::Page) => {
                     say(format!("underlay-page-not-found {name} {}", fact.page));
