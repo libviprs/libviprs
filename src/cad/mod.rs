@@ -205,6 +205,7 @@ pub mod pc3;
 #[cfg(feature = "dwg-acadrust")]
 pub mod plot_defaults;
 pub mod plot_files;
+pub mod support_files;
 mod primitive;
 mod report;
 mod text;

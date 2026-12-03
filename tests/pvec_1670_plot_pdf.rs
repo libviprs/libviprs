@@ -535,6 +535,17 @@ fn issue_1736_an_image_with_no_file_is_a_note() {
     );
 }
 
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1746_an_image_with_no_directory_is_a_note() {
+    // The file is there, and no directory was given: nothing is placed and the plot says so.
+    let (_, notes) = image_plot_sized("nodir", false, true, (4, 4));
+    assert!(
+        notes.iter().any(|n| n == "image-not-placed logo.png"),
+        "{notes:?}"
+    );
+}
+
 // ---- fills behind a viewport ------------------------------------------------------------
 
 /// Sheet `A3` with a 200 x 150 mm viewport centred at (210, 148) showing model space at 1 : 1 around the

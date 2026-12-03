@@ -1557,6 +1557,12 @@ pub trait DwgProvider {
         None
     }
 
+    /// The file paths the drawing's image definitions carry, verbatim and in no particular order
+    /// (#1746). A definition counts whether or not an entity uses it. The default has none.
+    fn image_files(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The frame and cached picture of the `OLE2FRAME` entity with this handle, or `None` for any
     /// other entity (#1705). The conversion draws the picture when the caller asked for it
     /// (`PvecConversion::ole_previews`). The
