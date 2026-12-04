@@ -423,6 +423,14 @@ fn n1742b_a_fill_a_non_convex_page_clip_cuts_is_left_out_and_says_so() {
     );
     assert!(boxes(&p.ops, BLUE).is_empty(), "{:?}", boxes(&p.ops, BLUE));
     assert!(has_note(&p, CONTENT), "{:?}", p.notes);
+    // The same for one that holds the whole notch, with its corners on the notch's own lines.
+    let q = plot_page(
+        "notch-held",
+        &format!("{U_CLIP} 0 0 1 rg 30 0 30 50 re f"),
+        |_| {},
+    );
+    assert!(boxes(&q.ops, BLUE).is_empty(), "{:?}", boxes(&q.ops, BLUE));
+    assert!(has_note(&q, CONTENT), "{:?}", q.notes);
 }
 
 #[test]
@@ -608,7 +616,7 @@ fn n1742b_the_entity_clip_cuts_a_run_the_same_way() {
 fn n1742b_a_picture_the_page_clips_away_needs_no_note() {
     let p = plot_page(
         "picture-gone",
-        "q 0 0 5 5 re W n 20 0 0 20 60 60 cm /Im1 Do Q",
+        "0 0 m 100 100 l S q 0 0 5 5 re W n 20 0 0 20 60 60 cm /Im1 Do Q",
         |_| {},
     );
     assert_eq!(pictures(&p.ops), 0);
@@ -616,7 +624,7 @@ fn n1742b_a_picture_the_page_clips_away_needs_no_note() {
     // One the clip cuts is placed.
     let q = plot_page(
         "picture-cut",
-        "q 60 60 10 20 re W n 20 0 0 20 60 60 cm /Im1 Do Q",
+        "0 0 m 100 100 l S q 60 60 10 20 re W n 20 0 0 20 60 60 cm /Im1 Do Q",
         |_| {},
     );
     assert_eq!(pictures(&q.ops), 1, "{:?}", q.notes);
