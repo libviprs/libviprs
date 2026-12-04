@@ -177,6 +177,14 @@ fn a_bomb_in_a_cross_reference_stream_without_a_type_is_refused() {
     refused(&xref_stream("", STREAM_CAP + 1), STREAM_CAP);
 }
 
+/// What follows `%%EOF` must not turn the `startxref` number into something else.
+#[test]
+fn a_bomb_followed_by_what_reads_like_a_reference_is_refused() {
+    let mut file = xref_stream("/Type /XRef", STREAM_CAP + 1);
+    file.extend_from_slice(b"\n0 R");
+    refused(&file, STREAM_CAP);
+}
+
 #[test]
 fn a_bomb_behind_an_escaped_type_name_is_refused() {
     let data = flate(&objects(STREAM_CAP + 1));

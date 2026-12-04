@@ -534,7 +534,7 @@ pub fn pdf_info_with_password(path: &Path, password: &str) -> Result<PdfInfo, Pd
     // Open first so a missing/unreadable/malformed file surfaces its real
     // IO/parse error. `lopdf` loads an encrypted document's structure without
     // decrypting its streams, so the encryption dictionary is observable here.
-    let doc = lopdf::Document::load(path).map_err(|e| PdfError::Parse(e.to_string()))?;
+    let doc = crate::pdf_guard::load(path)?;
     if doc.is_encrypted() {
         #[cfg(feature = "pdfium")]
         return pdf_info_pdfium(path, password);
@@ -942,8 +942,7 @@ pub fn extract_page_image_with_password(
 ) -> Result<Raster, crate::codec::DecodeError> {
     // Open first so a missing/unreadable/malformed file surfaces its real
     // error. Only a document lopdf cannot read takes the password path.
-    let doc =
-        lopdf::Document::load(path).map_err(|e| pdf_to_decode(PdfError::Parse(e.to_string())))?;
+    let doc = crate::pdf_guard::load(path).map_err(pdf_to_decode)?;
     if doc.is_encrypted() {
         #[cfg(feature = "pdfium")]
         return extract_encrypted_page_pdfium(path, page as usize, password).map_err(pdf_to_decode);
@@ -1185,8 +1184,10 @@ fn check_pdfium_page_count(true_count: usize) -> Result<(), PdfError> {
 /// read whose page count exceeds the index width.
 #[cfg(feature = "pdfium")]
 fn reject_pages_beyond_pdfium_index(path: &Path) -> Result<(), PdfError> {
-    if let Ok(doc) = lopdf::Document::load(path) {
-        check_pdfium_page_count(doc.get_pages().len())?;
+    match crate::pdf_guard::load(path) {
+        Ok(doc) => check_pdfium_page_count(doc.get_pages().len())?,
+        Err(e @ PdfError::DecompressionLimitExceeded { .. }) => return Err(e),
+        Err(_) => {}
     }
     Ok(())
 }
@@ -1243,7 +1244,7 @@ pub(crate) fn pdfium_page_index(
 /// back its image through pdfium (the `pdfium` feature) when `lopdf` cannot
 /// decrypt it, or a typed [`PdfError::UnsupportedFormat`] without `pdfium`.
 pub fn extract_page_image(path: &Path, page: usize) -> Result<Raster, PdfError> {
-    let doc = lopdf::Document::load(path).map_err(|e| PdfError::Parse(e.to_string()))?;
+    let doc = crate::pdf_guard::load(path)?;
     // Still encrypted after load means `lopdf` could not decrypt it, so its
     // streams are ciphertext and decoding them reports nonsense (#1188).
     if doc.is_encrypted() {
@@ -1877,7 +1878,7 @@ fn resolve_rotate(doc: &lopdf::Document, page_id: lopdf::ObjectId) -> i64 {
 /// - [`PdfError::UnsupportedRotation`] — the resolved `/Rotate` value
 ///   is not a multiple of 90 (PDF spec violation).
 pub fn page_rotate(path: &Path, page: usize) -> Result<PageRotation, PdfError> {
-    let doc = lopdf::Document::load(path).map_err(|e| PdfError::Parse(e.to_string()))?;
+    let doc = crate::pdf_guard::load(path)?;
     refuse_if_password_required(&doc, path)?;
     let pages_map = doc.get_pages();
     let page_id = page_object_id(&pages_map, page)?;

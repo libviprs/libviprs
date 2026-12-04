@@ -670,7 +670,8 @@ pub enum PdfVectorError {
         /// The configured limit.
         limit: usize,
     },
-    /// More decoded content-stream bytes than `max_content_bytes`.
+    /// More decoded content-stream bytes than `max_content_bytes`, or an object or cross
+    /// reference stream past the limit every load keeps to.
     #[error("content stream limit max_content_bytes={limit} exceeded ({observed} bytes)")]
     ContentBytesExceeded {
         /// The configured limit.
@@ -752,6 +753,10 @@ pub fn extract_page_paths_from_bytes(
     page: usize,
     limits: &PdfVectorLimits,
 ) -> Result<PdfVectorPage, PdfVectorError> {
+    crate::pdf_guard::check(bytes).map_err(|limit| PdfVectorError::ContentBytesExceeded {
+        limit: limit as u64,
+        observed: limit as u64 + 1,
+    })?;
     let doc = Document::load_mem(bytes).map_err(|e| PdfVectorError::Read(e.to_string()))?;
     if doc.is_encrypted() {
         return Err(PdfVectorError::Encrypted);
