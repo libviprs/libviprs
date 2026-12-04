@@ -472,6 +472,9 @@ tracing = "0.1"
 # the default build stays byte-identical.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 zip = "9.0.3"
+# The LZW decoder lopdf already brings, used by the PDF load guard (issue #1742) to bound
+# an LZW object stream the way lopdf would read it.
+weezl = "0.1"
 # Pure-Rust JPEG XL encoder (MIT OR Apache-2.0 OR Zlib), the save half of
 # issue #500, optional behind the `jxl` feature. It is
 # `#![forbid(unsafe_code)]` from its crate root down and brings exactly one
@@ -790,6 +793,7 @@ tar = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tiff = { workspace = true }
 tracing = { workspace = true, optional = true }
+weezl = { workspace = true }
 zip = { workspace = true, optional = true }
 zune-core = { workspace = true, optional = true }
 zune-jpegxl = { workspace = true, optional = true }

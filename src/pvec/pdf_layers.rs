@@ -604,6 +604,9 @@ fn count_spans(doc: &Document) -> BTreeMap<ObjectId, u32> {
 }
 
 fn load(bytes: &[u8]) -> Result<Document, PdfLayersError> {
+    crate::pdf_guard::check(bytes).map_err(|limit| {
+        PdfLayersError::Read(crate::pdf::PdfError::DecompressionLimitExceeded { limit }.to_string())
+    })?;
     let doc = Document::load_mem(bytes).map_err(|e| PdfLayersError::Read(e.to_string()))?;
     if doc.is_encrypted() {
         return Err(PdfLayersError::Encrypted);
