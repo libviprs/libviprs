@@ -82,6 +82,7 @@ fn main() {
             cell_capacity: 1024,
             tier0_max_error: Some(0.05),
         }),
+        producer_version: None,
     };
     let (length, written) = if spilled {
         let root = std::env::temp_dir().join(format!("pvec-memory-{}", std::process::id()));

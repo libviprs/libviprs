@@ -33,6 +33,7 @@ fn convert(
 ) -> Result<(), libviprs::pvec_convert::PvecConvertError> {
     PvecConversion::new(CadSource::Bytes(drawing), dest)
         .unit(SourceUnit::Meters)
+        .producer_version(PINNED_VERSION)
         .convert()
         .map(|_| ())
 }
@@ -106,6 +107,55 @@ fn n1805_the_gate_writes_every_artifact_with_the_pinned_producer_version() {
 fn convert_ok(drawing: &[u8]) -> bool {
     let dir = tempfile::tempdir().unwrap();
     convert(drawing, &dir.path().join("probe.pvec")).is_ok()
+}
+
+/// The pin changes the manifest's version and nothing else: the report is byte-identical, the
+/// artifact differs, and a conversion without it still records this crate's version.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn n1805_the_pin_moves_only_the_version_in_the_manifest() {
+    let corpus = Corpus::open();
+    let fx = corpus
+        .all()
+        .iter()
+        .find(|f| f.class != EvidenceClass::Quarantined && convert_ok(&f.dwg()))
+        .expect("a fixture the writer accepts");
+    let drawing = fx.dwg();
+    let dir = tempfile::tempdir().unwrap();
+    let (pinned, other, plain) = (
+        dir.path().join("a.pvec"),
+        dir.path().join("b.pvec"),
+        dir.path().join("c.pvec"),
+    );
+    convert(&drawing, &pinned).unwrap();
+    PvecConversion::new(CadSource::Bytes(&drawing), &other)
+        .unit(SourceUnit::Meters)
+        .producer_version("another-pin")
+        .convert()
+        .unwrap();
+    PvecConversion::new(CadSource::Bytes(&drawing), &plain)
+        .unit(SourceUnit::Meters)
+        .convert()
+        .unwrap();
+    let version = |p: &std::path::Path| {
+        pvec_facade::PvecReader::open(std::fs::read(p).unwrap())
+            .unwrap()
+            .manifest()
+            .producer_version
+            .clone()
+    };
+    assert_eq!(version(&pinned), PINNED_VERSION);
+    assert_eq!(version(&other), "another-pin");
+    assert_eq!(version(&plain), env!("CARGO_PKG_VERSION"));
+    assert_ne!(
+        std::fs::read(&pinned).unwrap(),
+        std::fs::read(&other).unwrap()
+    );
+    assert_eq!(
+        std::fs::read(report_path(&pinned)).unwrap(),
+        std::fs::read(report_path(&other)).unwrap(),
+        "the report does not depend on the producer version"
+    );
 }
 
 #[test]

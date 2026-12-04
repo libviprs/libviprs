@@ -74,6 +74,7 @@ fn main() {
     let config = WriteConfig {
         unit: SourceUnit::Millimeters,
         leaves: None,
+        producer_version: None,
     };
     let run = |select: StreamSelection| {
         let mut best = (f64::MAX, f64::MAX, 0usize);

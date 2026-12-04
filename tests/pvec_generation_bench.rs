@@ -66,6 +66,7 @@ fn write(
         &WriteConfig {
             unit: SourceUnit::Meters,
             leaves,
+            producer_version: None,
         },
         items.iter().map(|(i, r)| (*i, r)),
         Vec::new(),
