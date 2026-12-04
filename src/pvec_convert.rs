@@ -316,6 +316,9 @@ pub struct PvecConversionOutput {
     /// The kept hyperlinks of the entities, in drawing order (#1750). Empty unless
     /// [`PvecConversion::hyperlinks`] is on and the component streams are.
     pub links: Vec<EntityLink>,
+    /// What the conversion says about the drawing as a whole, in the notes vocabulary of the sheet
+    /// report (#1785): `geodata-not-applied <reason>`.
+    pub notes: Vec<String>,
     /// The sheet as a PNG, when [`PvecConversion::thumbnail`] asked for one (#1629).
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub thumbnail: Option<Vec<u8>>,
@@ -4434,6 +4437,7 @@ impl<'a> PvecConversion<'a> {
             text_faces: text_faces.into_inner(),
             hatch_backgrounds: hatch_backgrounds.into_inner(),
             links: written_links.into_inner(),
+            notes: Vec::new(),
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
         })
