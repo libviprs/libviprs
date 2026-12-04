@@ -191,8 +191,10 @@ pub(super) struct Picture {
 /// The most fills and text runs one underlay adds to a sheet, and the most pictures.
 const MAX_CONTENT: usize = 20_000;
 const MAX_PICTURES: usize = 64;
-/// The most pixels one picture may have.
+/// The most pixels one picture may have, and all the pictures of one page together. Every picture is
+/// decoded before any is placed, so the total bounds what a page holds in memory (256 MiB of RGBA).
 const MAX_PICTURE_PIXELS: u64 = 16 << 20;
+const MAX_PAGE_PICTURE_PIXELS: u64 = 64 << 20;
 
 /// Whether segment a-b crosses segment c-d.
 fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
@@ -374,8 +376,8 @@ pub(super) fn draw(
     };
     let mut out_fills: Vec<Fill> = Vec::new();
     'entities: for entity in &page.entities {
-        if let Some(rule_fill) = entity.paint.fill {
-            let _ = rule_fill;
+        // The fill rule is not read: every fill is drawn even-odd.
+        if entity.paint.fill.is_some() {
             if !fills {
                 left_out = true;
             } else if entity.fill_pattern.is_some() || entity.soft_masked {
@@ -487,8 +489,13 @@ pub(super) fn draw(
         });
     }
     let mut pictures: Vec<Picture> = Vec::new();
+    let mut decoded_pixels = 0u64;
     for (index, image) in page.images.iter().enumerate() {
-        if pictures.len() >= MAX_PICTURES {
+        let size = u64::from(image.width.unwrap_or(0)) * u64::from(image.height.unwrap_or(0));
+        // A picture over the size of one is refused by the decode below and costs nothing here.
+        if pictures.len() >= MAX_PICTURES
+            || (size <= MAX_PICTURE_PIXELS && decoded_pixels + size > MAX_PAGE_PICTURE_PIXELS)
+        {
             left_out = true;
             continue;
         }
@@ -496,6 +503,7 @@ pub(super) fn draw(
             left_out = true;
             continue;
         };
+        decoded_pixels += u64::from(w) * u64::from(h);
         for px in rgba.as_chunks_mut::<4>().0 {
             let [r, g, b] = shade([px[0], px[1], px[2]], fact);
             px[..3].copy_from_slice(&[r, g, b]);
