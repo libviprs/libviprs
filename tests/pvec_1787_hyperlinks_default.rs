@@ -114,7 +114,14 @@ fn issue_1787_a_default_conversion_writes_the_entity_link_records() {
         drawing(""),
         vec![
             plain(10.0, 10.0, 60.0, 10.0),
-            linked(100.0, 100.0, 150.0, 100.0, "https://example.com/spec", "The spec"),
+            linked(
+                100.0,
+                100.0,
+                150.0,
+                100.0,
+                "https://example.com/spec",
+                "The spec",
+            ),
             linked(200.0, 50.0, 200.0, 120.0, "mailto:plans@example.com", ""),
         ],
         "default-on",
@@ -124,7 +131,11 @@ fn issue_1787_a_default_conversion_writes_the_entity_link_records() {
     assert_eq!(stream.links.len(), 2, "{stream:?}");
     assert_eq!(stream.links[0].uri, "https://example.com/spec");
     assert_eq!(stream.links[1].uri, "mailto:plans@example.com");
-    assert_eq!(out.links.len(), 2, "the conversion reports the links it kept");
+    assert_eq!(
+        out.links.len(),
+        2,
+        "the conversion reports the links it kept"
+    );
 }
 
 #[test]
@@ -132,7 +143,14 @@ fn issue_1787_a_default_conversion_writes_the_entity_link_records() {
 fn issue_1787_hyperlinks_false_is_the_way_out() {
     let (out, stream) = convert(
         drawing(""),
-        vec![linked(100.0, 100.0, 150.0, 100.0, "https://example.com/spec", "")],
+        vec![linked(
+            100.0,
+            100.0,
+            150.0,
+            100.0,
+            "https://example.com/spec",
+            "",
+        )],
         "opt-out",
         Some(false),
     );
@@ -153,7 +171,12 @@ fn issue_1787_a_default_conversion_refuses_a_bad_scheme_and_says_so() {
         None,
     );
     assert!(stream.is_none(), "nothing safe to write: {stream:?}");
-    let notes = out.report.sheet.as_ref().map(|s| s.notes.clone()).unwrap_or_default();
+    let notes = out
+        .report
+        .sheet
+        .as_ref()
+        .map(|s| s.notes.clone())
+        .unwrap_or_default();
     assert!(
         notes.iter().any(|n| n == "hyperlink-refused javascript"),
         "the refusal is a sheet note by default now: {notes:?}"
@@ -163,20 +186,28 @@ fn issue_1787_a_default_conversion_refuses_a_bad_scheme_and_says_so() {
 #[test]
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1787_a_default_conversion_of_a_sheet_with_no_links_is_unchanged() {
-    let (_, with_default) = convert(drawing(""), vec![plain(0.0, 0.0, 10.0, 10.0)], "none-a", None);
+    let (_, with_default) = convert(
+        drawing(""),
+        vec![plain(0.0, 0.0, 10.0, 10.0)],
+        "none-a",
+        None,
+    );
     assert!(with_default.is_none());
 }
 
 #[test]
 #[cfg_attr(miri, ignore)] // reads files, which Miri isolation blocks
 fn issue_1787_the_changelog_and_the_builder_docs_name_the_default_and_the_opt_out() {
-    let changelog = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/CHANGELOG.md")).unwrap();
+    let changelog =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/CHANGELOG.md")).unwrap();
     let unreleased = changelog.split("## [0.7.0]").next().unwrap();
     assert!(
         unreleased.contains("#1787") && unreleased.contains("hyperlinks(false)"),
         "the Unreleased section says what changed and the opt-out"
     );
-    let builder = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/pvec_convert.rs")).unwrap();
+    let builder =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/pvec_convert.rs"))
+            .unwrap();
     assert!(
         builder.contains("On by default; `hyperlinks(false)` switches it off"),
         "the builder's doc says it is on by default"
