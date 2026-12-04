@@ -175,6 +175,26 @@ image_doc("image-placed-001.dxf", "logo-001.png", "stored as the bare file name"
 image_doc("image-dotdot-001.dxf", "..\\4-Drawings Template\\logo-001.png", "stored with a ..\\ climb, like the owner's logo: found by the suffix walk")
 image_doc("image-missing-001.dxf", "gone-001.png", "file not in the directory: image-not-placed")
 image_doc("image-adjust-001.dxf", "logo-001.png", "brightness 20, contrast 70, fade 30", adjust=(20, 70, 30))
+
+def frame_doc(name, mode, note):
+    doc = new()
+    frame(doc)
+    d = doc.add_image_def("logo-001.png", size_in_pixel=(16, 8))
+    doc.modelspace().add_image(d, (10, 10), size_in_units=(80, 40))
+    doc.set_raster_variables(frame=min(mode, 1), quality=1, units="m")
+    save(doc, "images", name, note)
+    if mode == 2:  # ezdxf's helper only takes a bool and writes 1: patch the one value the object holds
+        p = path("images", name)
+        text = open(p, newline="").read()
+        old = "AcDbRasterVariables\n 90\n0\n 70\n1\n"
+        assert text.count(old) == 1
+        with open(p, "w", newline="") as f:
+            f.write(text.replace(old, old[:-2] + "2\n"))
+
+
+frame_doc("image-frame-0-001.dxf", 0, "IMAGEFRAME 0 (RASTERVARIABLES frame 0): no frame")
+frame_doc("image-frame-1-001.dxf", 1, "IMAGEFRAME 1: the frame is drawn and plotted")
+frame_doc("image-frame-2-001.dxf", 2, "IMAGEFRAME 2: shown on screen, not plotted")
 image_doc("image-clipped-001.dxf", "logo-001.png", "polygonal clip boundary on the image", clip=[(20, 15), (70, 15), (80, 45), (20, 45), (20, 15)])
 
 # ---- underlays ---------------------------------------------------------------------------------
