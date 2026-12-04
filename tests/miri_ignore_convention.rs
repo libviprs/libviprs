@@ -397,13 +397,15 @@ const ANCHOR_FILES: &[&str] = &[
 /// #1173 moves it 289 to 291: `the_probe_agrees_with_the_decode_on_every_container_it_reads` and `an_svg_is_probed_by_content_and_agrees_with_the_decode` in `src/source.rs`, which write fixtures to a temp file to probe them by path.
 /// #1188 moves it 291 to 301, all ten in `src/pdf.rs`: the cells that `pdf_info`, `extract_page_image` and `page_rotate` refuse the AES-256 fixture without its password and still read the owner-password-only one, and the two RC4 cells over a lopdf-encrypted temp file.
 /// #1166 moves it 301 to 302: `a_resumed_run_reports_its_checkpointed_tiles_as_skipped` in `src/engine_builder.rs`, which checkpoints a run into a temp dir and resumes it. Its retry partner runs over an in-memory sink and needs no annotation.
-const EXPECTED_SRC_ANNOTATIONS: usize = 302;
+/// #1742 moves it 302 to 303: `the_guard_sees_every_stream_lopdf_loads_from_the_pdf_fixtures_1742` in `src/pdf_guard.rs`, which reads the repo's PDF fixtures.
+const EXPECTED_SRC_ANNOTATIONS: usize = 303;
 /// Companion to [`EXPECTED_SRC_ANNOTATIONS`]: how many `src/` modules carry at
 /// least one annotation. #765 made it 25 by putting the first annotation in
 /// `src/analyze.rs`; `src/colour.rs` and `src/pdf.rs`, which took the other
 /// three, were already in the set. #1171 makes it 31 with the first
 /// annotation in `src/sink_object_store.rs`.
-const EXPECTED_SRC_MODULES: usize = 31;
+/// #1742 makes it 32 with the first annotation in `src/pdf_guard.rs`.
+const EXPECTED_SRC_MODULES: usize = 32;
 
 /// How many tests in the tree reach `std::process`.
 ///
@@ -966,7 +968,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1805 adds 2: the `tests/pvec_gate_determinism.rs` cells that convert a fixture into a temp dir and read back its manifest version. It said 1834 before this line moved.
 /// #1806 adds 18: the `tests/pvec_1806_underlay_fills.rs` cells that plot an underlay page from a temp dir or read the fixture files. It said 1836 before this line moved.
 /// The rest of #1742 adds 38: the cells of `tests/pvec_1742_page_clips.rs` (21), `tests/pvec_1742_pattern_fills.rs` (13) and `tests/pvec_1742_geomap_note.rs` (3) that plot or convert a drawing in a temp dir, and the producer version cell of `tests/pvec_1481_classify.rs`. It said 1854 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1892;
+/// The second round of #1742 adds 16: the cells of `tests/pvec_1742_page_order.rs` (9), three more in `tests/pvec_1742_page_clips.rs`, two more in `tests/pvec_1742_pattern_fills.rs`, the path reader cell of `tests/pvec_1742_pdf_guard.rs` and the fixture cell of `src/pdf_guard.rs`. It said 1892 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1908;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {
