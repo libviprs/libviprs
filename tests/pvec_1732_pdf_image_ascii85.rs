@@ -154,6 +154,28 @@ fn issue_1732_an_image_through_asciihex_alone_is_read() {
 }
 
 #[test]
+fn issue_1809_asciihex_ignores_white_space_and_reads_lowercase() {
+    // Line breaks after each byte, lowercase digits, and a space before the terminator.
+    let mut text: Vec<u8> = PINK
+        .iter()
+        .flat_map(|b| format!("{b:02x}\n").into_bytes())
+        .collect();
+    text.extend_from_slice(b" >");
+    let rgb = encoded(2, 2, "DeviceRGB", &["ASCIIHexDecode"], text);
+    assert_written(&bake(&page_with(rgb)));
+}
+
+#[test]
+fn issue_1809_asciihex_with_a_stray_byte_is_refused_not_guessed() {
+    let mut text = ascii_hex(&PINK);
+    text.insert(4, b'x');
+    let rgb = encoded(2, 2, "DeviceRGB", &["ASCIIHexDecode"], text);
+    let b = bake(&page_with(rgb));
+    assert!(b.written.is_empty(), "report: {:?}", b.report);
+    assert_eq!(b.report.refused.len(), 1, "report: {:?}", b.report);
+}
+
+#[test]
 fn issue_1732_the_converted_page_carries_the_coloured_image_and_says_it_is_baked() {
     // The whole path the server takes: path extraction, then pdf_page_to_pvec_report with the bake.
     let mask = encoded(

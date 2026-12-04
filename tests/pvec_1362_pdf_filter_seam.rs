@@ -171,7 +171,8 @@ fn a_codec_after_flate_is_also_not_enabled_and_is_counted_in_the_report() {
 fn an_unknown_filter_is_still_unsupported_by_name() {
     for chain in [
         name("LZWDecode"),
-        Object::Array(vec![name("ASCII85Decode"), name("FlateDecode")]),
+        // An ASCII stage in front of Flate is read since #1732, so the unknown filter follows one.
+        Object::Array(vec![name("ASCII85Decode"), name("LZWDecode")]),
     ] {
         let e = refused(&filtered(chain, vec![0u8; 4]));
         assert!(matches!(&e, PdfImageError::UnsupportedFilter(_)), "{e:?}");
