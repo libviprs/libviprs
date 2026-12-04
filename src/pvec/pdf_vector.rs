@@ -829,6 +829,7 @@ pub fn extract_page_paths_from_bytes(
         fill_alpha: 255,
         stroke_alpha: 255,
         fill_pattern: None,
+        pattern_unread: false,
         pattern_base: base,
         shading_defs: Vec::new(),
         shading_ops: Vec::new(),
@@ -1666,6 +1667,8 @@ struct Run<'a> {
     stroke_alpha: u8,
     /// The shading pattern the fill colour selects, if any (issue #1578).
     fill_pattern: Option<PdfFillPattern>,
+    /// The fill colour selects a pattern that is not read (issue #1742).
+    pattern_unread: bool,
     /// Pattern space to page space for the content stream running: the page's own map, or the
     /// form's at its invocation.
     pattern_base: Matrix,
@@ -1695,6 +1698,7 @@ struct Saved {
     fill_alpha: u8,
     stroke_alpha: u8,
     fill_pattern: Option<PdfFillPattern>,
+    pattern_unread: bool,
     ctm: Matrix,
     clips: usize,
     soft_mask: bool,
@@ -1759,6 +1763,7 @@ impl Run<'_> {
                 });
             }
             let runs_before = self.tracker.runs.len();
+            let paint_order = self.paint_order();
             self.tracker.operator(
                 self.doc,
                 resources,
@@ -1769,6 +1774,7 @@ impl Run<'_> {
                     render_mode: self.render_mode,
                     fill: self.fill,
                     sequence: self.out.len() as u64,
+                    paint_order,
                     active_clips: &self.clips,
                 },
             )?;
@@ -1820,6 +1826,7 @@ impl Run<'_> {
                         fill_alpha: self.fill_alpha,
                         stroke_alpha: self.stroke_alpha,
                         fill_pattern: self.fill_pattern,
+                        pattern_unread: self.pattern_unread,
                     });
                 }
                 "Q" => {
@@ -1838,6 +1845,7 @@ impl Run<'_> {
                             self.fill_alpha = saved.fill_alpha;
                             self.stroke_alpha = saved.stroke_alpha;
                             self.fill_pattern = saved.fill_pattern;
+                            self.pattern_unread = saved.pattern_unread;
                         }
                     } else {
                         self.unbalanced += 1;
@@ -1970,6 +1978,7 @@ impl Run<'_> {
                         self.patterns = self.patterns.saturating_add(1);
                         if op.operator == "scn" {
                             self.fill_pattern = self.pattern_fill(name, resources);
+                            self.pattern_unread = self.fill_pattern.is_none();
                         }
                     }
                 }
@@ -1993,6 +2002,12 @@ impl Run<'_> {
         self.stack.truncate(base);
         self.hidden -= marks.iter().filter(|h| **h).count() as u32;
         Ok(())
+    }
+
+    /// The place the next text run or image takes in the order the two share (issue #1742).
+    /// Hidden ones are never kept, so they take none.
+    fn paint_order(&self) -> u64 {
+        (self.tracker.runs.len() + self.images.len()) as u64
     }
 
     fn need_point(&self, path: &PathState, op: &str) -> Result<PdfPoint, PdfVectorError> {
@@ -2072,7 +2087,7 @@ impl Run<'_> {
                 f64::INFINITY
             },
             fill_pattern: self.fill_pattern,
-            pattern_unread: false,
+            pattern_unread: self.pattern_unread,
             active_clips: self.clips.clone(),
             soft_masked: self.soft_mask,
             text_clipped: self.text_clip,
@@ -2170,6 +2185,7 @@ impl Run<'_> {
             } else {
                 self.fill = c;
                 self.fill_pattern = None;
+                self.pattern_unread = false;
             }
         }
     }
@@ -2391,7 +2407,7 @@ impl Run<'_> {
                 form_path: self.form_path.clone(),
                 sequence: self.out.len() as u64,
             },
-            paint_order: 0,
+            paint_order: self.paint_order(),
             stream_over_cap: over,
             raw: if over.is_some() { None } else { raw },
         });
@@ -2486,8 +2502,10 @@ impl Run<'_> {
         let (text_clip, render_mode) = (self.text_clip, self.render_mode);
         let stroke = self.stroke.clone();
         let (fill_pattern, pattern_base) = (self.fill_pattern, self.pattern_base);
+        let pattern_unread = self.pattern_unread;
         // The `/BBox` clips everything the form paints (PDF 32000-1 8.10.2).
         let inner = matrix.then(ctm);
+        let first_paint_order = self.paint_order();
         let record = form_bbox(doc, xobj).map(|b| {
             let corners =
                 [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(|p| inner.apply(p));
@@ -2496,8 +2514,8 @@ impl Run<'_> {
                 corners,
                 first_sequence: self.out.len() as u64,
                 end_sequence: self.out.len() as u64,
-                first_paint_order: 0,
-                end_paint_order: 0,
+                first_paint_order,
+                end_paint_order: first_paint_order,
             });
             self.form_clips.len() - 1
         });
@@ -2505,6 +2523,7 @@ impl Run<'_> {
         let r = self.stream(&ops, own.or(resources), inner, observed);
         if let Some(i) = record {
             self.form_clips[i].end_sequence = self.out.len() as u64;
+            self.form_clips[i].end_paint_order = self.paint_order();
         }
         self.clips.truncate(clips);
         self.soft_mask = soft_mask;
@@ -2512,6 +2531,7 @@ impl Run<'_> {
         self.render_mode = render_mode;
         self.stroke = stroke;
         (self.fill_pattern, self.pattern_base) = (fill_pattern, pattern_base);
+        self.pattern_unread = pattern_unread;
         self.form_path.pop();
         r
     }

@@ -78,12 +78,14 @@ struct Font {
 }
 
 /// What the interpreter knows around an operator: the matrix from user space to page space, the
-/// `Tr` and fill colour in force, and the number of entities painted so far.
+/// `Tr` and fill colour in force, the number of entities painted so far, and the number of text
+/// runs and images painted so far.
 pub(crate) struct TextContext<'a> {
     pub(crate) ctm: [f64; 6],
     pub(crate) render_mode: i64,
     pub(crate) fill: [u8; 3],
     pub(crate) sequence: u64,
+    pub(crate) paint_order: u64,
     pub(crate) active_clips: &'a [u64],
 }
 
@@ -207,6 +209,7 @@ impl TextTracker {
             render_mode,
             fill,
             sequence,
+            paint_order,
             active_clips,
         } = *context;
         let Some(font) = self.params.font.clone() else {
@@ -287,7 +290,7 @@ impl TextTracker {
                 cap_height: fs * scale * font.cap_height / 1000.0,
                 fill_colour: fill,
                 sequence,
-                paint_order: 0,
+                paint_order,
                 active_clips: active_clips.to_vec(),
             });
         }
