@@ -65,6 +65,7 @@ fn entity(u: &mut Unstructured<'_>, sequence: u64) -> AResult<PdfPathEntity> {
         clip: if u.ratio(1, 3)? { Some(rule(u)?) } else { None },
         fill_colour: u.arbitrary()?,
         fill_pattern: None,
+        pattern_unread: false,
         stroke_colour: u.arbitrary()?,
         fill_alpha: u.arbitrary()?,
         stroke_alpha: u.arbitrary()?,
@@ -97,6 +98,8 @@ fn build(u: &mut Unstructured<'_>) -> AResult<PdfVectorPage> {
             corners: [pt(u)?, pt(u)?, pt(u)?, pt(u)?],
             first_sequence: u.int_in_range(0..=n + 2)?,
             end_sequence: u.int_in_range(0..=n + 2)?,
+            first_paint_order: 0,
+            end_paint_order: 0,
         });
     }
     Ok(PdfVectorPage {
