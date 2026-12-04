@@ -4027,7 +4027,7 @@ impl<'a> PvecConversion<'a> {
             return Err(PvecConvertError::PlotFile(e.clone()));
         }
         let Classified {
-            geometries,
+            mut geometries,
             stored,
             mut rows,
             mut tally,
@@ -4036,7 +4036,7 @@ impl<'a> PvecConversion<'a> {
             xrefs,
             diagnostics,
             peak_queue_depth,
-            sides,
+            mut sides,
             links,
             walls,
             wall_source,
@@ -4050,6 +4050,41 @@ impl<'a> PvecConversion<'a> {
             geodata,
             notes: geodata_notes,
         } = self.classify(provider, Some(unit))?;
+        // PVec stores no artifact without an entity, and a plot reads a sheet's pictures back from
+        // one. A paper sheet that holds only pictures gets one line that is never drawn (#1742).
+        if self.empty_sheet_ok
+            && !rasters.is_empty()
+            && geometries.iter().all(|(_, g)| g.geometry().is_none())
+            && let Some([x0, y0, x1, y1]) = sheet.as_ref().and_then(|s| s.frame)
+            && let Ok(line) =
+                Normalized2DGeometry::polyline(&[[x0, y0], [x1, y1]], FidelityClass::SupportedExact)
+        {
+            let id = EntityId::at(
+                geometries
+                    .iter()
+                    .map(|(id, _)| id.get() + 1)
+                    .max()
+                    .unwrap_or(0),
+            );
+            geometries.push((id, line));
+            sides.push((
+                id,
+                Side {
+                    stub: ProvenanceStub {
+                        handle: None,
+                        class_name: String::new(),
+                        block_path: crate::pvec::InstancePath::root(),
+                        layer: "0".to_owned(),
+                    },
+                    // Not visible, as the carrier of a text or a fill is.
+                    style: LineStyleComponent::new(id, None, None, false).ok(),
+                    paint: None,
+                    colour_ignored: false,
+                    bad_style: false,
+                    viewport: None,
+                },
+            ));
+        }
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_width = self.thumbnail_width;
         let (ask_texts, ask_fills) = (self.texts, self.fills);
