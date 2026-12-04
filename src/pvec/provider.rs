@@ -885,6 +885,9 @@ pub struct UnderlayFact {
     pub fade: u8,
     /// Whether the entity shows the page in one grey, by luminance.
     pub monochrome: bool,
+    /// The contrast, 20 to 100; 100 leaves the page's colours alone and less moves each toward the
+    /// paper's white by `(100 - contrast) / 100` before the fade (#1795).
+    pub contrast: u8,
 }
 
 /// An attachment nobody in the stack can draw (#1742).

@@ -1624,6 +1624,7 @@ impl DwgProvider for AcadrustProvider {
                     .contains(acr::entities::UnderlayDisplayFlags::CLIP_INSIDE),
             fade: u.fade.min(80),
             monochrome: u.is_monochrome(),
+            contrast: u.contrast.clamp(20, 100),
         })
     }
 
