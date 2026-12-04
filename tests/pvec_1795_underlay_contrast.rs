@@ -230,7 +230,8 @@ fn red_page_mono(dir: &Path) {
 #[test]
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1795_the_fixture_dxf_files_carry_contrast_and_fade() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/attachments/underlays");
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/attachments/underlays");
     let read = |name: &str| {
         let doc = acadrust::DxfReader::from_file(dir.join(name))
             .and_then(acadrust::DxfReader::read)
@@ -264,13 +265,20 @@ fn issue_1795_the_fixture_page_draws_its_strokes_and_says_what_it_leaves_out() {
     let bytes = drawing(|d| add_underlay(d, "underlay-page-002.pdf", |_| {}));
     let (notes, colours, strokes) = plot("fixture-page", &dir, &bytes);
     assert_eq!(strokes, 2, "the red box and the green line: {colours:?}");
-    assert!(has(&colours, [1.0, 0.0, 0.0]) && has(&colours, [0.0, 0.6, 0.0]), "{colours:?}");
     assert!(
-        notes.iter().any(|n| n == "underlay-content-not-drawn underlay-page-002.pdf"),
+        has(&colours, [1.0, 0.0, 0.0]) && has(&colours, [0.0, 0.6, 0.0]),
+        "{colours:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n == "underlay-content-not-drawn underlay-page-002.pdf"),
         "{notes:?}"
     );
     assert!(
-        notes.iter().any(|n| n == "underlay-layers-not-applied underlay-page-002.pdf"),
+        notes
+            .iter()
+            .any(|n| n == "underlay-layers-not-applied underlay-page-002.pdf"),
         "{notes:?}"
     );
 }
