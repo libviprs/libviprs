@@ -1254,7 +1254,22 @@ fn read_page(
                             let unit = t.height / above;
                             // The layout centred or right-aligned the run by Helvetica's widths: put
                             // the start where the same anchor of this font's run sits.
-                            let shift = tf.anchor * (tf.width - advance * unit) * k;
+                            // The style's width factor stretches strokes and advance alike, and an
+                            // oblique angle (kept short of AutoCAD's 85 degrees) shears each point
+                            // along x by its height over the baseline (#1790).
+                            let stretch = if tf.width_factor.is_finite() && tf.width_factor > 0.0 {
+                                tf.width_factor
+                            } else {
+                                1.0
+                            };
+                            let slant = if tf.oblique.is_finite() {
+                                tf.oblique
+                                    .clamp(-85.0_f64.to_radians(), 85.0_f64.to_radians())
+                                    .tan()
+                            } else {
+                                0.0
+                            };
+                            let shift = tf.anchor * (tf.width - advance * unit * stretch) * k;
                             let (ox, oy) = (x + shift * c, y + shift * s);
                             let pt = unit * k;
                             content.push_str(&format!(
@@ -1263,7 +1278,7 @@ fn read_page(
                             ));
                             for line in lines {
                                 for (i, p) in line.iter().enumerate() {
-                                    let (lx, ly) = (p[0] * pt, p[1] * pt);
+                                    let (lx, ly) = ((p[0] + p[1] * slant) * stretch * pt, p[1] * pt);
                                     content.push_str(&format!(
                                         "{:.4} {:.4} {}\n",
                                         ox + c * lx - s * ly,

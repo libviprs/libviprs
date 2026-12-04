@@ -135,10 +135,6 @@ fn paths(o: &[Operation]) -> Vec<Vec<[f64; 2]>> {
     out
 }
 
-fn count(o: &[Operation], name: &str) -> usize {
-    o.iter().filter(|x| x.operator == name).count()
-}
-
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.02
 }
@@ -149,7 +145,7 @@ fn fonts_dir(tag: &str) -> PathBuf {
     d
 }
 
-/// The first path of the page that is an up stroke then an across stroke: the corner of an L.
+/// The paths of three points: the corner of an L.
 fn corners(o: &[Operation]) -> Vec<Vec<[f64; 2]>> {
     paths(o).into_iter().filter(|p| p.len() == 3).collect()
 }

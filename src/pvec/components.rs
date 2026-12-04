@@ -400,6 +400,10 @@ pub(crate) struct TextBody {
     /// the sheet's unit.
     pub anchor: f64,
     pub width: f64,
+    /// The width factor and the oblique angle (radians) the text was laid out with, which an SHX run
+    /// takes too (#1790).
+    pub width_factor: f64,
+    pub oblique: f64,
 }
 
 #[cfg(feature = "pvec-convert")]
@@ -423,6 +427,8 @@ pub(crate) fn text_faces(
                     style: t.style.clone()?,
                     anchor: t.anchor,
                     width: t.width,
+                    width_factor: t.width_factor,
+                    oblique: t.oblique,
                 },
             ))
         })

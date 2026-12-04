@@ -1070,6 +1070,8 @@ pub enum Annotation {
         normal: Point3,
         /// The width factor, 1.0 when the style leaves it alone.
         width_factor: f64,
+        /// The oblique (slant) angle in radians, 0.0 for upright text and for MTEXT (#1790).
+        oblique: f64,
         /// Where `position` sits on the printed block of text: the fraction of the block's width
         /// from its left edge (0, a half or 1) and the vertical reference. A TEXT is a block of
         /// one line, and an MTEXT's block is its rectangle, as wide as its reference width or its

@@ -125,6 +125,7 @@ pub(super) fn draw(frame: OleFrame) -> OleDrawn {
                                 content: text,
                                 normal,
                                 width_factor: 1.0,
+                                oblique: 0.0,
                                 anchor: (anchor, TextAnchorV::Baseline),
                                 fit: None,
                                 block_width: 0.0,
