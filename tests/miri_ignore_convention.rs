@@ -957,7 +957,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1785 adds 15: the `tests/pvec_1785_geodata.rs` cells that convert a drawing with GEODATA into a temp dir. It said 1785 before this line moved.
 /// #1787 adds 5: the `tests/pvec_1787_hyperlinks_default.rs` cells that convert a drawing with hyperlinks, or read the CHANGELOG, in a temp dir. It said 1800 before this line moved.
 /// #1794 adds 5: the `tests/pvec_1794_imageframe.rs` cells that plot a drawing with a picture in a temp dir. It said 1805 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1810;
+/// #1795 adds 6: the `tests/pvec_1795_underlay_contrast.rs` cells that plot a drawing with an underlay directory in a temp dir. It said 1810 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1816;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {

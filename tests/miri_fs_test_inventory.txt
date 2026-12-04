@@ -2047,6 +2047,13 @@ annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_a_clipped_pic
 annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_a_drawing_with_no_raster_variables_draws_no_frame
 annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_frame_0_and_2_add_no_ink
 annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_frame_1_strokes_the_picture_outline
+annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_contrast_100_leaves_the_page_colours_alone
+annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_contrast_50_moves_each_colour_half_way_to_white
+annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_contrast_below_20_is_taken_as_20
+annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_contrast_goes_before_the_fade
+annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_contrast_is_applied_after_monochrome
+annotated   not-detected tests/pvec_1795_underlay_contrast.rs::issue_1795_the_fixture_dxf_files_carry_contrast_and_fade
+annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_the_fixture_page_draws_its_strokes_and_says_what_it_leaves_out
 annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_two_raster_variables_objects_resolve_to_the_lowest_handle_every_run
 annotated   not-detected tests/pvec_1794_imageframe.rs::issue_1794_the_fixture_files_carry_the_variable_in_raster_variables
 annotated   fs-detected  tests/pvec_1787_hyperlinks_default.rs::issue_1787_a_default_conversion_of_a_sheet_with_no_links_is_unchanged
