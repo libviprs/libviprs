@@ -1046,3 +1046,122 @@ fn with_alpha(d: Decoded, alpha: &[u8]) -> Decoded {
         ..d
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lopdf::dictionary;
+    use std::io::Write;
+
+    #[test]
+    fn asciihex_follows_pdf_7_4_2() {
+        let hex = |text: &[u8]| ascii_decode("ASCIIHexDecode", text).unwrap();
+        assert_eq!(hex(b"0aFf>"), [0x0a, 0xff], "either case");
+        assert_eq!(
+            hex(b"\x000\t1\n\x0c2\r 3>"),
+            [0x01, 0x23],
+            "the six white-space bytes"
+        );
+        assert_eq!(
+            hex(b"ABC>"),
+            [0xab, 0xc0],
+            "a last lone digit reads as if 0 followed"
+        );
+        assert_eq!(hex(b"41>zz, not hex"), [0x41], "nothing after > is read");
+        assert_eq!(
+            hex(b"4142"),
+            [0x41, 0x42],
+            "a missing > ends at the end of the data"
+        );
+        assert!(hex(b"").is_empty());
+        assert!(hex(b">").is_empty());
+        let err = ascii_decode("ASCIIHexDecode", b"4g>").unwrap_err();
+        assert!(
+            matches!(&err, PdfImageError::Decode(m) if m.contains("0x67")),
+            "{err:?}"
+        );
+    }
+
+    fn zlib(data: &[u8]) -> Vec<u8> {
+        let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    }
+
+    fn hex_text(data: &[u8]) -> Vec<u8> {
+        let mut out: Vec<u8> = data
+            .iter()
+            .flat_map(|b| format!("{b:02X}").into_bytes())
+            .collect();
+        out.push(b'>');
+        out
+    }
+
+    fn packed(
+        raw: &RawImage,
+        space: &Space,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, PdfImageError> {
+        let filters = filters(&raw.dict);
+        check_filters(&filters)?;
+        match unfilter(
+            raw,
+            &filters,
+            Some(space),
+            Some(8),
+            width,
+            height,
+            DecodeLimits::default(),
+        )? {
+            FilterOutput::Packed { data, bpc: 8 } => Ok(data),
+            _ => panic!("not packed 8-bit samples"),
+        }
+    }
+
+    #[test]
+    fn asciihex_in_front_of_flate_leaves_flate_its_own_decode_parms() {
+        // Two RGB rows, PNG None then Up: the predictor is the second /DecodeParms entry, so it
+        // only applies if the hex stage keeps its position in the chain.
+        let rows: [u8; 14] = [0, 250, 200, 220, 250, 200, 220, 2, 0, 0, 0, 0, 0, 0];
+        let raw = RawImage {
+            dict: dictionary! {
+                "Filter" => vec![Object::Name(b"ASCIIHexDecode".to_vec()), Object::Name(b"FlateDecode".to_vec())],
+                "DecodeParms" => vec![Object::Null, Object::Dictionary(dictionary! {
+                    "Predictor" => 12, "Colors" => 3, "Columns" => 2, "BitsPerComponent" => 8,
+                })],
+            },
+            content: hex_text(&zlib(&rows)),
+        };
+        assert_eq!(
+            packed(&raw, &Space::Rgb, 2, 2).unwrap(),
+            [250, 200, 220, 250, 200, 220, 250, 200, 220, 250, 200, 220]
+        );
+    }
+
+    #[test]
+    fn asciihex_in_front_of_ascii85_is_read() {
+        // `!<N?~>` is ASCII85 for 01 02 03.
+        let raw = RawImage {
+            dict: dictionary! {
+                "Filter" => vec![Object::Name(b"ASCIIHexDecode".to_vec()), Object::Name(b"ASCII85Decode".to_vec())],
+            },
+            content: hex_text(b"!<N?~>"),
+        };
+        assert_eq!(packed(&raw, &Space::Gray, 3, 1).unwrap(), [1, 2, 3]);
+    }
+
+    #[test]
+    fn asciihex_longer_than_the_image_allows_is_refused() {
+        // One gray pixel has room for 4098 bytes; this hex gives 5000.
+        let raw = RawImage {
+            dict: dictionary! { "Filter" => "ASCIIHexDecode" },
+            content: b"00".repeat(5000),
+        };
+        let err = packed(&raw, &Space::Gray, 1, 1).unwrap_err();
+        assert!(
+            matches!(&err, PdfImageError::Decode(m) if m.contains("longer than its dimensions")),
+            "{err:?}"
+        );
+    }
+}
