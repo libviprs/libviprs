@@ -12,6 +12,10 @@ through the exact extractor: a single span becomes a Bezier, a periodic one of o
 its weights, and a 3D, malformed or over-limit one is refused with its own reason (`spline-3d`, `spline-malformed`,
 `spline-limit-exceeded`).
 
+An entity's hyperlink (`PE_URL` extended data) is carried by default (#1787): a conversion with the component streams writes
+each one as an `entity_link` record (capability 28), keeping only `http`, `https` and `mailto` addresses and noting every
+refusal on the sheet (`hyperlink-refused <scheme>`). `PvecConversion::hyperlinks(false)` switches it off.
+
 ## Not carried
 
 Counted with the reason code, never reshaped. From the corpus regression (`docs/pvec-corpus-regression.md`), the classes the
