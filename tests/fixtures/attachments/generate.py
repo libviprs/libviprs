@@ -175,6 +175,26 @@ image_doc("image-placed-001.dxf", "logo-001.png", "stored as the bare file name"
 image_doc("image-dotdot-001.dxf", "..\\4-Drawings Template\\logo-001.png", "stored with a ..\\ climb, like the owner's logo: found by the suffix walk")
 image_doc("image-missing-001.dxf", "gone-001.png", "file not in the directory: image-not-placed")
 image_doc("image-adjust-001.dxf", "logo-001.png", "brightness 20, contrast 70, fade 30", adjust=(20, 70, 30))
+
+def frame_doc(name, mode, note):
+    doc = new()
+    frame(doc)
+    d = doc.add_image_def("logo-001.png", size_in_pixel=(16, 8))
+    doc.modelspace().add_image(d, (10, 10), size_in_units=(80, 40))
+    doc.set_raster_variables(frame=min(mode, 1), quality=1, units="m")
+    save(doc, "images", name, note)
+    if mode == 2:  # ezdxf's helper only takes a bool and writes 1: patch the one value the object holds
+        p = path("images", name)
+        text = open(p, newline="").read()
+        old = "AcDbRasterVariables\n 90\n0\n 70\n1\n"
+        assert text.count(old) == 1
+        with open(p, "w", newline="") as f:
+            f.write(text.replace(old, old[:-2] + "2\n"))
+
+
+frame_doc("image-frame-0-001.dxf", 0, "IMAGEFRAME 0 (RASTERVARIABLES frame 0): no frame")
+frame_doc("image-frame-1-001.dxf", 1, "IMAGEFRAME 1: the frame is drawn and plotted")
+frame_doc("image-frame-2-001.dxf", 2, "IMAGEFRAME 2: shown on screen, not plotted")
 image_doc("image-clipped-001.dxf", "logo-001.png", "polygonal clip boundary on the image", clip=[(20, 15), (70, 15), (80, 45), (20, 45), (20, 15)])
 
 # ---- underlays ---------------------------------------------------------------------------------
@@ -193,6 +213,54 @@ def underlay_doc(name, fmt, stored, note, clip=None):
 
 underlay_doc("underlay-pdf-001.dxf", "pdf", "underlay-page-001.pdf", "PDF underlay, page 1")
 underlay_doc("underlay-pdf-clip-001.dxf", "pdf", "underlay-page-001.pdf", "PDF underlay with a rectangular clip", clip=[(20, 20), (80, 80)])
+
+def pdf_content():
+    """A 100 x 100 pt page: a red box, a blue filled square, text, a 2 x 2 image and a green line in an optional content layer."""
+    stream = (
+        b"1 0 0 RG 10 10 80 80 re S\n"
+        b"0 0 1 rg 20 20 20 20 re f\n"
+        b"BT /F1 12 Tf 50 60 Td (Plan) Tj ET\n"
+        b"q 20 0 0 20 60 20 cm /Im1 Do Q\n"
+        b"/OC /Lyr BDC 0 0.6 0 RG 10 95 m 90 95 l S EMC\n"
+    )
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R] /D << /ON [6 0 R] /Order [6 0 R] >> >> >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 7 0 R >> /Properties << /Lyr 6 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /OCG /Name (Notes) >>",
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n" + bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]) + b"\nendstream",
+    ]
+    out = b"%PDF-1.5\n"
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+write_bytes("underlays", "underlay-page-002.pdf", pdf_content(), "one page, 100 x 100 pt: red box, blue filled square, text, a 2 x 2 image, a green line in the optional content layer Notes")
+
+
+def underlay_attrs_doc(name, note, **attrs):
+    doc = new()
+    frame(doc)
+    d = doc.add_underlay_def("underlay-page-002.pdf", fmt="pdf", name="1")
+    u = doc.modelspace().add_underlay(d, (0, 0), scale=(1, 1, 1))
+    for k, v in attrs.items():
+        setattr(u.dxf, k, v)
+    save(doc, "underlays", name, note)
+
+
+underlay_attrs_doc("underlay-pdf-content-001.dxf", "page 002 with strokes, a fill, an image, text and optional content, default contrast and fade")
+underlay_attrs_doc("underlay-pdf-contrast-001.dxf", "page 002 at contrast 80, fade 30", contrast=80, fade=30)
+underlay_attrs_doc("underlay-pdf-mono-001.dxf", "page 002 monochrome, contrast 50, fade 0", flags=2 | 4)
 underlay_doc("underlay-dwf-001.dxf", "dwf", "sheet-001.dwf", "DWF underlay: a note, never drawn")
 underlay_doc("underlay-dgn-001.dxf", "dgn", "plan-001.dgn", "DGN underlay: a note, never drawn")
 
