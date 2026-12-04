@@ -590,6 +590,8 @@ pub struct AcadrustProvider {
     plots: Vec<Option<LayoutPlot>>,
     /// The Layout object's own handle for each of `layouts`, by position.
     layout_handles: Vec<Option<ItemHandle>>,
+    /// WIPEOUTFRAME, found in one pass over the objects the first time a wipeout asks (#1792).
+    wipeout_frame: std::sync::OnceLock<i16>,
 }
 
 impl AcadrustProvider {
@@ -611,15 +613,21 @@ impl AcadrustProvider {
     fn annotation_lines_wipeout(&self, w: &acr::entities::Wipeout) -> Vec<RawGeometry> {
         // WIPEOUTFRAME lives in the WIPEOUTVARIABLES object: 1 shown and plotted, 0 hidden, 2 shown
         // on screen but not plotted. A drawing with no such object has AutoCAD's default, 1 (#1763).
-        let mode = self
-            .doc
-            .objects
-            .values()
-            .find_map(|o| match o {
-                acr::objects::ObjectType::WipeoutVariables(v) => Some(v.display_frame),
-                _ => None,
-            })
-            .unwrap_or(1);
+        // One pass the first time, and the lowest handle when a drawing holds more than one object
+        // (the table is a hash map, so the first met would change from run to run) (#1792).
+        let mode = *self.wipeout_frame.get_or_init(|| {
+            self.doc
+                .objects
+                .iter()
+                .filter_map(|(h, o)| match o {
+                    acr::objects::ObjectType::WipeoutVariables(v) => {
+                        Some((h.value(), v.display_frame))
+                    }
+                    _ => None,
+                })
+                .min_by_key(|(h, _)| *h)
+                .map_or(1, |(_, mode)| mode)
+        });
         if mode != 1 {
             return Vec::new();
         }
@@ -1069,6 +1077,7 @@ impl DwgProvider for AcadrustProvider {
             layouts,
             plots,
             layout_handles,
+            wipeout_frame: std::sync::OnceLock::new(),
         })
     }
 
