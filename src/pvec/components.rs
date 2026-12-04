@@ -444,8 +444,9 @@ pub(crate) struct FillBody {
     pub rgba: u32,
     /// For a pattern fill, its line families placed on the sheet.
     pub lines: Vec<PlacedPatternLine>,
-    /// The fill is the paper colour a WIPEOUT blanks with (#1743): no plot style table maps it, and a
-    /// monochrome plot keeps it white.
+    /// A plot takes the colour as it is and strokes no edge: the paper colour a WIPEOUT blanks with
+    /// (#1743), which no plot style table maps and a monochrome plot keeps white, and the fills of an
+    /// underlay's page in a plot (#1742).
     pub background: bool,
     /// The fill is the background itself (a wipeout, or a mask in the paper colour), so the PVEC marks
     /// it in the `background_fill` stream: a mask in a colour the plot asked for is not (#1743).

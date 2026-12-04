@@ -16,6 +16,9 @@
 //! clip cuts a fill when it is convex and keeps the inside; any other clip keeps a fill it does not
 //! touch and leaves out one it cuts, and a picture is cut by it pixel by pixel.
 //!
+//! Everything is handed on in the order the page paints it, and the plot gives a fill no edge of
+//! its own.
+//!
 //! The page's own clip paths apply too, each under its winding rule. They cut strokes exactly, cut a
 //! fill when the clip is one convex ring (otherwise it is kept, dropped, or left out when the clip
 //! goes through it) and cut a picture pixel by pixel. A form's `/BBox` cuts the strokes and fills
@@ -69,22 +72,14 @@ pub(super) enum Refused {
     OverLimits,
 }
 
-/// What an underlay's page draws: the polylines, fills, text and pictures, and whether the page holds
-/// more than what is drawn.
+/// What an underlay's page draws: what it paints, and whether the page holds more than that.
 pub(super) struct Drawn {
-    /// The strokes in the drawing's coordinates, each with its colour (the page's own, faded and
-    /// greyed as the entity says).
-    pub lines: Vec<(RawGeometry, [u8; 3])>,
+    /// The strokes, fills, text and pictures, in the order the page paints them.
+    pub parts: Vec<Part>,
     /// The file's size, which counts against the drawing's total.
     pub bytes: u64,
     /// The PDF has optional content, whose layer overrides are not applied.
     pub layers: bool,
-    /// The filled regions, even-odd.
-    pub fills: Vec<Fill>,
-    /// The text runs.
-    pub texts: Vec<Text>,
-    /// The pictures.
-    pub pictures: Vec<Picture>,
     /// Something on the page is not drawn as it is: an `sh` paint, a pattern that is not read or over
     /// a cap, a soft-masked fill, a fill or text a limit or the
     /// plot's choice (texts, fills) leaves out, a fill a clip that is not convex cuts, part of a run
@@ -179,6 +174,18 @@ fn shade(rgb: [u8; 3], fact: &UnderlayFact) -> [u8; 3] {
     c = c.map(|v| 255.0 - (255.0 - v) * k);
     let f = f64::from(fact.fade.min(80)) / 100.0;
     c.map(|v| (v + (255.0 - v) * f).round().clamp(0.0, 255.0) as u8)
+}
+
+/// One thing the page paints, in the drawing's coordinates.
+pub(super) enum Part {
+    /// A stroke, with its colour (the page's own, faded and greyed as the entity says).
+    Stroke(RawGeometry, [u8; 3]),
+    /// A filled region, even-odd.
+    Fill(Fill),
+    /// A run of text.
+    Text(Text),
+    /// A picture.
+    Picture(Picture),
 }
 
 /// A filled region of the page, in the drawing's coordinates.
@@ -587,12 +594,17 @@ pub(super) fn draw(
     let entity_clip = (clip.len() >= 3).then(|| Region::new([clip.clone()], true));
     let mut work = MAX_CLIP_WORK;
     let mut paint_work = underlay_paint::MAX_WORK;
-    let mut lines = Vec::new();
+    let mut bands_left = underlay_paint::MAX_ALL_BANDS;
+    // The strokes and fills, each with the sequence of its path.
+    let mut paths: Vec<(u64, Part)> = Vec::new();
+    let mut strokes = 0usize;
     let mut left_out = false;
     let emit = |run: Vec<[f64; 2]>,
                 closed: bool,
                 rgb: [u8; 3],
-                lines: &mut Vec<(RawGeometry, [u8; 3])>| {
+                sequence: u64,
+                strokes: &mut usize,
+                paths: &mut Vec<(u64, Part)>| {
         if run.len() < 2 {
             return;
         }
@@ -606,18 +618,20 @@ pub(super) fn draw(
             vec![(run, closed)]
         };
         for (piece, closed) in pieces {
-            lines.push((
-                RawGeometry::Polyline {
-                    vertices: piece.into_iter().map(to_world).collect(),
-                    closed,
-                    elevation: fact.elevation,
-                    normal: [0.0, 0.0, 1.0],
-                },
-                rgb,
-            ));
+            if *strokes >= MAX_POLYLINES {
+                return;
+            }
+            *strokes += 1;
+            let line = RawGeometry::Polyline {
+                vertices: piece.into_iter().map(to_world).collect(),
+                closed,
+                elevation: fact.elevation,
+                normal: [0.0, 0.0, 1.0],
+            };
+            paths.push((sequence, Part::Stroke(line, rgb)));
         }
     };
-    let mut out_fills: Vec<Fill> = Vec::new();
+    let mut filled = 0usize;
     // Fills and text share one cap. The page's runs of text keep their room, so a fill takes what they
     // leave, and all of it when texts are off.
     let text_room = if texts { page.texts.len() } else { 0 };
@@ -689,10 +703,17 @@ pub(super) fn draw(
                     left_out = true;
                 } else {
                     // A flat fill is itself, a pattern the flat fills that paint it.
-                    let room = MAX_CONTENT.saturating_sub(out_fills.len() + text_room);
+                    let room = MAX_CONTENT.saturating_sub(filled + text_room);
                     let patterned = entity.fill_pattern.is_some();
                     let painted = if patterned {
-                        underlay_paint::paint(entity, &page, &rings, room, &mut paint_work)
+                        underlay_paint::paint(
+                            entity,
+                            &page,
+                            &rings,
+                            room,
+                            &mut bands_left,
+                            &mut paint_work,
+                        )
                     } else {
                         (room > 0).then(|| {
                             vec![Flat {
@@ -715,13 +736,17 @@ pub(super) fn draw(
                         let rgba = [r, g, b, entity.fill_alpha];
                         if clip.len() < 3 {
                             if !rings.is_empty() {
-                                out_fills.push(Fill {
-                                    rings: rings
-                                        .iter()
-                                        .map(|r| r.iter().map(|p| w2(*p)).collect())
-                                        .collect(),
-                                    rgba,
-                                });
+                                filled += 1;
+                                paths.push((
+                                    sequence,
+                                    Part::Fill(Fill {
+                                        rings: rings
+                                            .iter()
+                                            .map(|r| r.iter().map(|p| w2(*p)).collect())
+                                            .collect(),
+                                        rgba,
+                                    }),
+                                ));
                             }
                         } else if !fact.clip_inverted && convex(&clip) {
                             let mut poly = clip.clone();
@@ -734,13 +759,17 @@ pub(super) fn draw(
                                 .filter(|r| r.len() >= 3)
                                 .collect();
                             if !cut.is_empty() {
-                                out_fills.push(Fill {
-                                    rings: cut
-                                        .iter()
-                                        .map(|r| r.iter().map(|p| w2(*p)).collect())
-                                        .collect(),
-                                    rgba,
-                                });
+                                filled += 1;
+                                paths.push((
+                                    sequence,
+                                    Part::Fill(Fill {
+                                        rings: cut
+                                            .iter()
+                                            .map(|r| r.iter().map(|p| w2(*p)).collect())
+                                            .collect(),
+                                        rgba,
+                                    }),
+                                ));
                             }
                         } else {
                             // A clip that is not convex, or that keeps the outside: a fill that the boundary
@@ -757,13 +786,17 @@ pub(super) fn draw(
                             if cuts {
                                 left_out = true;
                             } else if rings.first().is_some_and(|r| keeps(r[0])) {
-                                out_fills.push(Fill {
-                                    rings: rings
-                                        .iter()
-                                        .map(|r| r.iter().map(|p| w2(*p)).collect())
-                                        .collect(),
-                                    rgba,
-                                });
+                                filled += 1;
+                                paths.push((
+                                    sequence,
+                                    Part::Fill(Fill {
+                                        rings: rings
+                                            .iter()
+                                            .map(|r| r.iter().map(|p| w2(*p)).collect())
+                                            .collect(),
+                                        rgba,
+                                    }),
+                                ));
                             }
                         }
                     }
@@ -815,19 +848,20 @@ pub(super) fn draw(
                 pieces = kept;
             }
             for (run, closed) in pieces {
-                emit(run, closed, rgb, &mut lines);
+                emit(run, closed, rgb, sequence, &mut strokes, &mut paths);
             }
-            if lines.len() >= MAX_POLYLINES {
+            if strokes >= MAX_POLYLINES {
                 break 'entities;
             }
         }
     }
-    lines.truncate(MAX_POLYLINES);
     // A shading painted with `sh` is not drawn: the reader does not record the alpha it is painted
     // with. Nor is a shading or a tiling cell the reader does not read, and both are said.
     left_out |=
         !page.shading_ops.is_empty() || page.shadings_not_sampled > 0 || page.tilings_not_read > 0;
-    let mut out_texts: Vec<Text> = Vec::new();
+    // The runs of text and the pictures, each with the count of paths painted before it and its
+    // place among the two.
+    let mut runs: Vec<(u64, u64, Part)> = Vec::new();
     for run in &page.texts {
         if !texts {
             left_out = true;
@@ -921,22 +955,23 @@ pub(super) fn draw(
             }
         }
         for (content, from, to) in parts {
-            if out_fills.len() + out_texts.len() >= MAX_CONTENT {
+            if filled + runs.len() >= MAX_CONTENT {
                 left_out = true;
                 break;
             }
             let (s, e) = (w2(point(from)), w2(point(to)));
-            out_texts.push(Text {
+            let text = Text {
                 content: content.trim_end().to_owned(),
                 at: s,
                 height,
                 rotation: (e[1] - s[1]).atan2(e[0] - s[0]),
                 length: (e[0] - s[0]).hypot(e[1] - s[1]),
                 rgb: shade(run.fill_colour, fact),
-            });
+            };
+            runs.push((run.sequence, run.paint_order, Part::Text(text)));
         }
     }
-    let mut pictures: Vec<Picture> = Vec::new();
+    let mut pictures: Vec<(u64, u64, Part)> = Vec::new();
     let mut decoded_pixels = 0u64;
     for (index, image) in page.images.iter().enumerate() {
         let size = u64::from(image.width.unwrap_or(0)) * u64::from(image.height.unwrap_or(0));
@@ -994,7 +1029,7 @@ pub(super) fn draw(
             let t = (-ib * x + ia * y) / det;
             [s * wf - 0.5, (1.0 - t) * hf - 0.5]
         };
-        pictures.push(Picture {
+        let picture = Picture {
             width: w,
             height: h,
             rgba,
@@ -1007,13 +1042,39 @@ pub(super) fn draw(
                 Vec::new()
             },
             clip_inverted: fact.clip_inverted,
-        });
+        };
+        pictures.push((
+            image.provenance.sequence,
+            image.paint_order,
+            Part::Picture(picture),
+        ));
     }
+    // Each of the three lists is in page order already, so they are merged and nothing is sorted:
+    // the runs and the pictures by the count they share, and each of those before the first path
+    // painted after it.
+    let mut parts = Vec::with_capacity(paths.len() + runs.len() + pictures.len());
+    let mut runs = runs.into_iter().peekable();
+    let mut pictures = pictures.into_iter().peekable();
+    let mut before = |sequence: u64, parts: &mut Vec<Part>| {
+        loop {
+            let run = runs.peek().filter(|r| r.0 <= sequence).map(|r| r.1);
+            let picture = pictures.peek().filter(|p| p.0 <= sequence).map(|p| p.1);
+            let next = match (run, picture) {
+                (Some(r), Some(p)) if p < r => pictures.next(),
+                (Some(_), _) => runs.next(),
+                (None, Some(_)) => pictures.next(),
+                (None, None) => break,
+            };
+            parts.extend(next.map(|(_, _, part)| part));
+        }
+    };
+    for (sequence, part) in paths {
+        before(sequence, &mut parts);
+        parts.push(part);
+    }
+    before(u64::MAX, &mut parts);
     Ok(Drawn {
-        lines,
-        fills: out_fills,
-        texts: out_texts,
-        pictures,
+        parts,
         bytes: bytes.len() as u64,
         layers,
         left_out,
