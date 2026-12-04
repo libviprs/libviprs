@@ -215,6 +215,7 @@ fn issue_1793_a_7_mib_shx_still_draws_as_a_shape_and_loads_as_a_font() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reads src/cad/plot_files.rs, which Miri isolation blocks
 fn issue_1793_the_caps_are_named_once_and_documented() {
     assert_eq!(MAX_PLOT_SHX_BYTES, 8 * MIB);
     assert_eq!(MAX_PLOT_SHX_BYTES, acadrust::shx::MAX_FILE_BYTES);
