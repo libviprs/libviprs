@@ -5,7 +5,9 @@
 //! place like any other fill.
 //!
 //! An axial or radial shading becomes bands of one colour each, cut to the fill: strips across the
-//! axis, or the rings between two circles, at most [`MAX_BANDS`] of them. A tiling pattern's cell is
+//! axis, or the rings between two circles, at most [`MAX_BANDS`] of them for a fill and
+//! [`MAX_ALL_BANDS`] for an underlay, a circle being a polygon only as fine as its size on the page
+//! needs. A tiling pattern's cell is
 //! repeated over the fill, cut to its cell box and to the fill, at most [`MAX_TILES`] times; a cell
 //! stroke becomes one quad per segment (butt ends, no joins) and an uncoloured cell takes the fill's
 //! colour. Nothing is drawn in part and nothing is stood in for by a flat colour: a fill over a cap,
@@ -19,13 +21,18 @@ use crate::pvec::{PdfPathEntity, PdfVectorPage};
 
 /// The most bands one shading fill becomes, the extended ends included.
 const MAX_BANDS: usize = 64;
+/// The most bands the shading fills of one underlay are cut into together.
+pub(super) const MAX_ALL_BANDS: usize = 4096;
 /// The most cells one tiling fill repeats.
 const MAX_TILES: f64 = 4096.0;
 /// The most points the cuts of all the pattern fills of one page visit. It bounds the time and the
 /// memory of a fill with a very long outline under many bands or cells.
 pub(super) const MAX_WORK: u64 = 1 << 26;
-/// The sides of the polygon that stands for a circle of a radial shading.
-const SIDES: usize = 64;
+/// The most sides of the polygon that stands for a circle of a radial shading, the fewest, and how
+/// far in page points it may stand off its circle while the most allows it.
+const MAX_SIDES: usize = 64;
+const MIN_SIDES: usize = 8;
+const SAG: f64 = 0.05;
 /// The most one colour channel changes inside a band, while the cap allows it.
 const STEP: u32 = 4;
 /// The width in page points of a cell stroke of width zero, the thinnest line.
@@ -40,17 +47,18 @@ pub(super) struct Flat {
 }
 
 /// The flat fills that paint the pattern of `entity` over `rings`. `None` when the fill is not
-/// drawn: a pattern this cannot band or tile, more than `room` fills, more tiles than the cap, or
-/// more cutting than `work` has left, which the call spends.
+/// drawn: a pattern this cannot band or tile, more than `room` fills, more tiles than the cap, more
+/// bands than `bands_left` or more cutting than `work` has left, both of which the call spends.
 pub(super) fn paint(
     entity: &PdfPathEntity,
     page: &PdfVectorPage,
     rings: &[Ring],
     room: usize,
+    bands_left: &mut usize,
     work: &mut u64,
 ) -> Option<Vec<Flat>> {
     match entity.fill_pattern? {
-        PdfFillPattern::Shading(i) => shading(page.shadings.get(i)?, rings, room, work),
+        PdfFillPattern::Shading(i) => shading(page.shadings.get(i)?, rings, room, bands_left, work),
         PdfFillPattern::Tiling(i) => {
             tiling(page.tilings.get(i)?, entity.fill_colour, rings, room, work)
         }
@@ -200,7 +208,19 @@ fn bands(stops: &[PdfGradientStop], lo: f64, hi: f64, most: usize) -> Vec<(f64, 
         .collect()
 }
 
-fn shading(s: &PdfShading, rings: &[Ring], room: usize, work: &mut u64) -> Option<Vec<Flat>> {
+/// Takes `count` bands out of those left, `None` when there are not that many.
+fn take(bands_left: &mut usize, count: usize) -> Option<()> {
+    *bands_left = bands_left.checked_sub(count)?;
+    Some(())
+}
+
+fn shading(
+    s: &PdfShading,
+    rings: &[Ring],
+    room: usize,
+    bands_left: &mut usize,
+    work: &mut u64,
+) -> Option<Vec<Flat>> {
     if s.stops.len() < 2 {
         return None;
     }
@@ -214,10 +234,10 @@ fn shading(s: &PdfShading, rings: &[Ring], room: usize, work: &mut u64) -> Optio
     }
     let pieces = match (s.kind, s.coords.as_slice()) {
         (PdfGradientKind::Axial, &[x0, y0, x1, y1]) => {
-            axial(s, [x0, y0], [x1 - x0, y1 - y0], &region, work)?
+            axial(s, [x0, y0], [x1 - x0, y1 - y0], &region, bands_left, work)?
         }
         (PdfGradientKind::Radial, &[x0, y0, r0, x1, y1, r1]) => {
-            radial(s, [[x0, y0], [x1, y1]], [r0, r1], &region, work)?
+            radial(s, [[x0, y0], [x1, y1]], [r0, r1], &region, bands_left, work)?
         }
         _ => return None,
     };
@@ -240,6 +260,7 @@ fn axial(
     from: [f64; 2],
     axis: [f64; 2],
     region: &[Ring],
+    bands_left: &mut usize,
     work: &mut u64,
 ) -> Option<Pieces> {
     let square = axis[0] * axis[0] + axis[1] * axis[1];
@@ -278,6 +299,7 @@ fn axial(
             _ => out.push(span),
         }
     }
+    take(bands_left, out.len())?;
     let mut pieces = Pieces::new();
     for (a, b, rgb) in out {
         let at = |t: f64, u: f64| {
@@ -302,6 +324,7 @@ fn radial(
     centres: [[f64; 2]; 2],
     radii: [f64; 2],
     region: &[Ring],
+    bands_left: &mut usize,
     work: &mut u64,
 ) -> Option<Pieces> {
     let apart = (centres[1][0] - centres[0][0]).hypot(centres[1][1] - centres[0][1]);
@@ -309,14 +332,22 @@ fn radial(
     if !(r0 >= 0.0 && r1 >= 0.0 && r0 != r1 && apart <= (r1 - r0).abs()) {
         return None;
     }
+    // The most the shading's matrix stretches a length on its way to the page.
+    let [a, b, c, d, _, _] = s.matrix;
+    let (square, det) = (a * a + b * b + c * c + d * d, (a * d - b * c).abs());
+    let stretch = ((square + (square * square - 4.0 * det * det).max(0.0).sqrt()) / 2.0).sqrt();
     let disk = |t: f64| -> Option<Ring> {
         let r = r0 + (r1 - r0) * t;
         (r > 0.0).then(|| {
             let c: [f64; 2] =
                 std::array::from_fn(|i| centres[0][i] + (centres[1][i] - centres[0][i]) * t);
-            (0..SIDES)
+            // The sides that keep the polygon within SAG of the circle: its sagitta is about
+            // the radius times half the square of pi over the sides.
+            let sides = (std::f64::consts::PI * (r * stretch / (2.0 * SAG)).sqrt()).ceil();
+            let sides = (sides as usize).clamp(MIN_SIDES, MAX_SIDES);
+            (0..sides)
                 .map(|k| {
-                    let a = std::f64::consts::TAU * k as f64 / SIDES as f64;
+                    let a = std::f64::consts::TAU * k as f64 / sides as f64;
                     [c[0] + r * a.cos(), c[1] + r * a.sin()]
                 })
                 .collect()
@@ -328,10 +359,10 @@ fn radial(
             return Some((Vec::new(), false));
         };
         let points: usize = region.iter().map(Vec::len).sum();
-        spend(work, points.saturating_mul(SIDES))?;
+        spend(work, points.saturating_mul(d.len()))?;
         let all = region.iter().flatten().all(|p| {
-            (0..SIDES).all(|k| {
-                let (a, b) = (d[k], d[(k + 1) % SIDES]);
+            (0..d.len()).all(|k| {
+                let (a, b) = (d[k], d[(k + 1) % d.len()]);
                 (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0.0
             })
         });
@@ -356,9 +387,10 @@ fn radial(
         }
         Some(())
     };
+    let ends = usize::from(s.extend[0]) + usize::from(s.extend[1]);
+    let spans = bands(&s.stops, 0.0, 1.0, MAX_BANDS - ends);
+    take(bands_left, spans.len() + ends)?;
     extended(0, work, &mut pieces)?;
-    let most = MAX_BANDS - usize::from(s.extend[0]) - usize::from(s.extend[1]);
-    let spans = bands(&s.stops, 0.0, 1.0, most);
     let mut inner = within(0.0, work)?;
     for (_, to, rgb) in spans {
         let outer = within(to, work)?;
@@ -621,7 +653,15 @@ mod tests {
         }
 
         fn paint(&self, room: usize, work: &mut u64) -> Option<Vec<Flat>> {
-            paint(&self.0.entities[0], &self.0, &self.rings(), room, work)
+            let mut bands = MAX_ALL_BANDS;
+            paint(
+                &self.0.entities[0],
+                &self.0,
+                &self.rings(),
+                room,
+                &mut bands,
+                work,
+            )
         }
 
         fn fills(&self) -> Vec<Flat> {
@@ -777,6 +817,33 @@ mod tests {
         let mid = at(&fills, [140.2, 100.1]);
         assert_eq!(mid.len(), 1);
         assert!(mid[0][0].abs_diff(128) <= 6, "{mid:?}");
+    }
+
+    #[test]
+    fn issue_1742_a_fill_over_the_bands_left_is_not_drawn_and_spends_none() {
+        for coords in [
+            &[0.0, 0.0, 200.0, 0.0][..],
+            &[100.0, 100.0, 0.0, 100.0, 100.0, 150.0],
+        ] {
+            let kind = if coords.len() == 4 { 2 } else { 3 };
+            let p = filled(ramp(kind, coords, BLACK, WHITE, false), "0 0 200 200 re");
+            let paint = |bands: &mut usize| {
+                paint(
+                    &p.0.entities[0],
+                    &p.0,
+                    &p.rings(),
+                    usize::MAX,
+                    bands,
+                    &mut { MAX_WORK },
+                )
+            };
+            let mut bands = 63;
+            assert!(paint(&mut bands).is_none());
+            assert_eq!(bands, 63);
+            let mut bands = 70;
+            assert!(paint(&mut bands).is_some());
+            assert_eq!(bands, 6);
+        }
     }
 
     #[test]

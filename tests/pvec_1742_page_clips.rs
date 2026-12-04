@@ -1,5 +1,5 @@
 //! Issue #1742: an underlay plots its page the way the page clips it. The page's own clip paths cut
-//! strokes, fills, text and pictures, a form's /BBox cuts its strokes and fills, and a run of text
+//! strokes, fills, text and pictures, as a form's /BBox cuts what the form paints, and a run of text
 //! a clip goes through keeps the whole characters inside it and says so. Page 004 comes from
 //! tests/fixtures/attachments/generate.py; the other pages are built here. The underlay sits at
 //! (50, 50) mm on an A3 sheet at scale 1, so a page point (x, y) is the sheet point (50 + x, 50 + y)
@@ -771,4 +771,194 @@ fn n1742b_a_sheet_that_holds_only_an_image_plots_it() {
         out.notes
     );
     assert!(no_linework(&ops), "{ops:?}");
+}
+
+/// Plots a 100 x 100 pt page that invokes a form with the box `bbox` holding `form`, after `page`
+/// has run. Form and page share the font F1 and the 2 x 2 image Im1.
+fn plot_form(tag: &str, bbox: [i64; 4], form: &str, page: &str) -> Plotted {
+    let mut doc = Document::with_version("1.5");
+    let pages = doc.new_object_id();
+    let font = doc.add_object(
+        dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica"},
+    );
+    let image = doc.add_object(Stream::new(
+        dictionary! {"Type" => "XObject", "Subtype" => "Image", "Width" => 2, "Height" => 2,
+        "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8},
+        vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0],
+    ));
+    let boxed = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Form",
+            "BBox" => bbox.iter().map(|v| Object::Integer(*v)).collect::<Vec<_>>(),
+            "Resources" => dictionary! {
+                "Font" => dictionary! {"F1" => font},
+                "XObject" => dictionary! {"Im1" => image},
+            },
+        },
+        form.as_bytes().to_vec(),
+    ));
+    let contents = doc.add_object(Stream::new(
+        dictionary! {},
+        format!("/Fm Do {page}").into_bytes(),
+    ));
+    let leaf = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages,
+        "MediaBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+        "Contents" => contents,
+        "Resources" => dictionary! {
+            "Font" => dictionary! {"F1" => font},
+            "XObject" => dictionary! {"Im1" => image, "Fm" => boxed},
+        },
+    });
+    doc.objects.insert(
+        pages,
+        Object::Dictionary(
+            dictionary! {"Type" => "Pages", "Kids" => vec![leaf.into()], "Count" => 1},
+        ),
+    );
+    let catalog = doc.add_object(dictionary! {"Type" => "Catalog", "Pages" => pages});
+    doc.trailer.set("Root", catalog);
+    let dir = scratch(tag);
+    doc.save(dir.join("page.pdf")).unwrap();
+    plot_dir(&dir, "page.pdf", |_| {})
+}
+
+/// The share of the pixels of the plot's pictures that show, from their soft masks.
+fn shown(tag: &str) -> f64 {
+    let path = std::env::temp_dir()
+        .join(format!("libviprs-1742b-{tag}-{}", std::process::id()))
+        .join("out.pdf");
+    let pdf = Document::load(path).unwrap();
+    let (mut shown, mut all) = (0usize, 0usize);
+    for object in pdf.objects.values() {
+        let Ok(image) = object.as_stream() else {
+            continue;
+        };
+        if !image
+            .dict
+            .get(b"Subtype")
+            .is_ok_and(|s| s.as_name().is_ok_and(|n| n == b"Image"))
+        {
+            continue;
+        }
+        // A soft mask is an image too, and is counted through the picture that names it.
+        if image
+            .dict
+            .get(b"ColorSpace")
+            .is_ok_and(|c| c.as_name().is_ok_and(|n| n == b"DeviceGray"))
+        {
+            continue;
+        }
+        let number = |k: &[u8]| image.dict.get(k).and_then(Object::as_i64).unwrap() as usize;
+        let size = number(b"Width") * number(b"Height");
+        all += size;
+        shown += match image.dict.get(b"SMask").and_then(Object::as_reference) {
+            Ok(mask) => {
+                let mask = pdf.get_object(mask).and_then(Object::as_stream).unwrap();
+                let alpha = mask
+                    .decompressed_content()
+                    .unwrap_or_else(|_| mask.content.clone());
+                alpha.iter().filter(|a| **a > 127).count()
+            }
+            Err(_) => size,
+        };
+    }
+    assert!(all > 0, "a picture");
+    shown as f64 / all as f64
+}
+
+const CUT_BOX: [i64; 4] = [10, 10, 40, 40];
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn n1742b_a_form_box_cuts_the_text_of_the_form() {
+    // Wholly inside, and wholly outside.
+    let p = plot_form(
+        "form-text",
+        CUT_BOX,
+        "BT /F1 6 Tf 12 20 Td (in) Tj ET BT /F1 6 Tf 60 20 Td (out) Tj ET",
+        "BT /F1 6 Tf 60 60 Td (after) Tj ET",
+    );
+    let got: Vec<String> = texts(&p.ops).into_iter().map(|t| t.0).collect();
+    assert_eq!(got, ["in", "after"]);
+    assert!(!has_note(&p, CONTENT), "{:?}", p.notes);
+    // Across its right edge: the whole characters inside, and the note.
+    let q = plot_form(
+        "form-text-cut",
+        CUT_BOX,
+        "BT /F1 6 Tf 20 20 Td (WWWWiiii) Tj ET",
+        "",
+    );
+    let got: Vec<String> = texts(&q.ops).into_iter().map(|t| t.0).collect();
+    assert!(
+        got.len() == 1 && got[0].starts_with('W') && !got[0].contains('i'),
+        "{got:?}"
+    );
+    assert!(has_note(&q, CONTENT), "{:?}", q.notes);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn n1742b_a_form_box_cuts_the_pictures_of_the_form() {
+    const LINE: &str = "0 0 m 100 100 l S";
+    // Wholly outside.
+    let p = plot_form(
+        "form-picture-gone",
+        CUT_BOX,
+        "q 20 0 0 20 60 60 cm /Im1 Do Q",
+        LINE,
+    );
+    assert_eq!(pictures(&p.ops), 0);
+    assert!(!has_note(&p, CONTENT), "{:?}", p.notes);
+    // Wholly inside.
+    let q = plot_form(
+        "form-picture-whole",
+        CUT_BOX,
+        "q 20 0 0 20 15 15 cm /Im1 Do Q",
+        LINE,
+    );
+    assert_eq!(pictures(&q.ops), 1, "{:?}", q.notes);
+    assert!((shown("form-picture-whole") - 1.0).abs() < 0.01);
+    // A quarter of it inside the box.
+    let r = plot_form(
+        "form-picture-cut",
+        CUT_BOX,
+        "q 20 0 0 20 30 30 cm /Im1 Do Q",
+        LINE,
+    );
+    assert_eq!(pictures(&r.ops), 1, "{:?}", r.notes);
+    let share = shown("form-picture-cut");
+    assert!((share - 0.25).abs() < 0.05, "{share}");
+    assert!(!has_note(&r, CONTENT), "{:?}", r.notes);
+    // The box ends with the form.
+    let s = plot_form(
+        "form-picture-after",
+        CUT_BOX,
+        "",
+        "q 20 0 0 20 60 60 cm /Im1 Do Q 0 0 m 100 100 l S",
+    );
+    assert_eq!(pictures(&s.ops), 1, "{:?}", s.notes);
+    assert!((shown("form-picture-after") - 1.0).abs() < 0.01);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn n1742b_a_page_that_clips_to_the_shapes_of_its_text_says_so() {
+    for mode in [4, 5, 6, 7] {
+        let p = plot_page(
+            &format!("glyph-clip-{mode}"),
+            &format!("q BT {mode} Tr /F1 20 Tf 10 10 Td (A) Tj ET 0 0 1 rg 20 20 30 30 re f Q"),
+            |_| {},
+        );
+        assert!(has_note(&p, CONTENT), "{mode}: {:?}", p.notes);
+    }
+    // The clip ends with its Q.
+    let q = plot_page(
+        "glyph-clip-over",
+        "q BT 7 Tr /F1 20 Tf 10 10 Td (A) Tj ET Q 0 0 1 rg 20 20 30 30 re f",
+        |_| {},
+    );
+    assert!(!has_note(&q, CONTENT), "{:?}", q.notes);
 }
