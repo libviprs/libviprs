@@ -33,7 +33,7 @@ fn scratch(tag: &str) -> PathBuf {
     d
 }
 
-fn drawing(set: impl FnOnce(&mut Underlay), file: &str) -> Vec<u8> {
+fn drawing(set: impl FnOnce(&mut Underlay), file: &str, model: bool) -> Vec<u8> {
     let mut doc = CadDocument::new();
     let layout = doc.add_layout(SHEET).expect("layout");
     let Some(ObjectType::Layout(l)) = doc.objects.get_mut(&layout) else {
@@ -57,8 +57,23 @@ fn drawing(set: impl FnOnce(&mut Underlay), file: &str) -> Vec<u8> {
     e.insertion_point = Vector3::new(50.0, 50.0, 0.0);
     e.set_scale(1.0);
     set(&mut e);
-    doc.add_entity_to_layout(EntityType::Underlay(e), SHEET)
-        .expect("underlay");
+    if model {
+        // The underlay is in model space, seen through a window 200 by 150 mm centred at (210, 148)
+        // onto the model around the origin at 1 : 1.
+        doc.add_entity(EntityType::Underlay(e)).expect("underlay");
+        let mut v = acadrust::entities::Viewport::new();
+        v.id = 2;
+        v.center = Vector3::new(210.0, 148.0, 0.0);
+        v.width = 200.0;
+        v.height = 150.0;
+        v.view_center = Vector3::new(0.0, 0.0, 0.0);
+        v.view_height = 150.0;
+        doc.add_entity_to_layout(EntityType::Viewport(Box::new(v)), SHEET)
+            .expect("viewport");
+    } else {
+        doc.add_entity_to_layout(EntityType::Underlay(e), SHEET)
+            .expect("underlay");
+    }
     DwgWriter::write_to_vec(&doc).expect("write")
 }
 
@@ -76,11 +91,22 @@ fn plot_with(
     fills: bool,
     set: impl FnOnce(&mut Underlay),
 ) -> Plotted {
+    plot_in(tag, page, texts, fills, false, set)
+}
+
+fn plot_in(
+    tag: &str,
+    page: &str,
+    texts: bool,
+    fills: bool,
+    model: bool,
+    set: impl FnOnce(&mut Underlay),
+) -> Plotted {
     let dir = scratch(tag);
     let fixtures =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/attachments/underlays");
     fs::copy(fixtures.join(page), dir.join(page)).unwrap();
-    let bytes = drawing(set, page);
+    let bytes = drawing(set, page, model);
     let dest = dir.join("out.pdf");
     let out = PdfPlot::new(CadSource::Bytes(&bytes), &dest)
         .unit(SourceUnit::Millimeters)
@@ -502,4 +528,24 @@ fn issue_1806_the_fixture_dxf_for_page_003_names_it() {
         .expect("the fixture reads");
     assert!(doc.entities().any(|e| matches!(e, EntityType::Underlay(_))));
     assert!(dir.join(P3).exists());
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn issue_1806_an_underlay_in_model_space_shows_its_fills_text_and_picture_through_a_viewport() {
+    // The underlay sits at (-50, -50) in the model, so the page point (x, y) is the model point
+    // (x - 50, y - 50) and the paper point (x + 160, y + 98).
+    let p = plot_in("model", P2, true, true, true, |e| {
+        e.insertion_point = Vector3::new(-50.0, -50.0, 0.0);
+    });
+    let f = find_fill(&p.ops, [0.0, 0.0, 1.0]).expect("the blue square through the window");
+    let [x0, y0, x1, y1] = bbox(&f);
+    assert!(
+        near(x0, 180.0) && near(y0, 118.0) && near(x1, 200.0) && near(y1, 138.0),
+        "{:?}",
+        bbox(&f)
+    );
+    assert_eq!(shown(&p.ops), b"Plan");
+    assert_eq!(p.ops.iter().filter(|o| o.operator == "Do").count(), 1);
+    assert!(!has_note(&p, CONTENT2), "{:?}", p.notes);
 }

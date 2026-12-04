@@ -963,8 +963,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1793 adds 3: the `tests/pvec_1793_support_file_caps.rs` cells that plot from a fonts directory in a temp dir or read `src/cad/plot_files.rs`. It said 1819 before this line moved.
 /// #1790 adds 6: the `tests/pvec_1790_shx_width_oblique.rs` cells that plot SHX text from a fonts directory in a temp dir. It said 1822 before this line moved.
 /// #1791 adds 6: the `tests/pvec_1791_linetype_ellipse_spline.rs` cells that plot a shape linetype from a fonts directory in a temp dir. It said 1828 before this line moved.
-/// #1806 adds 16: the `tests/pvec_1806_underlay_fills.rs` cells that plot an underlay page from a temp dir or read the fixture files. It said 1834 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1850;
+/// #1806 adds 17: the `tests/pvec_1806_underlay_fills.rs` cells that plot an underlay page from a temp dir or read the fixture files. It said 1834 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1851;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {
