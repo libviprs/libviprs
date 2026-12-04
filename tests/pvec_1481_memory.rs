@@ -5,6 +5,7 @@
 //! taken on the native x86_64 host and written beside the figures.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 #[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 #[path = "common/pvec_alloc.rs"]
@@ -19,6 +20,10 @@ mod pvec_stages;
 #[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 #[global_allocator]
 static ALLOC: pvec_alloc::Counting = pvec_alloc::Counting;
+
+/// The counting allocator is process wide, so a test that frees memory while another measures
+/// moves its figures. Every test here takes this first.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 const STAGES: [&str; 6] = ["open", "view", "flatten", "classify", "write", "report"];
 const SCALES: [&str; 3] = ["0.5", "1.0", "2.0"];
@@ -40,6 +45,7 @@ fn stage_key(scale: &str) -> String {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_baseline_has_a_stage_row_per_scale_with_every_stage() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let b = baseline();
     for scale in SCALES {
         let key = stage_key(scale);
@@ -66,6 +72,7 @@ fn the_baseline_has_a_stage_row_per_scale_with_every_stage() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_stage_rows_are_consistent_with_themselves() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let b = baseline();
     for scale in SCALES {
         let key = stage_key(scale);
@@ -93,6 +100,7 @@ fn the_stage_rows_are_consistent_with_themselves() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_provider_rows_carry_what_opening_alone_costs() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let b = baseline();
     for cell in ["simple", "block_heavy", "spline_heavy", "large_industrial"] {
         let key = format!("provider/{cell}/x86_64-linux-mars");
@@ -116,6 +124,7 @@ fn stage_section(doc: &str) -> &str {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_stage_table_agrees_with_the_baseline() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let b = baseline();
     let doc = read("docs/pvec-benchmarks.md");
     let up = |bytes: u64| bytes.div_ceil(1_048_576).to_string();
@@ -153,6 +162,7 @@ fn the_stage_table_agrees_with_the_baseline() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_document_says_what_the_open_alone_costs() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let doc = read("docs/pvec-benchmarks.md");
     let s = stage_section(&doc);
     assert!(
@@ -166,11 +176,12 @@ fn the_document_says_what_the_open_alone_costs() {
 /// than it peaked at, and opening the drawing leaves something held for the later stages to sit on.
 #[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 mod live {
-    use super::{pvec_bench, pvec_stages};
+    use super::{ONE_AT_A_TIME, pvec_bench, pvec_stages};
 
     #[test]
     #[cfg_attr(miri, ignore)]
     fn the_recorder_splits_a_small_conversion_into_every_stage() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let m = pvec_bench::manifest();
         let c = &pvec_bench::cells(&m)["block_heavy"];
         let bytes = pvec_bench::generate(c["generator"].as_str().unwrap(), &c["params"]);
