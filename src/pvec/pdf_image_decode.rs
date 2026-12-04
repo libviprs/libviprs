@@ -312,8 +312,33 @@ fn check_filters(filters: &[String]) -> Result<(), PdfImageError> {
     Err(PdfImageError::UnsupportedFilter(culprit))
 }
 
-/// One ASCII stage undone, through the reader the content streams use. It can only shrink.
+/// One ASCII stage undone. ASCII85 goes through the reader the content streams use; lopdf has no
+/// ASCIIHexDecode (0.36 answers `Unimplemented`), so that stage is read here. Both can only shrink.
 fn ascii_decode(filter: &str, data: &[u8]) -> Result<Vec<u8>, PdfImageError> {
+    if filter == "ASCIIHexDecode" {
+        // PDF 32000-1 7.4.2: white space is ignored, `>` ends the data, and a last lone digit
+        // reads as if a `0` followed it.
+        let mut out = Vec::with_capacity(data.len() / 2 + 1);
+        let mut high: Option<u8> = None;
+        for &c in data {
+            let v = match c {
+                b'0'..=b'9' => c - b'0',
+                b'a'..=b'f' => c - b'a' + 10,
+                b'A'..=b'F' => c - b'A' + 10,
+                b'>' => break,
+                b'\0' | b'\t' | b'\n' | 0x0c | b'\r' | b' ' => continue,
+                _ => return Err(bad(format!("{filter}: byte {c:#04x} is not a hex digit"))),
+            };
+            match high.take() {
+                Some(h) => out.push(h << 4 | v),
+                None => high = Some(v),
+            }
+        }
+        if let Some(h) = high {
+            out.push(h << 4);
+        }
+        return Ok(out);
+    }
     let mut dict = Dictionary::new();
     dict.set("Filter", Object::Name(filter.as_bytes().to_vec()));
     let mut stream = lopdf::Stream::new(dict, data.to_vec());
