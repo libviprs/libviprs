@@ -380,7 +380,9 @@ fn issue_1742_an_uncoloured_tiling_plots_its_strokes_in_the_colour_of_the_fill()
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1742_pattern_fills_follow_fade() {
     let p = plot("fade", true, |e| e.set_fade(50));
-    assert_eq!(count(&p.ops, [1.0, 0.5, 0.5]), 25);
+    let dots = within(&p.ops, DOTS);
+    assert_eq!(dots.len(), 25);
+    assert!(dots.iter().all(|f| nearc(f.colour, [1.0, 0.5, 0.5])));
     assert!(
         within(&p.ops, HATCH)
             .iter()
@@ -403,7 +405,7 @@ fn issue_1742_a_rectangular_clip_cuts_pattern_fills() {
     let bands = within(&p.ops, [5.0, 55.0, 25.0, 95.0]);
     assert!(bands.len() >= 16, "{}", bands.len());
     assert!(bands.iter().all(|f| f.colour[0] > 0.4));
-    assert_eq!(count(&p.ops, RED), 15);
+    assert_eq!(within(&p.ops, [5.0, 5.0, 25.0, 45.0]).len(), 15);
 }
 
 #[test]

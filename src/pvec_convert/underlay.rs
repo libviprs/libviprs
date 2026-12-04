@@ -25,14 +25,19 @@
 //! goes through keeps the whole characters that are inside, placed by the advances of the plot's
 //! own font fitted to the run's length. No glyph outline is cut.
 //!
-//! Shadings and tiling patterns, soft masks and non-zero overlaps are not applied: a shading or
-//! tiling fill is left out, and the plot says `underlay-content-not-drawn` for whatever was left
-//! out, a run of text cut short included.
+//! A fill painted with an axial or radial shading pattern or a tiling pattern becomes flat fills
+//! (bands, or the cell repeated), shaded and clipped like any other, within the caps of
+//! `underlay_paint`. A shading painted with `sh`, a function or mesh shading, a tiling cell that shows
+//! text or a picture and a soft mask are not drawn, and non-zero overlaps are drawn even-odd. A
+//! fill with a pattern the reader does not read keeps the flat colour in force. The plot says
+//! `underlay-content-not-drawn` for all of these and for whatever was left out, a run of text cut
+//! short included.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::dwg_image::MAX_FILE_BYTES;
+use super::underlay_paint::{self, Flat};
 use crate::cad::plot_files::PlotFileError;
 use crate::cad::support_files::{Lookup, SupportDir};
 use crate::pvec::dwg_acadrust::run_advance;
@@ -80,7 +85,8 @@ pub(super) struct Drawn {
     pub texts: Vec<Text>,
     /// The pictures.
     pub pictures: Vec<Picture>,
-    /// Something on the page is not drawn: a shading or tiling fill, a fill or text a limit or the
+    /// Something on the page is not drawn as it is: an `sh` paint, a pattern that is not read or over
+    /// a cap, a soft-masked fill, a fill or text a limit or the
     /// plot's choice (texts, fills) leaves out, a fill a clip that is not convex cuts, part of a run
     /// of text a clip goes through, a picture the bake refuses.
     pub left_out: bool,
@@ -577,7 +583,10 @@ pub(super) fn draw(
         .iter()
         .map(|f| Region::new([f.corners.to_vec()], false))
         .collect();
+    // The entity's clip as a region, for the text and the pattern fills it goes through.
+    let entity_clip = (clip.len() >= 3).then(|| Region::new([clip.clone()], true));
     let mut work = MAX_CLIP_WORK;
+    let mut paint_work = underlay_paint::MAX_WORK;
     let mut lines = Vec::new();
     let mut left_out = false;
     let emit = |run: Vec<[f64; 2]>,
@@ -675,64 +684,87 @@ pub(super) fn draw(
                 }
                 if rings.is_empty() {
                     // Nothing of it is left to fill.
-                } else if entity.fill_pattern.is_some() || entity.soft_masked {
-                    // A shading or tiling pattern, or a soft mask, is not a flat colour.
-                    left_out = true;
-                } else if out_fills.len() + text_room >= MAX_CONTENT {
+                } else if entity.soft_masked {
+                    // A soft mask is not evaluated.
                     left_out = true;
                 } else {
-                    let [r, g, b] = shade(entity.fill_colour, fact);
-                    let rgba = [r, g, b, entity.fill_alpha];
-                    if clip.len() < 3 {
-                        if !rings.is_empty() {
-                            out_fills.push(Fill {
-                                rings: rings
-                                    .iter()
-                                    .map(|r| r.iter().map(|p| w2(*p)).collect())
-                                    .collect(),
-                                rgba,
-                            });
-                        }
-                    } else if !fact.clip_inverted && convex(&clip) {
-                        let mut poly = clip.clone();
-                        if area(&poly) < 0.0 {
-                            poly.reverse();
-                        }
-                        let cut: Vec<Vec<[f64; 2]>> = rings
-                            .iter()
-                            .map(|r| cut_ring(r, &poly))
-                            .filter(|r| r.len() >= 3)
-                            .collect();
-                        if !cut.is_empty() {
-                            out_fills.push(Fill {
-                                rings: cut
-                                    .iter()
-                                    .map(|r| r.iter().map(|p| w2(*p)).collect())
-                                    .collect(),
-                                rgba,
-                            });
-                        }
+                    // A flat fill is itself, a pattern the flat fills that paint it.
+                    let room = MAX_CONTENT.saturating_sub(out_fills.len() + text_room);
+                    let patterned = entity.fill_pattern.is_some();
+                    let painted = if patterned {
+                        underlay_paint::paint(entity, &page, &rings, room, &mut paint_work)
                     } else {
-                        // A clip that is not convex, or that keeps the outside: a fill that the boundary
-                        // does not touch is whole or gone, one it cuts is left out.
-                        let cuts = rings.iter().any(|r| {
-                            (0..r.len()).any(|i| {
-                                let (p, q) = (r[i], r[(i + 1) % r.len()]);
-                                (0..clip.len())
-                                    .any(|j| crosses(p, q, clip[j], clip[(j + 1) % clip.len()]))
-                            })
-                        }) || rings.iter().filter(|r| inside(r, clip[0])).count() % 2
-                            == 1;
-                        if cuts {
+                        (room > 0).then(|| {
+                            vec![Flat {
+                                rings,
+                                rgb: entity.fill_colour,
+                            }]
+                        })
+                    };
+                    left_out |= painted.is_none();
+                    for Flat { rings, rgb } in painted.into_iter().flatten() {
+                        // The bands and cells of a pattern are many, so the entity's clip is paid
+                        // for out of the same work as the page's.
+                        if let Some(region) = entity_clip.as_ref().filter(|_| patterned)
+                            && !region.charge(rings.iter().map(Vec::len).sum(), &mut work)
+                        {
                             left_out = true;
-                        } else if rings.first().is_some_and(|r| keeps(r[0])) {
-                            out_fills.push(Fill {
-                                rings: rings
-                                    .iter()
-                                    .map(|r| r.iter().map(|p| w2(*p)).collect())
-                                    .collect(),
-                                rgba,
-                            });
+                            break;
+                        }
+                        let [r, g, b] = shade(rgb, fact);
+                        let rgba = [r, g, b, entity.fill_alpha];
+                        if clip.len() < 3 {
+                            if !rings.is_empty() {
+                                out_fills.push(Fill {
+                                    rings: rings
+                                        .iter()
+                                        .map(|r| r.iter().map(|p| w2(*p)).collect())
+                                        .collect(),
+                                    rgba,
+                                });
+                            }
+                        } else if !fact.clip_inverted && convex(&clip) {
+                            let mut poly = clip.clone();
+                            if area(&poly) < 0.0 {
+                                poly.reverse();
+                            }
+                            let cut: Vec<Vec<[f64; 2]>> = rings
+                                .iter()
+                                .map(|r| cut_ring(r, &poly))
+                                .filter(|r| r.len() >= 3)
+                                .collect();
+                            if !cut.is_empty() {
+                                out_fills.push(Fill {
+                                    rings: cut
+                                        .iter()
+                                        .map(|r| r.iter().map(|p| w2(*p)).collect())
+                                        .collect(),
+                                    rgba,
+                                });
+                            }
+                        } else {
+                            // A clip that is not convex, or that keeps the outside: a fill that the boundary
+                            // does not touch is whole or gone, one it cuts is left out.
+                            let cuts = rings.iter().any(|r| {
+                                (0..r.len()).any(|i| {
+                                    let (p, q) = (r[i], r[(i + 1) % r.len()]);
+                                    (0..clip.len())
+                                        .any(|j| crosses(p, q, clip[j], clip[(j + 1) % clip.len()]))
+                                })
+                            }) || rings.iter().filter(|r| inside(r, clip[0])).count()
+                                % 2
+                                == 1;
+                            if cuts {
+                                left_out = true;
+                            } else if rings.first().is_some_and(|r| keeps(r[0])) {
+                                out_fills.push(Fill {
+                                    rings: rings
+                                        .iter()
+                                        .map(|r| r.iter().map(|p| w2(*p)).collect())
+                                        .collect(),
+                                    rgba,
+                                });
+                            }
                         }
                     }
                 }
@@ -791,8 +823,10 @@ pub(super) fn draw(
         }
     }
     lines.truncate(MAX_POLYLINES);
-    // The entity's clip as a region, for the text it goes through.
-    let entity_clip = (clip.len() >= 3).then(|| Region::new([clip.clone()], true));
+    // A shading painted with `sh` is not drawn: the reader does not record the alpha it is painted
+    // with. Nor is a shading or a tiling cell the reader does not read, and both are said.
+    left_out |=
+        !page.shading_ops.is_empty() || page.shadings_not_sampled > 0 || page.tilings_not_read > 0;
     let mut out_texts: Vec<Text> = Vec::new();
     for run in &page.texts {
         if !texts {
