@@ -1,22 +1,22 @@
 {
   "block_heavy": {
-    "artifact": "61a6d086501c4dcc604dfaa865395a759496a5ecc9d6642b48c96662a2fd166d",
+    "artifact": "93c4536790e5eed4a05b8d34ccee5eb3f68f3c7fc0bd3bca046fa9d8bd2d370b",
     "report": "1750ac093f11676134c0674c72b8e61a5b4e2bb72471844aa24b164a945fbe95"
   },
   "large_industrial": {
-    "artifact": "b3b021b1f18c664563db4da5f9d01c24f237c08099c5df212399dd2e302cd71e",
+    "artifact": "491857171b2e9ff2d0168f2d64787a9036be99e89977a6d0c76201c236df103f",
     "report": "ec4870158d06cec67b318720ca1d25389bc1eba0ff0768dc3bc927814394cdff"
   },
   "paper_space": {
-    "artifact": "2f5cead2aaa77ef516abba803740cefee146fec1b2440c5f583d8f71cbb6c9c1",
+    "artifact": "92fbe45bc933f784b0043e599e3dcee0d0c9bcc65f5c849d0e9bd161a216e616",
     "report": "fac03fb6122316ffe54441508790e6a03c37e4cd3a29154a15d9db6eec7fbdec"
   },
   "simple": {
-    "artifact": "d1b949030fd6635f37b13cda24420e876e4c1fd86f9e198b88b8de7058671959",
+    "artifact": "7e23f89d5fbe4b73faed40a54cb29b8274c389434f027fcc75e2a8e6eda6a8b2",
     "report": "d0d1f233b71774a9199ef7f0222c4fef25bbf0682d4c26518c6aca2946876e98"
   },
   "spline_heavy": {
-    "artifact": "d4a768e8025d434d4ba8ab1b7f97c51d8d5a4a47b61eaff83127ea69b97bb8bd",
+    "artifact": "45f405710b4a278d57e044b2f6cc4c61c91bb294475ba005457e739b2fd7366a",
     "report": "75a4cfe9da862cc53331a6543a96ff259ee51ad898f5e390cb10b9798190334d"
   }
 }

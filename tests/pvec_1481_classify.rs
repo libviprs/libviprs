@@ -37,6 +37,11 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 const PIN: &str = "tests/fixtures/pvec_1481_output_pin.json";
 
+/// The producer version the pinned cells are written with (#1805). The crate version is in the
+/// manifest, so without it a version cut moves all five artifact hashes and says nothing about the
+/// output.
+const PINNED_VERSION: &str = "determinism-gate";
+
 /// Tracked bytes per entity encountered, above the opened provider, that a conversion of
 /// `large_industrial` may peak at. The code before #1518 measured 1,895 here; 1,329 after it, which
 /// is what #1519 tightens to 1,200 (1,119 after). The planviewer wave moved it to 1,428: the pvec pin
@@ -60,18 +65,28 @@ fn drawing(cell: &str) -> Vec<u8> {
     generate(&g, &params(cell))
 }
 
-/// The artifact's and the report's sha256 after converting `bytes`.
-fn hashes(bytes: &[u8]) -> (String, String) {
+/// The artifact and the report of converting `bytes` the way the pin is taken.
+fn converted(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
     let dest = dir.path().join("cell.pvec");
     PvecConversion::new(CadSource::Bytes(bytes), &dest)
         .unit(SourceUnit::Meters)
+        .producer_version(PINNED_VERSION)
         .convert()
         .expect("converts");
     (
-        sha256_hex(&std::fs::read(&dest).unwrap()),
-        sha256_hex(&std::fs::read(report_path(&dest)).unwrap()),
+        std::fs::read(&dest).unwrap(),
+        std::fs::read(report_path(&dest)).unwrap(),
     )
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn the_pinned_cells_are_written_with_the_pinned_producer_version_1805() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (artifact, _) = converted(&drawing("simple"));
+    let reader = pvec_facade::PvecReader::open(artifact).unwrap();
+    assert_eq!(reader.manifest().producer_version, PINNED_VERSION);
 }
 
 #[test]
@@ -103,10 +118,10 @@ fn classify_is_byte_identical_on_the_cells_1518() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut now = serde_json::Map::new();
     for cell in CELLS.iter().filter(|c| **c != "malformed") {
-        let (artifact, report) = hashes(&drawing(cell));
+        let (artifact, report) = converted(&drawing(cell));
         now.insert(
             (*cell).to_owned(),
-            json!({"artifact": artifact, "report": report}),
+            json!({"artifact": sha256_hex(&artifact), "report": sha256_hex(&report)}),
         );
     }
     if let Ok(out) = std::env::var("LIBVIPRS_1518_PIN_OUT") {
