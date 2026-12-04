@@ -614,6 +614,8 @@ pub(super) fn draw(
     let mut paths: Vec<(u64, Part)> = Vec::new();
     let mut strokes = 0usize;
     let mut left_out = false;
+    // Adds the pieces of a run that the entity's clip keeps, and says whether the cap on strokes
+    // left one out.
     let emit = |run: Vec<[f64; 2]>,
                 closed: bool,
                 rgb: [u8; 3],
@@ -621,7 +623,7 @@ pub(super) fn draw(
                 strokes: &mut usize,
                 paths: &mut Vec<(u64, Part)>| {
         if run.len() < 2 {
-            return;
+            return false;
         }
         let pieces: Vec<(Vec<[f64; 2]>, bool)> = if clip.len() >= 3 {
             let kept = |mid| inside(&clip, mid) != fact.clip_inverted;
@@ -634,7 +636,7 @@ pub(super) fn draw(
         };
         for (piece, closed) in pieces {
             if *strokes >= MAX_POLYLINES {
-                return;
+                return true;
             }
             *strokes += 1;
             let line = RawGeometry::Polyline {
@@ -645,6 +647,7 @@ pub(super) fn draw(
             };
             paths.push((sequence, Part::Stroke(line, rgb)));
         }
+        false
     };
     let mut filled = 0usize;
     // Fills and text share one cap. The page's runs of text keep their room, so a fill takes what they
@@ -832,6 +835,11 @@ pub(super) fn draw(
             if run.len() < 2 {
                 continue;
             }
+            // The underlay has all the strokes it may add: this one and the rest are left out.
+            if strokes >= MAX_POLYLINES {
+                left_out = true;
+                break 'entities;
+            }
             let mut pieces = vec![(run, closed)];
             for region in &in_force {
                 let mut kept: Vec<(Vec<[f64; 2]>, bool)> = Vec::new();
@@ -869,10 +877,7 @@ pub(super) fn draw(
                 pieces = kept;
             }
             for (run, closed) in pieces {
-                emit(run, closed, rgb, sequence, &mut strokes, &mut paths);
-            }
-            if strokes >= MAX_POLYLINES {
-                break 'entities;
+                left_out |= emit(run, closed, rgb, sequence, &mut strokes, &mut paths);
             }
         }
     }

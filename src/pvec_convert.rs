@@ -3804,7 +3804,7 @@ impl<'a> PvecConversion<'a> {
                             && raw.provenance.handle.is_some_and(|h| h.get() >> 61 == 1)
                         {
                             f.background = true;
-                            if table.is_none() {
+                            if self.monochrome {
                                 f.rgba &= 0xFF;
                             }
                         }
