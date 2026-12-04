@@ -5120,6 +5120,55 @@ fn underlay_leaves<P: DwgProvider>(
             }
             continue;
         }
+        // IMAGEFRAME 1: the picture's outline (its clip boundary when it has one) is stroked in the
+        // entity's own style, 2 shows it on screen only and 0 hides it (#1794).
+        if f.entity.provenance.class_name == "IMAGE"
+            && let Some(frame) = f
+                .entity
+                .provenance
+                .handle
+                .and_then(|h| provider.image_frame(h))
+                .filter(|i| i.frame_mode == 1 && i.visible && i.size[0] > 0.0 && i.size[1] > 0.0)
+        {
+            let corners: Vec<[f64; 2]> = match frame.clip.as_slice() {
+                [] => vec![
+                    [0.0, 0.0],
+                    [frame.size[0], 0.0],
+                    frame.size,
+                    [0.0, frame.size[1]],
+                ],
+                [a, b] => {
+                    let (x0, x1) = (a[0].min(b[0]) + 0.5, a[0].max(b[0]) + 0.5);
+                    let (y0, y1) = (a[1].min(b[1]) + 0.5, a[1].max(b[1]) + 0.5);
+                    vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+                }
+                many => many.iter().map(|v| [v[0] + 0.5, v[1] + 0.5]).collect(),
+            };
+            // Pixel (x, y) from the top left lands at insert + x * u + (height - y) * v.
+            let vertices: Vec<RawVertex> = corners
+                .iter()
+                .map(|c| {
+                    let up = frame.size[1] - c[1];
+                    RawVertex {
+                        x: frame.insert[0] + c[0] * frame.u[0] + up * frame.v[0],
+                        y: frame.insert[1] + c[0] * frame.u[1] + up * frame.v[1],
+                        bulge: 0.0,
+                    }
+                })
+                .collect();
+            if vertices.len() >= 3 && vertices.iter().all(|v| v.x.is_finite() && v.y.is_finite()) {
+                lines.push(f.carrying(RawEntity {
+                    geometry: RawGeometry::Polyline {
+                        vertices,
+                        closed: true,
+                        elevation: frame.insert[2],
+                        normal: [0.0, 0.0, 1.0],
+                    },
+                    provenance: f.entity.provenance.clone(),
+                    style: f.entity.style.clone(),
+                }));
+            }
+        }
         if !matches!(
             f.entity.provenance.class_name.as_str(),
             "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY"
