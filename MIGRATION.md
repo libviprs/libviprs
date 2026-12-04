@@ -738,3 +738,25 @@ Annotation::Fill {
 ```
 
 `pattern_lines` is empty for a solid fill and for a provider that does not read a hatch's pattern; a plot then draws a pattern hatch as nothing, as before. `PvecConversionOutput` also gains `hatch_patterns`, which only matters to code that builds one with a struct literal. `PdfPlot` gained builder options and the new face of its text, none of which changes a call that compiled.
+
+## `Annotation::Text` gains `oblique`, so struct literals and exhaustive patterns stop compiling
+
+Same shape as the `pattern_lines` change above, for a crate that implements `DwgProvider::annotation` or matches `Annotation::Text` (issue #1790). A struct literal needs the new field, and a pattern that names every field needs it or `..`:
+
+```rust
+Annotation::Text {
+    position,
+    height,
+    rotation,
+    content,
+    normal,
+    width_factor,
+    oblique: 0.0, // add this; a TEXT or ATTDEF puts its oblique angle here, in radians
+    anchor,
+    fit,
+    block_width,
+    line_spacing,
+}
+```
+
+`oblique` is 0.0 for upright text and for MTEXT. A plot clamps it to 85 degrees either way, as AutoCAD does, and only an SHX run uses it; the embedded TrueType face draws upright as before.

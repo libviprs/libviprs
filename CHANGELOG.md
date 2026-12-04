@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **`Annotation::Text` gains a field, `oblique`** (issue #1790). It carries the slant in radians (0.0 for upright text and for MTEXT), so an SHX run is sheared like the TEXT or ATTDEF it comes from. `Annotation` is `#[non_exhaustive]` but its variants are not, so a downstream provider that builds `Annotation::Text { .. }` with a struct literal, or matches it without `..`, stops compiling until it adds `oblique: 0.0` (or the entity's oblique angle). See "`Annotation::Text` gains `oblique`" in MIGRATION.md.
+
 ### Added
 
 - **A DWG's GEODATA is the PVEC georeference** (issue #1785, part of #1742). A model-space conversion with no caller calibration reads the drawing's GEODATA (the one on model space, when there are several) and writes a declared georeference: an affine from the design point, the reference point, the direction of grid north and the metres a drawing unit stands for, with the CRS id from the EPSG alias of the MapGuide definition (or a WKT1 definition), and a scale claim from it. A GEODATA it cannot place (geographic coordinates, an unknown coordinate type, a CRS not in metres, sea level correction, a scale method other than none or user specified, no CRS id, a zero north direction) writes nothing and says `geodata-not-applied <reason>` in `PvecConversionOutput::notes`; a paper sheet says `geodata-not-applied paper-sheet` in its notes. New provider hook `DwgProvider::geodata` (default: none) with `GeodataFact`. Tests in `tests/pvec_1785_geodata.rs`; the owner's drawing is read from `LIBVIPRS_GEOMAP_DWG` and never committed.
