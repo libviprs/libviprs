@@ -142,7 +142,8 @@ fn shx_with_fillers(fillers: usize) -> Vec<u8> {
     for n in [1u16, count, count] {
         v.extend_from_slice(&n.to_le_bytes());
     }
-    let mut glyphs: Vec<Vec<u8>> = vec![[b"BOX\0".as_slice(), &[0x20, 0x24, 0x28, 0x2C, 0]].concat()];
+    let mut glyphs: Vec<Vec<u8>> =
+        vec![[b"BOX\0".as_slice(), &[0x20, 0x24, 0x28, 0x2C, 0]].concat()];
     for _ in 0..fillers {
         let mut g = b"F\0".to_vec();
         g.resize(4000, 0);
@@ -188,7 +189,9 @@ fn issue_1793_a_9_mib_shx_is_too_large_as_a_shape_file_and_says_so() {
     let p = plot("nine", &shape_drawing(), Some(&fonts));
     assert!(segments(&p.ops).is_empty());
     assert!(
-        p.notes.iter().any(|n| n == "plot-file-too-large ltypeshp.shx"),
+        p.notes
+            .iter()
+            .any(|n| n == "plot-file-too-large ltypeshp.shx"),
         "{:?}",
         p.notes
     );
@@ -217,7 +220,11 @@ fn issue_1793_the_caps_are_named_once_and_documented() {
     assert_eq!(MAX_PLOT_SHX_BYTES, acadrust::shx::MAX_FILE_BYTES);
     assert_eq!(MAX_PLOT_FONT_BYTES, 16 * MIB);
     assert_eq!(MAX_PLOT_FONTS, 64);
-    let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cad/plot_files.rs")).unwrap();
+    let src = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/cad/plot_files.rs"
+    ))
+    .unwrap();
     for needle in ["MAX_PLOT_SHX_BYTES", "shape file", "128 MiB"] {
         assert!(src.contains(needle), "plot_files.rs documents {needle}");
     }
