@@ -7,8 +7,17 @@
 //! when the entity says). A point of the page lands at
 //! `insertion + R(rotation) * (scale * point)`, so a scale of 1 is one PDF point to a drawing unit and
 //! the scale AutoCAD stores already holds the unit conversion. The clip, in page units, keeps what is
-//! inside it (or outside, when it is inverted). A path that only fills, and the page's images and
-//! text are drawn through the fill route (#1806); what stays out says so.
+//! inside it (or outside, when it is inverted).
+//!
+//! The page's filled paths, text and pictures go through the same routes as the drawing's own
+//! (#1806): a fill becomes a solid hatch (flat colour, even-odd, a Bezier cut into chords), a text
+//! run a text fitted to the run's baseline, a picture a placed raster, each with the colour shaded
+//! the way a stroke's is (monochrome, contrast, then fade; pictures pixel by pixel). The clip cuts a
+//! fill when it is convex and keeps the inside; any other clip keeps a fill it does not touch and
+//! leaves out one it cuts. Text belongs to the clip by where it starts, a picture is cut by it
+//! pixel by pixel. The page's own clip paths, shadings and tiling patterns, soft masks and
+//! non-zero overlaps are not applied: a shading or tiling fill is left out, and the plot says
+//! `underlay-content-not-drawn` for whatever was left out.
 
 use std::path::Path;
 
