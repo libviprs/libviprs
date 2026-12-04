@@ -361,6 +361,43 @@ def pdf_patterns():
 write_bytes("underlays", "underlay-page-005.pdf", pdf_patterns(), "one page, 100 x 100 pt: an axial shading fill, a radial shading fill, a coloured tiling fill and an uncoloured tiling fill")
 
 
+def pdf_order():
+    """A 100 x 100 pt page whose paint order matters (#1742): two overlapping fills, a stroke over them, a picture, a white mask over both, text on the mask, a rectangle filled and stroked, a stroke after it and a fill over that."""
+    stream = (
+        b"0 0 1 rg 10 10 40 40 re f\n"
+        b"0 1 0 rg 20 20 40 40 re f\n"
+        b"1 0 0 RG 0 30 m 100 30 l S\n"
+        b"q 20 0 0 20 30 20 cm /Im1 Do Q\n"
+        b"1 1 1 rg 25 25 30 10 re f\n"
+        b"BT /F1 8 Tf 0 0 0 rg 28 28 Td (Mask) Tj ET\n"
+        b"1 0 1 rg 0.4 0 0 RG 60 60 30 30 re B\n"
+        b"0 1 1 RG 0 75 m 100 75 l S\n"
+        b"1 1 0 rg 80 70 15 10 re f\n"
+    )
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n" + bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]) + b"\nendstream",
+    ]
+    out = b"%PDF-1.5\n"
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+write_bytes("underlays", "underlay-page-006.pdf", pdf_order(), "one page, 100 x 100 pt: fills, strokes, a picture, a white mask and text over each other, for the paint order")
+
+
 def underlay_attrs_doc(name, note, pdf="underlay-page-002.pdf", **attrs):
     doc = new()
     frame(doc)
