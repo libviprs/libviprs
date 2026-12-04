@@ -999,6 +999,12 @@ annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_the_width
 annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_the_width_takes_the_scale_of_the_block_it_is_drawn_through
 annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_the_width_takes_the_scale_of_the_viewport_it_is_seen_through
 annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_a_hostile_polyline_finishes_fast_and_stays_under_the_point_cap
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_a_factor_of_one_and_no_slant_draw_what_they_always_did
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_a_width_factor_of_a_half_halves_them
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_a_width_factor_of_two_doubles_the_glyphs_and_their_advance
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_an_oblique_angle_past_85_degrees_is_clamped
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_an_oblique_angle_slants_the_up_stroke_about_the_baseline
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_width_factor_and_oblique_together_widen_the_slant
 annotated   fs-detected  tests/pvec_302_scene_gate.rs::blueprint_mix_writes_only_features_the_driver_supports
 annotated   fs-detected  tests/pvec_api_surface.rs::issue_1093_components_name_no_provider_specific_type
 annotated   fs-detected  tests/pvec_1481_memory.rs::the_baseline_has_a_stage_row_per_scale_with_every_stage
