@@ -216,6 +216,8 @@ pub mod mosaicing;
 pub mod nifti;
 pub mod observe;
 pub mod pdf;
+#[cfg(test)]
+mod pdf_guard;
 pub mod pixel;
 pub mod planner;
 pub mod pmtiles;
