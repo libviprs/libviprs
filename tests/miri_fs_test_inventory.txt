@@ -2155,3 +2155,9 @@ annotated   fs-detected  tests/pvec_1787_hyperlinks_default.rs::issue_1787_a_def
 annotated   fs-detected  tests/pvec_1787_hyperlinks_default.rs::issue_1787_a_default_conversion_writes_the_entity_link_records
 annotated   fs-detected  tests/pvec_1787_hyperlinks_default.rs::issue_1787_hyperlinks_false_is_the_way_out
 annotated   fs-detected  tests/pvec_1787_hyperlinks_default.rs::issue_1787_the_changelog_and_the_builder_docs_name_the_default_and_the_opt_out
+annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_an_stb_plot_keeps_a_coloured_mtext_mask
+annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_an_stb_plot_keeps_a_hatch_background_colour
+annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_an_stb_plot_keeps_a_paper_mask_paper
+annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_a_monochrome_plot_still_whitens_a_coloured_mtext_mask
+annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_a_monochrome_plot_still_whitens_a_hatch_background
+annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_a_pvec_with_no_table_keeps_mask_and_hatch_background_colours
