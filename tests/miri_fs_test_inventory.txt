@@ -999,6 +999,12 @@ annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_the_width
 annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_the_width_takes_the_scale_of_the_block_it_is_drawn_through
 annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_the_width_takes_the_scale_of_the_viewport_it_is_seen_through
 annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_a_hostile_polyline_finishes_fast_and_stays_under_the_point_cap
+annotated   fs-detected  tests/pvec_1791_linetype_ellipse_spline.rs::issue_1791_a_rational_spline_with_unit_weights_draws_the_same_boxes
+annotated   fs-detected  tests/pvec_1791_linetype_ellipse_spline.rs::issue_1791_an_arc_with_a_runaway_end_angle_still_plots
+annotated   fs-detected  tests/pvec_1791_linetype_ellipse_spline.rs::issue_1791_an_ellipse_in_a_tilted_plane_still_says_it_was_not_drawn
+annotated   fs-detected  tests/pvec_1791_linetype_ellipse_spline.rs::issue_1791_an_ellipse_with_a_runaway_end_parameter_still_plots
+annotated   fs-detected  tests/pvec_1791_linetype_ellipse_spline.rs::issue_1791_boxes_stand_along_a_spline_from_its_start
+annotated   fs-detected  tests/pvec_1791_linetype_ellipse_spline.rs::issue_1791_boxes_stand_along_an_ellipse
 annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_a_factor_of_one_and_no_slant_draw_what_they_always_did
 annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_a_width_factor_of_a_half_halves_them
 annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_a_width_factor_of_two_doubles_the_glyphs_and_their_advance

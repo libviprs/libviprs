@@ -263,9 +263,13 @@ fn host_paths(g: &RawGeometry, per_side: bool) -> Option<Vec<Vec<Point3>>> {
             end_angle,
             normal,
         } if flat(normal) => {
+            // A remainder, not a loop of added turns: a loop never ends for an angle like -1e18 (#1791).
             let mut sweep = end_angle - start_angle;
-            while sweep <= 0.0 {
-                sweep += std::f64::consts::TAU;
+            if sweep <= 0.0 {
+                sweep = sweep % std::f64::consts::TAU + std::f64::consts::TAU;
+            }
+            if !sweep.is_finite() {
+                return None;
             }
             Some(vec![arc_points(*center, *radius, *start_angle, sweep)])
         }
@@ -305,8 +309,136 @@ fn host_paths(g: &RawGeometry, per_side: bool) -> Option<Vec<Vec<Point3>>> {
             }
             Some(paths)
         }
+        RawGeometry::Ellipse {
+            center,
+            major_axis,
+            minor_ratio,
+            start_parameter,
+            end_parameter,
+            normal,
+        } if flat(normal) => {
+            let finite = center.iter().chain(major_axis).all(|v| v.is_finite())
+                && minor_ratio.is_finite()
+                && *minor_ratio > 0.0
+                && start_parameter.is_finite()
+                && end_parameter.is_finite();
+            if !finite {
+                return None;
+            }
+            let mut sweep = end_parameter - start_parameter;
+            if sweep <= 0.0 {
+                sweep = sweep % std::f64::consts::TAU + std::f64::consts::TAU;
+            }
+            if !sweep.is_finite() {
+                return None;
+            }
+            let sweep = sweep.min(std::f64::consts::TAU);
+            // The minor semi-axis is the major turned a quarter, times the ratio.
+            let minor = [-major_axis[1] * minor_ratio, major_axis[0] * minor_ratio];
+            let n = ((sweep / STEP).ceil() as usize).clamp(1, 144);
+            Some(vec![
+                (0..=n)
+                    .map(|k| {
+                        let t = start_parameter + sweep * k as f64 / n as f64;
+                        let (s, c) = t.sin_cos();
+                        [
+                            center[0] + major_axis[0] * c + minor[0] * s,
+                            center[1] + major_axis[1] * c + minor[1] * s,
+                            center[2],
+                        ]
+                    })
+                    .collect(),
+            ])
+        }
+        RawGeometry::Spline {
+            degree,
+            control_points,
+            knots,
+            weights,
+            periodic,
+            ..
+        } => spline_points(*degree, control_points, knots, weights, periodic).map(|p| vec![p]),
         _ => None,
     }
+}
+
+/// The points of a non-periodic B-spline (rational when it has weights), sampled along its domain, or
+/// `None` for one this walk cannot follow: a periodic one, a knot vector that does not fit the degree and
+/// the control points, or weights that are not positive numbers (#1791).
+fn spline_points(
+    degree: u32,
+    control: &[Point3],
+    knots: &SourceFact<Vec<f64>>,
+    weights: &SourceFact<Vec<f64>>,
+    periodic: &SourceFact<bool>,
+) -> Option<Vec<Point3>> {
+    if *periodic.present()? {
+        return None;
+    }
+    let knots = knots.present()?;
+    let p = degree as usize;
+    let n = control.len();
+    if !(1..=16).contains(&p)
+        || n <= p
+        || n > 100_000
+        || knots.len() != n + p + 1
+        || knots.iter().any(|k| !k.is_finite())
+        || knots.windows(2).any(|w| w[1] < w[0])
+        || control.iter().flatten().any(|v| !v.is_finite())
+    {
+        return None;
+    }
+    let unit = vec![1.0; n];
+    let w = match weights {
+        SourceFact::Absent => &unit,
+        SourceFact::Present(w) if w.len() == n && w.iter().all(|x| x.is_finite() && *x > 0.0) => w,
+        _ => return None,
+    };
+    let (lo, hi) = (knots[p], knots[n]);
+    if hi <= lo {
+        return None;
+    }
+    let samples = (n * 16).clamp(32, 2048);
+    let mut out = Vec::with_capacity(samples + 1);
+    let mut basis = vec![0.0; p + 1];
+    let (mut left, mut right) = (vec![0.0; p + 1], vec![0.0; p + 1]);
+    for s in 0..=samples {
+        let t = lo + (hi - lo) * s as f64 / samples as f64;
+        // The span k with knots[k] <= t < knots[k + 1], the last non-empty one for t = hi.
+        let k = if t >= hi {
+            (p..n).rev().find(|&k| knots[k] < knots[k + 1])?
+        } else {
+            (p..n).rev().find(|&k| knots[k] <= t)?
+        };
+        // The p + 1 basis functions that are not zero on the span (The NURBS Book, A2.2).
+        basis[0] = 1.0;
+        for j in 1..=p {
+            left[j] = t - knots[k + 1 - j];
+            right[j] = knots[k + j] - t;
+            let mut saved = 0.0;
+            for r in 0..j {
+                let denom = right[r + 1] + left[j - r];
+                let v = if denom == 0.0 { 0.0 } else { basis[r] / denom };
+                basis[r] = saved + right[r + 1] * v;
+                saved = left[j - r] * v;
+            }
+            basis[j] = saved;
+        }
+        let (mut sum, mut weight) = ([0.0; 3], 0.0);
+        for (j, b) in basis.iter().enumerate() {
+            let i = k - p + j;
+            let bw = b * w[i];
+            weight += bw;
+            for (axis, s) in sum.iter_mut().enumerate() {
+                *s += bw * control[i][axis];
+            }
+        }
+        if !(weight.is_finite() && weight > 0.0) {
+            return None;
+        }
+        out.push([sum[0] / weight, sum[1] / weight, sum[2] / weight]);
+    }
+    Some(out)
 }
 
 fn arc_points(c: Point3, r: f64, start: f64, sweep: f64) -> Vec<Point3> {
