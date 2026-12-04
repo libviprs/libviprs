@@ -1895,9 +1895,9 @@ pub trait DwgProvider {
     }
 
     /// What a plot of the paper layout `layout` cannot draw as the drawing stores it, in the notes
-    /// vocabulary of the sheet report (#1748): `table-block-missing`, `table-data-link <source>` and
-    /// `viewport-shadeplot-not-applied <layout>`. These are facts about the drawing's objects that no
-    /// entity of the walk carries. The default has none.
+    /// vocabulary of the sheet report (#1748): `table-block-missing`, `table-data-link <source>`,
+    /// `viewport-shadeplot-not-applied <layout>` and `geomap-image-not-drawn` (#1742). These are facts
+    /// about the drawing that no entity of the walk carries. The default has none.
     fn sheet_notes(&self, layout: &str) -> Vec<String> {
         let _ = layout;
         Vec::new()
