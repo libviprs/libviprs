@@ -70,6 +70,7 @@ pub(super) fn draw(frame: OleFrame) -> OleDrawn {
             adjust: [50, 50, 0],
             transparent: false,
             loaded: true,
+            frame_mode: 0,
         };
         out.picture = Some((image, bytes, dib));
     };
@@ -125,6 +126,7 @@ pub(super) fn draw(frame: OleFrame) -> OleDrawn {
                                 content: text,
                                 normal,
                                 width_factor: 1.0,
+                                oblique: 0.0,
                                 anchor: (anchor, TextAnchorV::Baseline),
                                 fit: None,
                                 block_width: 0.0,

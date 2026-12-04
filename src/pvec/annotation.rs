@@ -103,6 +103,7 @@ pub(crate) fn map(
             content,
             normal,
             width_factor,
+            oblique,
             anchor,
             fit,
             block_width,
@@ -200,6 +201,8 @@ pub(crate) fn map(
                     style: None,
                     anchor: anchor.0,
                     width: width * scaled(height) / height,
+                    width_factor: factor,
+                    oblique,
                 });
             }
             if records.is_empty() {
