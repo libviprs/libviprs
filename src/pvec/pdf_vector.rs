@@ -200,6 +200,12 @@ pub struct PdfFormClip {
     pub first_sequence: u64,
     /// One past the `sequence` of the last entity painted inside the form.
     pub end_sequence: u64,
+    /// The `paint_order` of the first text run or image painted inside the form (issue #1742). A
+    /// run or image was painted inside it when its `paint_order` is in
+    /// `first_paint_order..end_paint_order`; `sequence` cannot say, as it only counts paths.
+    pub first_paint_order: u64,
+    /// One past the `paint_order` of the last text run or image painted inside the form.
+    pub end_paint_order: u64,
 }
 
 /// One painted or clipped path.
@@ -232,6 +238,11 @@ pub struct PdfPathEntity {
     /// shading pattern this reads. `None` for a flat colour and for a pattern this does not read
     /// (the flat `fill_colour` is then the best this knows).
     pub fill_pattern: Option<PdfFillPattern>,
+    /// Whether the fill selects a pattern this reader does not read: a function or mesh shading,
+    /// a tiling cell with more than paths in it, a pattern that is missing or over a table cap.
+    /// `fill_pattern` is `None` then, and `fill_colour` is whatever colour was in force, not what
+    /// the page paints (issue #1742).
+    pub pattern_unread: bool,
     /// The `sequence` of every clip-defining entity in force when this path was painted,
     /// outermost first. A path's own `W` takes effect after it is painted, so it is not in
     /// its own list. Scoped by `q`/`Q` and by Form XObject boundaries (N5.3).
@@ -430,6 +441,10 @@ pub struct PdfImagePlacement {
     /// painted before the image, so an image painted first has sequence 0 and one painted after
     /// `n` paths has sequence `n`.
     pub provenance: PdfProvenance,
+    /// The number of text runs and images painted before this one: its place in the one order
+    /// that [`PdfTextRun::paint_order`](super::PdfTextRun::paint_order) shares (issue #1742).
+    /// `provenance.sequence` places both among the paths.
+    pub paint_order: u64,
     /// The encoded size and the cap, when the stream was over
     /// [`PdfVectorLimits::max_image_stream_bytes`] and its bytes were not kept.
     pub(crate) stream_over_cap: Option<(u64, u64)>,
@@ -2057,6 +2072,7 @@ impl Run<'_> {
                 f64::INFINITY
             },
             fill_pattern: self.fill_pattern,
+            pattern_unread: false,
             active_clips: self.clips.clone(),
             soft_masked: self.soft_mask,
             text_clipped: self.text_clip,
@@ -2375,6 +2391,7 @@ impl Run<'_> {
                 form_path: self.form_path.clone(),
                 sequence: self.out.len() as u64,
             },
+            paint_order: 0,
             stream_over_cap: over,
             raw: if over.is_some() { None } else { raw },
         });
@@ -2479,6 +2496,8 @@ impl Run<'_> {
                 corners,
                 first_sequence: self.out.len() as u64,
                 end_sequence: self.out.len() as u64,
+                first_paint_order: 0,
+                end_paint_order: 0,
             });
             self.form_clips.len() - 1
         });

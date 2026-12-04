@@ -51,6 +51,10 @@ pub struct PdfTextRun {
     pub fill_colour: [u8; 3],
     /// The number of entities painted before the run, like [`super::PdfImagePlacement`].
     pub sequence: u64,
+    /// The number of text runs and images painted before this run: its place in the one order
+    /// that [`super::PdfImagePlacement::paint_order`] shares (issue #1742). Runs and images with
+    /// the same `sequence` are painted in this order.
+    pub paint_order: u64,
     /// The `sequence` of every clip-defining entity in force, outermost first (see
     /// [`super::PdfPathEntity::active_clips`]).
     pub active_clips: Vec<u64>,
@@ -283,6 +287,7 @@ impl TextTracker {
                 cap_height: fs * scale * font.cap_height / 1000.0,
                 fill_colour: fill,
                 sequence,
+                paint_order: 0,
                 active_clips: active_clips.to_vec(),
             });
         }
