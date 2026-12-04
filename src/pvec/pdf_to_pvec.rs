@@ -381,6 +381,7 @@ pub fn pdf_page_to_pvec_report(
             clip: None,
             fill_colour: [0, 0, 0],
             fill_pattern: Some(PdfFillPattern::Shading(op.shading)),
+            pattern_unread: false,
             stroke_colour: [0, 0, 0],
             fill_alpha: 255,
             stroke_alpha: 255,
