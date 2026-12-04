@@ -50,7 +50,8 @@ fn drawing(set: impl FnOnce(&mut Underlay), file: &str) -> Vec<u8> {
     let mut def = UnderlayDefinition::pdf(file, "1");
     def.handle = doc.allocate_handle();
     let handle = def.handle;
-    doc.objects.insert(handle, ObjectType::UnderlayDefinition(def));
+    doc.objects
+        .insert(handle, ObjectType::UnderlayDefinition(def));
     let mut e = Underlay::new(UnderlayType::Pdf);
     e.definition_handle = handle;
     e.insertion_point = Vector3::new(50.0, 50.0, 0.0);
@@ -68,7 +69,13 @@ struct Plotted {
 }
 
 /// Plots page file `page` with texts and fills on (or off), after `set` changed the entity.
-fn plot_with(tag: &str, page: &str, texts: bool, fills: bool, set: impl FnOnce(&mut Underlay)) -> Plotted {
+fn plot_with(
+    tag: &str,
+    page: &str,
+    texts: bool,
+    fills: bool,
+    set: impl FnOnce(&mut Underlay),
+) -> Plotted {
     let dir = scratch(tag);
     let fixtures =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/attachments/underlays");
@@ -90,7 +97,11 @@ fn plot_with(tag: &str, page: &str, texts: bool, fills: bool, set: impl FnOnce(&
         .get_and_decode_page_content(pdf.get_pages()[&1])
         .unwrap()
         .operations;
-    Plotted { notes: out.notes, ops, pdf }
+    Plotted {
+        notes: out.notes,
+        ops,
+        pdf,
+    }
 }
 
 fn plot(tag: &str, page: &str, set: impl FnOnce(&mut Underlay)) -> Plotted {
@@ -121,16 +132,36 @@ struct Fill {
 fn fills(ops: &[Operation]) -> Vec<Fill> {
     let (mut colour, mut subs, mut out) = ([0.0; 3], Vec::<Vec<[f64; 2]>>::new(), Vec::new());
     for o in ops {
-        let pt = |i: usize| [real(&o.operands[i]) / PT_PER_MM, real(&o.operands[i + 1]) / PT_PER_MM];
+        let pt = |i: usize| {
+            [
+                real(&o.operands[i]) / PT_PER_MM,
+                real(&o.operands[i + 1]) / PT_PER_MM,
+            ]
+        };
         match o.operator.as_str() {
-            "rg" => colour = [real(&o.operands[0]), real(&o.operands[1]), real(&o.operands[2])],
+            "rg" => {
+                colour = [
+                    real(&o.operands[0]),
+                    real(&o.operands[1]),
+                    real(&o.operands[2]),
+                ]
+            }
             "g" => colour = [real(&o.operands[0]); 3],
             "m" => subs.push(vec![pt(0)]),
             "l" => subs.last_mut().unwrap().push(pt(0)),
             "c" => subs.last_mut().unwrap().push(pt(4)),
             "re" => {
-                let (p, w, h) = (pt(0), real(&o.operands[2]) / PT_PER_MM, real(&o.operands[3]) / PT_PER_MM);
-                subs.push(vec![p, [p[0] + w, p[1]], [p[0] + w, p[1] + h], [p[0], p[1] + h]]);
+                let (p, w, h) = (
+                    pt(0),
+                    real(&o.operands[2]) / PT_PER_MM,
+                    real(&o.operands[3]) / PT_PER_MM,
+                );
+                subs.push(vec![
+                    p,
+                    [p[0] + w, p[1]],
+                    [p[0] + w, p[1] + h],
+                    [p[0], p[1] + h],
+                ]);
             }
             "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" => {
                 out.push(Fill {
@@ -173,7 +204,13 @@ fn text_colour(ops: &[Operation]) -> [f64; 3] {
     let mut c = [0.0; 3];
     for o in ops {
         match o.operator.as_str() {
-            "rg" => c = [real(&o.operands[0]), real(&o.operands[1]), real(&o.operands[2])],
+            "rg" => {
+                c = [
+                    real(&o.operands[0]),
+                    real(&o.operands[1]),
+                    real(&o.operands[2]),
+                ]
+            }
             "g" => c = [real(&o.operands[0]); 3],
             "Tj" => return c,
             _ => {}
@@ -195,9 +232,14 @@ const CONTENT3: &str = "underlay-content-not-drawn underlay-page-003.pdf";
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1806_a_filled_path_is_filled_in_its_own_colour_at_its_place() {
     let p = plot("fill", P2, |_| {});
-    let f = find_fill(&p.ops, [0.0, 0.0, 1.0]).unwrap_or_else(|| panic!("a blue fill: {:?}", fills(&p.ops).len()));
+    let f = find_fill(&p.ops, [0.0, 0.0, 1.0])
+        .unwrap_or_else(|| panic!("a blue fill: {:?}", fills(&p.ops).len()));
     let [x0, y0, x1, y1] = bbox(&f);
-    assert!(near(x0, 70.0) && near(y0, 70.0) && near(x1, 90.0) && near(y1, 90.0), "{:?}", bbox(&f));
+    assert!(
+        near(x0, 70.0) && near(y0, 70.0) && near(x1, 90.0) && near(y1, 90.0),
+        "{:?}",
+        bbox(&f)
+    );
 }
 
 #[test]
@@ -205,8 +247,15 @@ fn issue_1806_a_filled_path_is_filled_in_its_own_colour_at_its_place() {
 fn issue_1806_page_text_is_shown_as_text_at_its_place() {
     let p = plot("text", P2, |_| {});
     assert_eq!(shown(&p.ops), b"Plan");
-    let tm = p.ops.iter().find(|o| o.operator == "Tm").expect("text is placed");
-    let (x, y) = (real(&tm.operands[4]) / PT_PER_MM, real(&tm.operands[5]) / PT_PER_MM);
+    let tm = p
+        .ops
+        .iter()
+        .find(|o| o.operator == "Tm")
+        .expect("text is placed");
+    let (x, y) = (
+        real(&tm.operands[4]) / PT_PER_MM,
+        real(&tm.operands[5]) / PT_PER_MM,
+    );
     assert!(near(x, 100.0) && near(y, 110.0), "{x} {y}");
 }
 
@@ -214,7 +263,11 @@ fn issue_1806_page_text_is_shown_as_text_at_its_place() {
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1806_the_page_image_is_placed_as_a_picture() {
     let p = plot("image", P2, |_| {});
-    assert_eq!(p.ops.iter().filter(|o| o.operator == "Do").count(), 1, "one picture");
+    assert_eq!(
+        p.ops.iter().filter(|o| o.operator == "Do").count(),
+        1,
+        "one picture"
+    );
     let cm = p
         .ops
         .iter()
@@ -224,8 +277,14 @@ fn issue_1806_the_page_image_is_placed_as_a_picture() {
         .expect("the picture has a matrix");
     let v: Vec<f64> = cm.operands.iter().map(real).collect();
     // 20 pt square at page (60, 20): 20 mm at (110, 70).
-    assert!(near(v[0] / PT_PER_MM, 20.0) && near(v[3] / PT_PER_MM, 20.0), "{v:?}");
-    assert!(near(v[4] / PT_PER_MM, 110.0) && near(v[5] / PT_PER_MM, 70.0), "{v:?}");
+    assert!(
+        near(v[0] / PT_PER_MM, 20.0) && near(v[3] / PT_PER_MM, 20.0),
+        "{v:?}"
+    );
+    assert!(
+        near(v[4] / PT_PER_MM, 110.0) && near(v[5] / PT_PER_MM, 70.0),
+        "{v:?}"
+    );
 }
 
 #[test]
@@ -245,22 +304,33 @@ fn issue_1806_fills_follow_contrast_fade_and_monochrome() {
 #[test]
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1806_text_follows_fade_like_a_stroke() {
+    // The page paints its text in the fill colour in force, which is still the blue of the square.
     let plain = plot("tplain", P2, |_| {});
-    assert!(nearc(text_colour(&plain.ops), [0.0, 0.0, 0.0]));
+    assert!(
+        nearc(text_colour(&plain.ops), [0.0, 0.0, 1.0]),
+        "{:?}",
+        text_colour(&plain.ops)
+    );
     let faded = plot("tfade", P2, |e| e.set_fade(50));
-    assert!(nearc(text_colour(&faded.ops), [0.5, 0.5, 0.5]), "{:?}", text_colour(&faded.ops));
+    assert!(
+        nearc(text_colour(&faded.ops), [0.5, 0.5, 1.0]),
+        "{:?}",
+        text_colour(&faded.ops)
+    );
 }
 
 /// The Flate or DCT pixels of the first image XObject, as RGB.
 fn first_image_rgb(pdf: &Document) -> Vec<[u8; 3]> {
-    for (_, o) in pdf.objects.iter() {
+    for o in pdf.objects.values() {
         if let Object::Stream(s) = o
             && s.dict.get(b"Subtype").ok().and_then(|n| n.as_name().ok()) == Some(b"Image")
         {
             if let Ok(img) = ::image::load_from_memory(&s.content) {
                 return img.to_rgb8().pixels().map(|p| p.0).collect();
             }
-            let raw = s.decompressed_content().unwrap_or_else(|_| s.content.clone());
+            let raw = s
+                .decompressed_content()
+                .unwrap_or_else(|_| s.content.clone());
             return raw.chunks(3).map(|c| [c[0], c[1], c[2]]).collect();
         }
     }
@@ -274,10 +344,11 @@ fn issue_1806_the_image_is_baked_with_the_same_shade() {
     let p = plot("imfade", P2, |e| e.set_fade(50));
     let px = first_image_rgb(&p.pdf);
     assert!(
-        px.iter().any(|q| q[0] == 255 && (127..=128).contains(&q[1]) && (127..=128).contains(&q[2])),
+        px.iter()
+            .any(|q| q[0] == 255 && (127..=128).contains(&q[1]) && (127..=128).contains(&q[2])),
         "{px:?}"
     );
-    assert!(!px.iter().any(|q| *q == [255, 0, 0]), "{px:?}");
+    assert!(!px.contains(&[255, 0, 0]), "{px:?}");
 }
 
 #[test]
@@ -285,7 +356,11 @@ fn issue_1806_the_image_is_baked_with_the_same_shade() {
 fn issue_1806_what_is_drawn_leaves_the_content_note_and_keeps_the_layer_note() {
     let p = plot("notes", P2, |_| {});
     assert!(!has_note(&p, CONTENT2), "{:?}", p.notes);
-    assert!(has_note(&p, "underlay-layers-not-applied underlay-page-002.pdf"), "{:?}", p.notes);
+    assert!(
+        has_note(&p, "underlay-layers-not-applied underlay-page-002.pdf"),
+        "{:?}",
+        p.notes
+    );
 }
 
 #[test]
@@ -309,7 +384,11 @@ fn issue_1806_an_even_odd_fill_keeps_its_hole() {
     assert!(f.even_odd, "f*");
     assert_eq!(f.subpaths.len(), 2, "outer ring and the hole");
     let [x0, y0, x1, y1] = bbox(&f);
-    assert!(near(x0, 55.0) && near(y0, 55.0) && near(x1, 95.0) && near(y1, 95.0), "{:?}", bbox(&f));
+    assert!(
+        near(x0, 55.0) && near(y0, 55.0) && near(x1, 95.0) && near(y1, 95.0),
+        "{:?}",
+        bbox(&f)
+    );
 }
 
 #[test]
@@ -322,20 +401,50 @@ fn issue_1806_a_bezier_fill_is_cut_into_chords_and_a_fill_and_stroke_does_both()
     assert!(near(x0, 110.0) && near(x1, 140.0), "{:?}", bbox(&c));
     let y = find_fill(&p.ops, [1.0, 0.8, 0.0]).expect("the yellow rectangle");
     assert!(y.subpaths.len() == 1);
-    let blue_stroke = p.ops.iter().any(|o| o.operator == "RG" && nearc([real(&o.operands[0]), real(&o.operands[1]), real(&o.operands[2])], [0.0, 0.0, 1.0]));
+    let blue_stroke = p.ops.iter().any(|o| {
+        o.operator == "RG"
+            && nearc(
+                [
+                    real(&o.operands[0]),
+                    real(&o.operands[1]),
+                    real(&o.operands[2]),
+                ],
+                [0.0, 0.0, 1.0],
+            )
+    });
     assert!(blue_stroke, "its outline is stroked blue");
 }
 
 #[test]
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1806_turned_text_and_a_turned_image_follow_the_page_transform() {
-    let p = plot("turned", P3, |e| e.set_rotation_degrees(90.0));
+    let p = plot("turned", P3, |e| {
+        e.insertion_point = Vector3::new(200.0, 50.0, 0.0);
+        e.set_rotation_degrees(90.0);
+    });
     assert_eq!(shown(&p.ops), b"Up");
     let tm = p.ops.iter().find(|o| o.operator == "Tm").expect("Tm");
     // The page text runs up (0, 1); the underlay turns it a quarter, so it runs left (-1, 0).
     let (a, b) = (real(&tm.operands[0]), real(&tm.operands[1]));
     assert!(a < -0.5 && b.abs() < 0.1, "{a} {b}");
-    assert_eq!(p.ops.iter().filter(|o| o.operator == "Do").count(), 1);
+    assert_eq!(
+        p.ops.iter().filter(|o| o.operator == "Do").count(),
+        1,
+        "{:?}",
+        p.notes
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn issue_1806_a_turned_image_is_placed_without_the_entity_turning_too() {
+    let p = plot("turned-flat", P3, |_| {});
+    assert_eq!(
+        p.ops.iter().filter(|o| o.operator == "Do").count(),
+        1,
+        "{:?}",
+        p.notes
+    );
 }
 
 #[test]
@@ -352,12 +461,20 @@ fn issue_1806_a_shading_pattern_fill_is_still_left_out_and_says_so() {
 fn issue_1806_a_rectangular_clip_cuts_a_fill_and_drops_text_outside_it() {
     // Page clip (30, 30) to (80, 80): the blue square (20..40) is cut to 30..40, the text at (50, 60)
     // stays, and nothing else of the page changes the fill.
-    let p = plot("clip", P2, |e| e.set_rectangular_clip(Vector2::new(30.0, 30.0), Vector2::new(80.0, 80.0)));
+    let p = plot("clip", P2, |e| {
+        e.set_rectangular_clip(Vector2::new(30.0, 30.0), Vector2::new(80.0, 80.0))
+    });
     let f = find_fill(&p.ops, [0.0, 0.0, 1.0]).expect("the cut square");
     let [x0, y0, x1, y1] = bbox(&f);
-    assert!(near(x0, 80.0) && near(y0, 80.0) && near(x1, 90.0) && near(y1, 90.0), "{:?}", bbox(&f));
+    assert!(
+        near(x0, 80.0) && near(y0, 80.0) && near(x1, 90.0) && near(y1, 90.0),
+        "{:?}",
+        bbox(&f)
+    );
     assert_eq!(shown(&p.ops), b"Plan");
-    let q = plot("clip-text", P2, |e| e.set_rectangular_clip(Vector2::new(0.0, 0.0), Vector2::new(45.0, 45.0)));
+    let q = plot("clip-text", P2, |e| {
+        e.set_rectangular_clip(Vector2::new(0.0, 0.0), Vector2::new(45.0, 45.0))
+    });
     assert!(shown(&q.ops).is_empty(), "the text starts outside the clip");
     assert!(find_fill(&q.ops, [0.0, 0.0, 1.0]).is_some());
 }

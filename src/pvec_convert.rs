@@ -1011,6 +1011,7 @@ impl<'a> PvecConversion<'a> {
             provider,
             self.ole_previews,
             self.underlays.as_deref(),
+            (self.texts, self.fills),
             self.fonts.as_deref(),
             through,
             view_profile,
@@ -1579,7 +1580,7 @@ impl<'a> PvecConversion<'a> {
         // A SHAPE's strokes and the shape elements of complex linetypes (#1751).
         let mut shape_ctx = shapes::ShapeCtx::new(fonts.as_deref());
         let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx);
-        let (shape_texts, shape_inherits) = (symbols.texts, symbols.inherits);
+        let (mut shape_texts, mut shape_inherits) = (symbols.texts, symbols.inherits);
         flat_lines.extend(symbols.leaves);
         leader_lines.extend(symbols.replaced);
         // An OLE2FRAME's preview, when the caller asked for it (#1705): its lines join the leader
@@ -1591,15 +1592,33 @@ impl<'a> PvecConversion<'a> {
             ole_drawn = drawn;
         }
         // A PDF underlay's strokes, or what it says (#1742).
-        let (underlay_lines, underlay_notes) =
-            underlay_leaves(provider, &flat.entities, underlays.as_deref());
-        flat_lines.extend(underlay_lines);
+        let underlay = underlay_leaves(
+            provider,
+            &flat.entities,
+            underlays.as_deref(),
+            (*want_texts, *want_fills),
+            SHEET_UNDERLAY_HANDLES,
+        );
+        let underlay_notes = underlay.notes;
+        flat_lines.extend(underlay.lines);
+        // What the page of an underlay fills and writes: each is a leaf of its own, on the entity's
+        // layer and in its own shaded colour (#1806).
+        shape_texts.extend(underlay.annotations);
+        shape_inherits.extend(
+            underlay
+                .carriers
+                .iter()
+                .map(|(n, h, _)| (n.clone(), h.clone())),
+        );
+        let underlay_colours = underlay.carriers;
         // The graphics saved with a custom object (#1749): its strokes join the lines, its regions
         // and text wait for its own leaf like an OLE frame's, and every stroke counts as an entity.
         let proxies = proxy_leaves(provider, &flat.entities);
         flat_lines.extend(proxies.lines);
         ole_drawn.extend(proxies.rest);
-        let proxy_classes = proxies.classes;
+        ole_drawn.extend(underlay.pictures);
+        let mut proxy_classes = proxies.classes;
+        proxy_classes.insert(UNDERLAY_IMAGE.to_owned());
         let proxy_coloured = proxies.coloured;
         let proxy_drawn = proxies.drawn;
         let carried_entities = (flat.entities.len() as u64).saturating_add(flat_lines.len() as u64);
@@ -1637,6 +1656,9 @@ impl<'a> PvecConversion<'a> {
             if let Some(paint) = paints.get(host).copied() {
                 paints.insert(new.clone(), paint);
             }
+        }
+        for (new, _, colour) in &underlay_colours {
+            paints.insert(new.clone(), LeafPaint::Colour(*colour));
         }
         // A DIMENSION the view pass expanded as an INSERT of its block has no row of its own
         // (#1658), so the report counts them under `DIMENSION.expanded`.
@@ -3488,6 +3510,11 @@ impl<'a> PvecConversion<'a> {
                                 .to_owned(),
                         );
                     }
+                    // An underlay's picture says what it is about in the sheet's own words (#1806).
+                    if class_name == UNDERLAY_IMAGE {
+                        done.warnings
+                            .extend(d.notes.iter().map(|n| format!("PDFUNDERLAY: {n}")));
+                    }
                 }
                 if let (Some(d), Item::Leaf(f)) = (ole_here, item)
                     && let Some((frame, bytes, dib)) = &d.picture
@@ -3524,8 +3551,19 @@ impl<'a> PvecConversion<'a> {
                             placed_pixels += u64::from(pyramid.width) * u64::from(pyramid.height);
                             rasters.push(pyramid);
                             raster_rank.push(paint_rank.as_ref().map_or(0, |r| r[at]));
+                            done.warnings.push(if class_name == UNDERLAY_IMAGE {
+                                "PDFUNDERLAY: placed as a raster from its page".to_owned()
+                            } else {
+                                "OLE2FRAME: placed as a raster from its preview".to_owned()
+                            });
+                        }
+                        Err(why) if class_name == UNDERLAY_IMAGE => {
+                            let note = d.notes.first().cloned().unwrap_or_default();
+                            if !picture_notes.contains(&note) {
+                                picture_notes.push(note);
+                            }
                             done.warnings
-                                .push("OLE2FRAME: placed as a raster from its preview".to_owned());
+                                .push(format!("PDFUNDERLAY: picture not drawn, {why}"));
                         }
                         Err(why) => {
                             if !picture_notes.iter().any(|n| n == "ole-preview-not-drawn") {
@@ -3620,11 +3658,15 @@ impl<'a> PvecConversion<'a> {
                             (None, false, false)
                         };
                         // A carrier is never drawn, so it has no colour either.
-                        let leaf_paint = if components.stroke_paint && pending.is_none() {
-                            paint_for(&raw.provenance, &raw.style)
-                        } else {
-                            None
-                        };
+                        // The text of an underlay's page has its own colour (#1806), which the plot reads from its carrier.
+                        let underlay_text = raw.provenance.class_name == "TEXT"
+                            && raw.provenance.handle.is_some_and(|h| h.get() >> 61 == 1);
+                        let leaf_paint =
+                            if components.stroke_paint && (pending.is_none() || underlay_text) {
+                                paint_for(&raw.provenance, &raw.style)
+                            } else {
+                                None
+                            };
                         let paint = match leaf_paint {
                             Some(LeafPaint::Colour(c)) => paint_word(c).map(|word| {
                                 let (Some(t), Some(aci)) = (table, effective_aci) else {
@@ -5087,8 +5129,12 @@ fn underlay_leaves<P: DwgProvider>(
     provider: &P,
     leaves: &[FlatEntity],
     dir: Option<&Path>,
-) -> (Vec<FlatEntity>, Vec<String>) {
+    (texts, fills): (bool, bool),
+    first_handle: u64,
+) -> Underlays {
     let (mut lines, mut notes) = (Vec::new(), Vec::new());
+    let mut out = Underlays::default();
+    let mut next_handle = first_handle;
     let mut say = |note: String| {
         if !notes.contains(&note) {
             notes.push(note);
@@ -5198,7 +5244,7 @@ fn underlay_leaves<P: DwgProvider>(
             (UnderlayKind::Pdf, Some(_)) if read >= MAX_UNDERLAYS || total > MAX_UNDERLAY_BYTES => {
                 say(format!("underlay-over-limits {name}"));
             }
-            (UnderlayKind::Pdf, Some(map)) => match underlay::draw(dir, &fact, map) {
+            (UnderlayKind::Pdf, Some(map)) => match underlay::draw(dir, &fact, map, texts, fills) {
                 Ok(drawn) => {
                     read += 1;
                     total += drawn.bytes;
@@ -5218,6 +5264,126 @@ fn underlay_leaves<P: DwgProvider>(
                             },
                         })
                     }));
+                    // A fill, a run of text or a picture is a leaf the provider is not asked about,
+                    // with a handle of its own: it is carried through the fill, text and picture
+                    // routes in the shade the page's colour comes to (#1806).
+                    let mut carrier = |out: &mut Underlays, class: &str, [r, g, b]: [u8; 3]| {
+                        let mut provenance = f.entity.provenance.clone();
+                        provenance.handle = Some(crate::cad::ItemHandle::new(next_handle));
+                        provenance.class_name = class.to_owned();
+                        let carried = f.carrying(RawEntity {
+                            geometry: RawGeometry::Unmapped {
+                                reason: "a part of a PDF underlay's page".to_owned(),
+                            },
+                            provenance,
+                            style: EntityStyle {
+                                colour: SourceFact::Present(SourceColour::True { r, g, b }),
+                                ..f.entity.style.clone()
+                            },
+                        });
+                        let key = flat_key(&carried);
+                        out.carriers.push((
+                            key.clone(),
+                            flat_key(f),
+                            SourceColour::True { r, g, b },
+                        ));
+                        next_handle += 1;
+                        (carried, key, next_handle - 1)
+                    };
+                    let (normal, elevation) = ([0.0, 0.0, 1.0], fact.elevation);
+                    for fill in drawn.fills {
+                        let (leaf, _, handle) = carrier(
+                            &mut out,
+                            "HATCH",
+                            [fill.rgba[0], fill.rgba[1], fill.rgba[2]],
+                        );
+                        out.lines.push(leaf);
+                        out.annotations.insert(
+                            handle,
+                            Annotation::Fill {
+                                rings: fill
+                                    .rings
+                                    .iter()
+                                    .map(|r| {
+                                        r.iter()
+                                            .map(|p| RawVertex {
+                                                x: p[0],
+                                                y: p[1],
+                                                bulge: 0.0,
+                                            })
+                                            .collect()
+                                    })
+                                    .collect(),
+                                elevation,
+                                normal,
+                                pattern: None,
+                                rgba: u32::from_be_bytes(fill.rgba),
+                                unread_loops: 0,
+                                pattern_lines: Vec::new(),
+                            },
+                        );
+                    }
+                    for text in drawn.texts {
+                        let (leaf, _, handle) = carrier(&mut out, "TEXT", text.rgb);
+                        out.lines.push(leaf);
+                        out.annotations.insert(
+                            handle,
+                            Annotation::Text {
+                                position: [text.at[0], text.at[1], elevation],
+                                height: text.height,
+                                rotation: text.rotation,
+                                content: text.content,
+                                normal,
+                                width_factor: 1.0,
+                                oblique: 0.0,
+                                anchor: (0.0, TextAnchorV::Baseline),
+                                fit: (text.length > 0.0).then_some((text.length, false)),
+                                block_width: 0.0,
+                                line_spacing: 1.0,
+                            },
+                        );
+                    }
+                    for picture in drawn.pictures {
+                        let Some(image) = ::image::RgbaImage::from_raw(
+                            picture.width,
+                            picture.height,
+                            picture.rgba,
+                        ) else {
+                            say(format!("underlay-content-not-drawn {name}"));
+                            continue;
+                        };
+                        let mut png = std::io::Cursor::new(Vec::new());
+                        if image.write_to(&mut png, ::image::ImageFormat::Png).is_err() {
+                            say(format!("underlay-content-not-drawn {name}"));
+                            continue;
+                        }
+                        let (leaf, key, _) = carrier(&mut out, UNDERLAY_IMAGE, [0, 0, 0]);
+                        out.lines.push(leaf);
+                        let frame = crate::pvec::ImageFrame {
+                            file_name: String::new(),
+                            insert: [picture.insert[0], picture.insert[1], elevation],
+                            u: [picture.u[0], picture.u[1], 0.0],
+                            v: [picture.v[0], picture.v[1], 0.0],
+                            size: [f64::from(picture.width), f64::from(picture.height)],
+                            visible: true,
+                            clip: picture.clip,
+                            clip_inverted: picture.clip_inverted,
+                            adjust: [50, 50, 0],
+                            transparent: false,
+                            loaded: true,
+                            frame_mode: 0,
+                        };
+                        out.pictures.insert(
+                            key,
+                            ole_preview::OleDrawn {
+                                lines: Vec::new(),
+                                elevation,
+                                runs: Vec::new(),
+                                picture: Some((frame, png.into_inner(), false)),
+                                notes: vec![format!("underlay-content-not-drawn {name}")],
+                            },
+                        );
+                    }
                 }
                 Err(underlay::Refused::OverLimits) => say(format!("underlay-over-limits {name}")),
                 Err(underlay::Refused::NotFound) => say(format!("underlay-not-found {name}")),
@@ -5228,7 +5394,31 @@ fn underlay_leaves<P: DwgProvider>(
             },
         }
     }
-    (lines, notes)
+    out.lines.extend(lines);
+    out.notes = notes;
+    out
+}
+
+/// The first handle of the leaves an underlay's page adds on a sheet and in the model pass: apart from
+/// each other and from the text elements of linetypes (#1751), so a lookup by handle is never ambiguous.
+const SHEET_UNDERLAY_HANDLES: u64 = 1 << 61;
+const MODEL_UNDERLAY_HANDLES: u64 = (1 << 61) | (1 << 60);
+/// The class of the leaf that carries one picture of an underlay's page.
+const UNDERLAY_IMAGE: &str = "PDFUNDERLAY_IMAGE";
+
+/// What the PDF underlays of a flatten draw (#1742, #1806).
+#[derive(Default)]
+struct Underlays {
+    /// The strokes, and a carrier leaf for each fill, run of text and picture.
+    lines: Vec<FlatEntity>,
+    /// What the underlays say.
+    notes: Vec<String>,
+    /// What each fill and text carrier draws, by its handle.
+    annotations: BTreeMap<u64, Annotation>,
+    /// The picture each picture carrier places.
+    pictures: BTreeMap<LeafKey, ole_preview::OleDrawn>,
+    /// Each carrier's key, the key of its underlay and the colour it is drawn in.
+    carriers: Vec<(LeafKey, LeafKey, SourceColour)>,
 }
 
 /// A leaf's geometry in the least room that gives back the same [`RawGeometry`], bit for bit: a line,
@@ -5520,6 +5710,7 @@ impl ModelPass {
         provider: &P,
         ole_previews: bool,
         underlays: Option<&Path>,
+        annotate: (bool, bool),
         fonts: Option<&Path>,
         key: ViewProfile,
         view_profile: &ViewProfile,
@@ -5577,7 +5768,7 @@ impl ModelPass {
         let (mut lines, mut leader_lines) = line_leaves(provider, &flat.entities);
         let mut shape_ctx = shapes::ShapeCtx::new(fonts);
         let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx);
-        let texts = symbols.texts;
+        let mut texts = symbols.texts;
         for (new, host) in &symbols.inherits {
             if let Some(r) = decisions.row(host) {
                 let (path, layer, paint) = (r.path, r.layer, r.paint);
@@ -5601,12 +5792,37 @@ impl ModelPass {
             lines.extend(ole_lines);
             ole = drawn;
         }
-        let (underlay_lines, notes) = underlay_leaves(provider, &flat.entities, underlays);
-        lines.extend(underlay_lines);
+        let underlay = underlay_leaves(
+            provider,
+            &flat.entities,
+            underlays,
+            annotate,
+            MODEL_UNDERLAY_HANDLES,
+        );
+        let notes = underlay.notes;
+        lines.extend(underlay.lines);
+        texts.extend(underlay.annotations);
+        for (new, host, colour) in &underlay.carriers {
+            if let Some(r) = decisions.row(host) {
+                let (path, layer) = (r.path, r.layer);
+                let class = decisions.name(&new.2);
+                decisions.rows.push(Row {
+                    has_handle: true,
+                    handle: new.0.unwrap_or(0),
+                    path,
+                    class,
+                    layer,
+                    paint: LeafPaint::Colour(*colour),
+                });
+            }
+        }
+        decisions.rows.sort_by_key(Row::key);
+        ole.extend(underlay.pictures);
         let proxies = proxy_leaves(provider, &flat.entities);
         lines.extend(proxies.lines);
         ole.extend(proxies.rest);
-        let proxy_classes = proxies.classes;
+        let mut proxy_classes = proxies.classes;
+        proxy_classes.insert(UNDERLAY_IMAGE.to_owned());
         let proxy_coloured = proxies.coloured;
         let flattened = flat.entities.len();
         let total = flattened + lines.len();

@@ -469,6 +469,59 @@ pub fn bake_page_images(page: &PdfVectorPage, options: &PdfImageOptions) -> PdfI
 
 type BakeResult = Result<(RasterPyramid, Vec<PdfImageNote>, String), PdfImageError>;
 
+/// The pixels of image `index` of `page` as RGBA, with the page's own clips baked into alpha (#1806),
+/// for a caller that places the picture itself: an underlay of a drawing puts it through its own map.
+/// The image is refused the way [`bake_page_images`] refuses it (a soft mask, a singular matrix, a
+/// codec this build lacks), and a picture the clips leave nothing of is [`PdfImageError::FullyClipped`].
+pub(crate) fn decode_for_placement(
+    page: &PdfVectorPage,
+    index: usize,
+    max_pixels: u64,
+) -> Result<(u32, u32, Vec<u8>), PdfImageError> {
+    let image = page
+        .images
+        .get(index)
+        .ok_or_else(|| PdfImageError::Decode("no such image".to_string()))?;
+    if image.soft_masked {
+        return Err(PdfImageError::GraphicsStateSoftMask);
+    }
+    let [a, b, c, d, e, f] = image.ctm;
+    let det = a * d - b * c;
+    if !image.ctm.iter().all(|v| v.is_finite()) || det == 0.0 || !det.is_finite() {
+        return Err(PdfImageError::SingularCtm);
+    }
+    let (Some(w), Some(h)) = (image.width, image.height) else {
+        return Err(PdfImageError::Decode(
+            "missing or invalid /Width or /Height".to_string(),
+        ));
+    };
+    let (wf, hf) = (f64::from(w), f64::from(h));
+    let to_page = [a / wf, -c / hf, b / wf, -d / hf, c + e, d + f];
+    let clips = clip_plan(page, image, to_page, w, h)?;
+    let mut decoded = decode(image, max_pixels)?;
+    if clips.visible_box != [0, 0, w, h] || !clips.polygons.is_empty() {
+        decoded = apply_alpha(decoded, &clips);
+        if decoded.data.chunks(4).all(|p| p[3] == 0) {
+            return Err(PdfImageError::FullyClipped);
+        }
+    }
+    let n = decoded.channels.count();
+    let rgba = match decoded.channels {
+        Channels::Rgba => decoded.data,
+        Channels::Rgb => decoded
+            .data
+            .chunks(n)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        Channels::Gray => decoded
+            .data
+            .chunks(n)
+            .flat_map(|p| [p[0], p[0], p[0], 255])
+            .collect(),
+    };
+    Ok((w, h, rgba))
+}
+
 fn bake_one(
     page: &PdfVectorPage,
     image: &PdfImagePlacement,
