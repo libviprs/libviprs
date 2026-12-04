@@ -222,7 +222,7 @@ fn write_page(content: &str, patterns: &[String]) -> Vec<u8> {
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
         format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
-             /Resources << /Pattern << {names}>> /ExtGState << /Mask << /SMask << /S /Alpha >> >> >> >> >>"
+             /Resources << /Shading << {names}>> /Pattern << {names}>> /ExtGState << /Mask << /SMask << /S /Alpha >> >> >> >> >>"
         ),
         format!(
             "<< /Length {} >>\nstream\n{content}\nendstream",
@@ -483,4 +483,22 @@ fn issue_1742_a_mesh_shading_pattern_says_it_is_not_drawn() {
         &[mesh.to_owned()],
     );
     assert!(has_note(&p, NOTE), "{:?}", p.notes);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn issue_1742_a_shading_painted_with_sh_says_it_is_not_drawn() {
+    let ramp = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 50 0] \
+                /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+    let p = plot_page(
+        "sh",
+        "q 10 10 40 40 re W n /P0 sh Q 0 0 1 rg 70 70 10 10 re f",
+        &[ramp.to_owned()],
+    );
+    assert!(has_note(&p, NOTE), "{:?}", p.notes);
+    assert_eq!(
+        count(&p.ops, [0.0, 0.0, 1.0]),
+        1,
+        "the flat fill still draws"
+    );
 }
