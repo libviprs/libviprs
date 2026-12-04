@@ -312,15 +312,27 @@ fn check_filters(filters: &[String]) -> Result<(), PdfImageError> {
     Err(PdfImageError::UnsupportedFilter(culprit))
 }
 
-/// One ASCII stage undone. ASCII85 goes through the reader the content streams use; lopdf has no
-/// ASCIIHexDecode (0.36 answers `Unimplemented`), so that stage is read here. Hex halves the text,
-/// but ASCII85 can grow up to four times through `z`, so the room check after the last stage in
-/// [`unfilter`] is what bounds the samples.
-fn ascii_decode(filter: &str, data: &[u8]) -> Result<Vec<u8>, PdfImageError> {
+/// Why one ASCII stage gave nothing: it would write more than the caller's room, or its text is
+/// not what the filter reads.
+pub(super) enum AsciiError {
+    Over,
+    Bad(String),
+}
+
+/// One ASCII stage undone, writing at most `max_out` bytes. ASCII85 goes through the reader lopdf
+/// has; lopdf 0.36 has no ASCIIHexDecode (it answers `Unimplemented`), so that stage is read here,
+/// for the image chain and for content streams alike. Hex halves the text and stops writing at
+/// `max_out`. ASCII85 can grow up to four times through `z`, and lopdf gives no bound, so its
+/// output is checked against `max_out` once it exists.
+pub(super) fn ascii_decode(
+    filter: &str,
+    data: &[u8],
+    max_out: usize,
+) -> Result<Vec<u8>, AsciiError> {
     if filter == "ASCIIHexDecode" {
         // PDF 32000-1 7.4.2: white space is ignored, `>` ends the data, and a last lone digit
         // reads as if a `0` followed it.
-        let mut out = Vec::with_capacity(data.len() / 2 + 1);
+        let mut out = Vec::with_capacity((data.len() / 2 + 1).min(max_out.saturating_add(1)));
         let mut high: Option<u8> = None;
         for &c in data {
             let v = match c {
@@ -329,15 +341,25 @@ fn ascii_decode(filter: &str, data: &[u8]) -> Result<Vec<u8>, PdfImageError> {
                 b'A'..=b'F' => c - b'A' + 10,
                 b'>' => break,
                 b'\0' | b'\t' | b'\n' | 0x0c | b'\r' | b' ' => continue,
-                _ => return Err(bad(format!("{filter}: byte {c:#04x} is not a hex digit"))),
+                _ => {
+                    return Err(AsciiError::Bad(format!(
+                        "{filter}: byte {c:#04x} is not a hex digit"
+                    )));
+                }
             };
             match high.take() {
                 Some(h) => out.push(h << 4 | v),
                 None => high = Some(v),
             }
+            if out.len() > max_out {
+                return Err(AsciiError::Over);
+            }
         }
         if let Some(h) = high {
             out.push(h << 4);
+            if out.len() > max_out {
+                return Err(AsciiError::Over);
+            }
         }
         return Ok(out);
     }
@@ -345,9 +367,13 @@ fn ascii_decode(filter: &str, data: &[u8]) -> Result<Vec<u8>, PdfImageError> {
     dict.set("Filter", Object::Name(filter.as_bytes().to_vec()));
     let mut stream = lopdf::Stream::new(dict, data.to_vec());
     stream.allows_compression = false;
-    stream
+    let out = stream
         .decompressed_content()
-        .map_err(|e| bad(format!("{filter}: {e}")))
+        .map_err(|e| AsciiError::Bad(format!("{filter}: {e}")))?;
+    if out.len() > max_out {
+        return Err(AsciiError::Over);
+    }
+    Ok(out)
 }
 
 /// The last filter of the chain, or `none`.
@@ -384,10 +410,20 @@ fn unfilter(
     let stages = filters.len() - usize::from(codec.is_some());
     for (i, stage) in filters[..stages].iter().enumerate() {
         if is_ascii_stage(stage) {
-            let decoded = ascii_decode(stage, &data)?;
-            if i + 1 == stages && decoded.len() > room {
-                return Err(bad("the image stream is longer than its dimensions allow"));
+            // A `/DecodeParms` entry on an ASCII stage has nothing to say to it. It is either a
+            // lone dictionary written for another stage (the spec wants an array when there are
+            // several filters) or a predictor on the wrong stage, and baking without it would
+            // give wrong samples, so it is refused.
+            if parms_for(&raw.dict, i).is_some_and(|p| !p.is_empty()) {
+                return Err(bad(format!(
+                    "{stage}: a /DecodeParms entry on an ASCII stage, which has no parameters"
+                )));
             }
+            let max_out = if i + 1 == stages { room } else { usize::MAX };
+            let decoded = ascii_decode(stage, &data, max_out).map_err(|e| match e {
+                AsciiError::Over => bad("the image stream is longer than its dimensions allow"),
+                AsciiError::Bad(d) => bad(d),
+            })?;
             data = std::borrow::Cow::Owned(decoded);
             continue;
         }
@@ -1055,7 +1091,9 @@ mod tests {
 
     #[test]
     fn asciihex_follows_pdf_7_4_2() {
-        let hex = |text: &[u8]| ascii_decode("ASCIIHexDecode", text).unwrap();
+        let hex = |text: &[u8]| {
+            ascii_decode("ASCIIHexDecode", text, usize::MAX).unwrap_or_else(|_| panic!("refused"))
+        };
         assert_eq!(hex(b"0aFf>"), [0x0a, 0xff], "either case");
         assert_eq!(
             hex(b"\x000\t1\n\x0c2\r 3>"),
@@ -1075,10 +1113,17 @@ mod tests {
         );
         assert!(hex(b"").is_empty());
         assert!(hex(b">").is_empty());
-        let err = ascii_decode("ASCIIHexDecode", b"4g>").unwrap_err();
+        let err = ascii_decode("ASCIIHexDecode", b"4g>", usize::MAX).err();
         assert!(
-            matches!(&err, PdfImageError::Decode(m) if m.contains("0x67")),
-            "{err:?}"
+            matches!(&err, Some(AsciiError::Bad(m)) if m.contains("0x67")),
+            "wrong error"
+        );
+        // The room is held while writing: three bytes into a room of two.
+        let over = ascii_decode("ASCIIHexDecode", b"010203>", 2).err();
+        assert!(matches!(over, Some(AsciiError::Over)));
+        assert_eq!(
+            ascii_decode("ASCIIHexDecode", b"0102>", 2).ok(),
+            Some(vec![1, 2])
         );
     }
 

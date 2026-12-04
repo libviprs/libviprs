@@ -1130,8 +1130,10 @@ fn stream_error(page: usize, detail: impl Into<String>) -> PdfVectorError {
 /// never held. A filter that fails is an error, not a fall back to the raw bytes.
 ///
 /// Only `FlateDecode` is decoded here, either alone or as the last stage after
-/// `ASCIIHexDecode`/`ASCII85Decode` (which can only shrink). Another filter would be
-/// an expansion this function cannot bound, so it is refused, not guessed at.
+/// `ASCIIHexDecode`/`ASCII85Decode`. Hex halves its text, but ASCII85 can grow up to four times
+/// through `z`, so the last ASCII stage is bounded by what is left of the page's content budget
+/// (hex stops writing at it, ASCII85 is checked once it has produced its bytes). Another filter
+/// would be an expansion this function cannot bound, so it is refused, not guessed at.
 pub(super) fn stream_bytes(
     stream: &lopdf::Stream,
     page: usize,
@@ -1219,28 +1221,40 @@ pub(super) fn stream_bytes(
             }
         }
         let flate_parms = parms_for(&stream.dict, head.len()).filter(|_| flate);
-        // The ASCII stages run through lopdf on a copy of the stream with the
-        // trailing Flate filter removed, so what they hand on is at most the raw size.
-        let packed = if head.is_empty() && flate {
-            stream.content.clone()
-        } else {
-            let mut d = stream.dict.clone();
-            d.remove(b"DecodeParms");
-            if flate {
-                d.set(
-                    "Filter",
-                    Object::Array(head.iter().map(|n| Object::Name(n.clone())).collect()),
-                );
-            }
-            let mut s = lopdf::Stream::new(d, stream.content.clone());
-            s.allows_compression = false;
-            s.decompressed_content()
-                .map_err(|e| stream_error(page, format!("stream filter: {e}")))?
-        };
+        // The ASCII stages run one at a time through the reader the images use (lopdf 0.36 has no
+        // ASCIIHexDecode). Hex halves the text, but ASCII85 grows up to four times through `z`, so
+        // the last stage is held to the room the page has left, and hex stops writing when it is
+        // reached. A stage that feeds another one is at most four times the stored bytes (the
+        // input is already held), and the Flate stage after it is bounded by `take` below.
+        let stages: &[Vec<u8>] = if flate { head } else { &filters };
+        let mut packed = std::borrow::Cow::Borrowed(stream.content.as_slice());
+        for (i, stage) in stages.iter().enumerate() {
+            let canonical = match stage.as_slice() {
+                b"ASCIIHexDecode" | b"AHx" => "ASCIIHexDecode",
+                _ => "ASCII85Decode",
+            };
+            let room = if flate || i + 1 < stages.len() {
+                usize::MAX
+            } else {
+                usize::try_from(remaining).unwrap_or(usize::MAX)
+            };
+            packed = std::borrow::Cow::Owned(
+                super::pdf_image_decode::ascii_decode(canonical, &packed, room).map_err(
+                    |e| match e {
+                        super::pdf_image_decode::AsciiError::Over => {
+                            over(used.saturating_add(remaining).saturating_add(1))
+                        }
+                        super::pdf_image_decode::AsciiError::Bad(d) => {
+                            stream_error(page, format!("stream filter: {d}"))
+                        }
+                    },
+                )?,
+            );
+        }
         if flate {
             use std::io::Read;
             let mut out = Vec::new();
-            flate2::read::ZlibDecoder::new(packed.as_slice())
+            flate2::read::ZlibDecoder::new(&packed[..])
                 .take(remaining.saturating_add(1))
                 .read_to_end(&mut out)
                 .map_err(|e| stream_error(page, format!("stream filter: {e}")))?;
@@ -1256,7 +1270,7 @@ pub(super) fn stream_bytes(
             if packed.len() as u64 > remaining {
                 return Err(over(*used));
             }
-            packed
+            packed.into_owned()
         }
     };
     Ok(out)
