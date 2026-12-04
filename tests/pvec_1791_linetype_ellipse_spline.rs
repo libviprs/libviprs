@@ -284,10 +284,8 @@ fn issue_1791_boxes_stand_along_a_spline_from_its_start() {
         "{}",
         drawn.len()
     );
-    let first = drawn[..4]
-        .iter()
-        .flatten()
-        .fold([f64::MAX; 2], |m, p| if p[0] < m[0] { *p } else { m });
+    // A box is drawn from its origin, so the first point of its first side is the place on the curve.
+    let first = drawn[0][0];
     assert!(
         (first[0] - 26.0).abs() < 0.6 && (first[1] - 108.0).abs() < 0.6,
         "{first:?}"
