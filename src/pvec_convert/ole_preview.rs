@@ -70,6 +70,7 @@ pub(super) fn draw(frame: OleFrame) -> OleDrawn {
             adjust: [50, 50, 0],
             transparent: false,
             loaded: true,
+            frame_mode: 0,
         };
         out.picture = Some((image, bytes, dib));
     };

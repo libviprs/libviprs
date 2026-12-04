@@ -116,13 +116,16 @@ fn clip_polyline(
 }
 
 /// A page colour as the entity shows it: grey by luminance (Rec. 601) when it is monochrome, then
-/// faded toward white by its fade percent.
+/// moved toward white by the contrast (100 changes nothing), then faded toward white by its fade
+/// percent. The contrast curve is a pin until an AutoCAD plot of an adjusted underlay shows it (#1795).
 fn shade(rgb: [u8; 3], fact: &UnderlayFact) -> [u8; 3] {
     let mut c = rgb.map(f64::from);
     if fact.monochrome {
         let y = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
         c = [y; 3];
     }
+    let k = f64::from(fact.contrast.clamp(20, 100)) / 100.0;
+    c = c.map(|v| 255.0 - (255.0 - v) * k);
     let f = f64::from(fact.fade.min(80)) / 100.0;
     c.map(|v| (v + (255.0 - v) * f).round().clamp(0.0, 255.0) as u8)
 }

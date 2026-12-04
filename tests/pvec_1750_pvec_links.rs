@@ -246,12 +246,12 @@ fn issue_1750_an_address_with_a_space_is_left_out_of_the_pvec_and_counted() {
 
 #[test]
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
-fn issue_1750_a_conversion_that_did_not_ask_for_links_writes_no_stream_28() {
+fn issue_1750_a_conversion_writes_stream_28_by_default_and_not_when_switched_off() {
     let paper = || vec![linked(10.0, 10.0, 90.0, 10.0, "https://example.com", "")];
     let (out, stream) = convert(drawing(""), paper(), "default", None);
     assert!(
-        stream.is_none() && out.links.is_empty(),
-        "off by default on the PVEC path"
+        stream.is_some() && out.links.len() == 1,
+        "on by default on the PVEC path since #1787"
     );
     let (_, stream) = convert(drawing(""), paper(), "off", Some(false));
     assert!(stream.is_none());

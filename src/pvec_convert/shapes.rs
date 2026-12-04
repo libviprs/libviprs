@@ -18,6 +18,7 @@ use std::path::Path;
 use acadrust::shx::ShxFont;
 
 use crate::cad::ItemHandle;
+use crate::cad::plot_files::{MAX_PLOT_FONTS, MAX_PLOT_SHX_BYTES};
 use crate::cad::support_files::{Lookup, SupportDir};
 use crate::pvec::flatten::FlatEntity;
 use crate::pvec::provider::{
@@ -25,9 +26,9 @@ use crate::pvec::provider::{
     RawVertex, ShapeFact, SourceFact, SourceLinetype, SymbolContent, TextAnchorV,
 };
 
-/// The most shape files a conversion reads, and the most bytes of them (the SHX limits of the spec).
-const MAX_FILES: usize = 64;
-const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
+/// The most bytes of shape files a conversion reads in all. A shape file is an SHX like a font, so one
+/// file takes the caps of [`crate::cad::plot_files`] ([`MAX_PLOT_SHX_BYTES`] a file, [`MAX_PLOT_FONTS`]
+/// files), and only this total is the shape reader's own (#1793).
 const MAX_TOTAL_BYTES: usize = 128 * 1024 * 1024;
 /// The most elements one entity places, and the most a conversion places in all.
 const MAX_PER_ENTITY: usize = 4096;
@@ -116,11 +117,11 @@ impl ShapeCtx {
                 return Err(Miss::Bad);
             }
         };
-        if self.fonts.len() >= MAX_FILES {
+        if self.fonts.len() >= MAX_PLOT_FONTS {
             self.note(format!("plot-file-too-many {stored}"));
             return Err(Miss::Bad);
         }
-        let room = MAX_FILE_BYTES.min(MAX_TOTAL_BYTES - self.bytes);
+        let room = MAX_PLOT_SHX_BYTES.min(MAX_TOTAL_BYTES - self.bytes);
         let bytes = match self.dir.as_ref().map(|d| d.read(&found, room)) {
             Some(Ok(b)) => b,
             Some(Err(e)) => {
