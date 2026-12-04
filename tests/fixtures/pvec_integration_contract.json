@@ -46,7 +46,7 @@
   },
   "provider": {
    "name": "acadrust",
-   "crate_rev": "38082496848990b5188c09e5c9c2a820ed95c6bd",
+   "crate_rev": "e2dd6aa6ddb74ae42279f1d705614c76e1222654",
    "minimum": "AC1014",
    "dwg_versions": [
     "AC1014",
