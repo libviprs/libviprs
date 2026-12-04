@@ -11,6 +11,7 @@
 //! The other shading types (function based, free-form and lattice meshes, Coons and tensor
 //! patches) are counted by the caller, not sampled.
 
+use super::pdf_vector::{PdfVectorLimits, stream_bytes};
 use lopdf::{Dictionary, Document, Object};
 
 /// The most stops a gradient holds, which is what PVec's capability 25 allows.
@@ -21,7 +22,8 @@ const TOLERANCE: f64 = 1.0;
 const MAX_DEPTH: u32 = 8;
 /// Steps a PostScript calculator function may run per evaluation.
 const MAX_CALC_STEPS: u32 = 100_000;
-/// The bytes of a sampled function's table that are read.
+/// The decoded bytes of a function stream that are read: a sampled function's table, or a
+/// calculator's text.
 const MAX_SAMPLE_BYTES: usize = 1 << 20;
 
 /// What a shading paints with.
@@ -159,6 +161,16 @@ enum Op {
     IfElse(Vec<Op>, Vec<Op>),
 }
 
+/// The data of a function stream, decoded up to `MAX_SAMPLE_BYTES`. `None` when it is longer
+/// or a filter fails, so the shading is not sampled.
+fn function_bytes(stream: &lopdf::Stream) -> Option<Vec<u8>> {
+    let limits = PdfVectorLimits {
+        max_content_bytes: MAX_SAMPLE_BYTES as u64,
+        ..PdfVectorLimits::default()
+    };
+    stream_bytes(stream, 0, &limits, &mut 0).ok()
+}
+
 fn lerp(x: f64, x0: f64, x1: f64, y0: f64, y1: f64) -> f64 {
     if x1 == x0 {
         y0
@@ -208,9 +220,7 @@ impl Func {
                 if encode.len() != 2 || decode.len() != range.len() {
                     return None;
                 }
-                let data = stream
-                    .decompressed_content()
-                    .unwrap_or_else(|_| stream.content.clone());
+                let data = function_bytes(stream)?;
                 if data.len() * 8 < size * m * bits as usize {
                     return None;
                 }
@@ -259,9 +269,7 @@ impl Func {
             4 => {
                 let stream = stream?;
                 let range = get(b"Range")?;
-                let text = stream
-                    .decompressed_content()
-                    .unwrap_or_else(|_| stream.content.clone());
+                let text = function_bytes(stream)?;
                 let program = parse_calculator(&text)?;
                 (!domain.is_empty() && domain.len() % 2 == 0 && !range.is_empty()).then_some(
                     Func::Calculator {
