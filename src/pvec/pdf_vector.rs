@@ -1224,7 +1224,8 @@ pub(super) fn stream_bytes(
         // The ASCII stages run one at a time through the reader the images use (lopdf 0.36 has no
         // ASCIIHexDecode). Hex halves the text, but ASCII85 grows up to four times through `z`, so
         // the last stage is held to the room the page has left, and hex stops writing when it is
-        // reached. A stage that feeds Flate is only as big as the stored bytes were.
+        // reached. A stage that feeds another one is at most four times the stored bytes (the
+        // input is already held), and the Flate stage after it is bounded by `take` below.
         let stages: &[Vec<u8>] = if flate { head } else { &filters };
         let mut packed = std::borrow::Cow::Borrowed(stream.content.as_slice());
         for (i, stage) in stages.iter().enumerate() {
