@@ -248,10 +248,45 @@ def pdf_content():
 write_bytes("underlays", "underlay-page-002.pdf", pdf_content(), "one page, 100 x 100 pt: red box, blue filled square, text, a 2 x 2 image, a green line in the optional content layer Notes")
 
 
-def underlay_attrs_doc(name, note, **attrs):
+def pdf_fills():
+    """A 100 x 100 pt page of fills (#1806): a brown square with a hole (even-odd), a green circle of four Beziers, a yellow rectangle filled and stroked blue, an axial shading pattern fill, a 2 x 2 image turned a quarter, and text turned a quarter."""
+    stream = (
+        b"0.8 0.4 0 rg 5 5 40 40 re 15 15 20 20 re f*\n"
+        b"0.2 0.6 0.2 rg 90 25 m 90 33.28 83.28 40 75 40 c 66.72 40 60 33.28 60 25 c 60 16.72 66.72 10 75 10 c 83.28 10 90 16.72 90 25 c f\n"
+        b"1 0.8 0 rg 0 0 1 RG 55 55 35 30 re B\n"
+        b"/Pattern cs /P1 scn 5 55 30 30 re f\n"
+        b"q 0 15 -15 0 50 50 cm /Im1 Do Q\n"
+        b"BT /F1 10 Tf 0 1 -1 0 98 5 Tm (Up) Tj ET\n"
+    )
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> /Pattern << /P1 7 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n" + bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]) + b"\nendstream",
+        b"<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [5 0 35 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >>",
+    ]
+    out = b"%PDF-1.5\n"
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+write_bytes("underlays", "underlay-page-003.pdf", pdf_fills(), "one page, 100 x 100 pt: an even-odd square with a hole, a Bezier circle, a rectangle filled and stroked, a shading pattern fill, a 2 x 2 image turned a quarter, text turned a quarter")
+
+
+def underlay_attrs_doc(name, note, pdf="underlay-page-002.pdf", **attrs):
     doc = new()
     frame(doc)
-    d = doc.add_underlay_def("underlay-page-002.pdf", fmt="pdf", name="1")
+    d = doc.add_underlay_def(pdf, fmt="pdf", name="1")
     u = doc.modelspace().add_underlay(d, (0, 0), scale=(1, 1, 1))
     for k, v in attrs.items():
         setattr(u.dxf, k, v)
@@ -259,6 +294,7 @@ def underlay_attrs_doc(name, note, **attrs):
 
 
 underlay_attrs_doc("underlay-pdf-content-001.dxf", "page 002 with strokes, a fill, an image, text and optional content, default contrast and fade")
+underlay_attrs_doc("underlay-pdf-fills-001.dxf", "page 003 with an even-odd fill, a Bezier fill, a fill and stroke, a shading pattern fill, a turned image and turned text, default contrast and fade", pdf="underlay-page-003.pdf")
 underlay_attrs_doc("underlay-pdf-contrast-001.dxf", "page 002 at contrast 80, fade 30", contrast=80, fade=30)
 underlay_attrs_doc("underlay-pdf-mono-001.dxf", "page 002 monochrome, contrast 50, fade 0", flags=2 | 4)
 underlay_doc("underlay-dwf-001.dxf", "dwf", "sheet-001.dwf", "DWF underlay: a note, never drawn")

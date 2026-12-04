@@ -252,8 +252,9 @@ fn issue_1795_the_fixture_dxf_files_carry_contrast_and_fade() {
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1795_the_fixture_page_draws_its_strokes_and_says_what_it_leaves_out() {
     // underlay-page-002.pdf: a red box (4 sides as one closed path), a blue filled square, text, a
-    // 2 x 2 image and a green stroke in the optional content layer Notes. Fills, images and text
-    // are not drawn yet, and the layers are not applied: the plot says both.
+    // 2 x 2 image and a green stroke in the optional content layer Notes. This plot has texts and
+    // fills off, so the note stays for them (#1806 draws them when they are on), and the layers are
+    // not applied: the plot says both.
     let dir = scratch("fixture-page");
     let fixtures =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/attachments/underlays");
