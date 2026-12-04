@@ -375,6 +375,9 @@ pub(super) fn draw(
         }
     };
     let mut out_fills: Vec<Fill> = Vec::new();
+    // Fills and text share one cap. The page's runs of text keep their room, so a fill takes what they
+    // leave, and all of it when texts are off.
+    let text_room = if texts { page.texts.len() } else { 0 };
     'entities: for entity in &page.entities {
         // The fill rule is not read: every fill is drawn even-odd.
         if entity.paint.fill.is_some() {
@@ -383,7 +386,7 @@ pub(super) fn draw(
             } else if entity.fill_pattern.is_some() || entity.soft_masked {
                 // A shading or tiling pattern, or a soft mask, is not a flat colour.
                 left_out = true;
-            } else if out_fills.len() + page.texts.len() >= MAX_CONTENT {
+            } else if out_fills.len() + text_room >= MAX_CONTENT {
                 left_out = true;
             } else {
                 let rings: Vec<Vec<[f64; 2]>> = subpaths(&entity.segments)
