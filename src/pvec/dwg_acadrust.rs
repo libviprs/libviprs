@@ -1978,7 +1978,7 @@ impl DwgProvider for AcadrustProvider {
 
     fn geodata(&self) -> Option<GeodataFact> {
         let model = self.doc.block_records.get("*Model_Space").map(|b| b.handle);
-        let all: Vec<_> = self
+        let mut all: Vec<_> = self
             .doc
             .objects
             .values()
@@ -1987,6 +1987,9 @@ impl DwgProvider for AcadrustProvider {
                 _ => None,
             })
             .collect();
+        // The objects are a hash map, so the lowest handle makes the pick the same on every run
+        // when none of them is on model space.
+        all.sort_by_key(|g| g.handle);
         let g = all
             .iter()
             .find(|g| Some(g.host_block) == model)
