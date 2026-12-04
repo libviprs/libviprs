@@ -504,3 +504,53 @@ fn issue_1742_a_shading_painted_with_sh_says_it_is_not_drawn() {
         "the flat fill still draws"
     );
 }
+
+/// A tiling whose cell shows text, which the reader does not read.
+fn lettered() -> String {
+    let cell = "BT 0 0 Td (a) Tj ET";
+    format!(
+        "<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] \
+         /XStep 10 /YStep 10 /Resources << >> /Length {} >>\nstream\n{cell}\nendstream",
+        cell.len()
+    )
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn issue_1742_a_fill_with_a_pattern_that_is_not_read_is_left_out() {
+    let mesh = "<< /PatternType 2 /Shading << /ShadingType 1 /ColorSpace /DeviceRGB \
+                /Function << /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 1 1] /N 1 >> >> >>";
+    for (tag, pattern) in [
+        ("unread-mesh", mesh.to_owned()),
+        ("unread-cell", lettered()),
+    ] {
+        let p = plot_page(
+            tag,
+            "/Pattern cs /P0 scn 0 0 40 40 re f 0 0 1 rg 70 70 10 10 re f",
+            &[pattern],
+        );
+        assert_eq!(count(&p.ops, [0.0, 0.0, 0.0]), 0, "{tag}: no flat stand-in");
+        assert_eq!(
+            count(&p.ops, [0.0, 0.0, 1.0]),
+            1,
+            "{tag}: the flat fill draws"
+        );
+        assert!(has_note(&p, NOTE), "{tag}: {:?}", p.notes);
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn issue_1742_a_path_filled_with_an_unread_pattern_keeps_its_stroke() {
+    let p = plot_page(
+        "unread-stroked",
+        "/Pattern cs /P0 scn 1 0 0 RG 0 0 40 40 re B",
+        &[lettered()],
+    );
+    assert!(fills(&p.ops).is_empty());
+    assert!(
+        p.ops.iter().any(|o| o.operator == "S"),
+        "the outline is stroked"
+    );
+    assert!(has_note(&p, NOTE), "{:?}", p.notes);
+}
