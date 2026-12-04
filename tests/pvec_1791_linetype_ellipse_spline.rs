@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use acadrust::entities::{Ellipse, Spline};
+use acadrust::entities::{Arc, Ellipse, Spline};
 use acadrust::objects::ObjectType;
 use acadrust::tables::{
     LineType, LineTypeComplexContent, LineTypeComplexData, LineTypeElement, TextStyle,
@@ -299,4 +299,60 @@ fn issue_1791_a_rational_spline_with_unit_weights_draws_the_same_boxes() {
     let (rational, _) = shapes_drawn(&spline_drawing(true), "spl-rat");
     assert!(!plain.is_empty());
     assert_eq!(plain.len(), rational.len());
+}
+
+/// Plots `bytes` with the fonts on a thread of its own, and says whether it came back within a
+/// minute. A plot that spins forever would otherwise hang the whole test binary.
+fn plots_in_time(bytes: Vec<u8>, tag: &'static str) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let fonts = fonts_dir(tag);
+        let _ = tx.send(plot(tag, &bytes, Some(&fonts)).notes);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(60)).is_ok()
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1791_an_ellipse_with_a_runaway_end_parameter_still_plots() {
+    // An end parameter of -1e18 is finite, and adding a turn to it changes nothing, so a loop that
+    // adds turns until the sweep is positive never ends.
+    let bytes = drawing(|doc| {
+        let lt = shape_linetype(doc);
+        doc.line_types.add(lt).unwrap();
+        let mut e = Ellipse::from_center_axes(
+            Vector3::new(150.0, 150.0, 0.0),
+            Vector3::new(50.0, 0.0, 0.0),
+            0.5,
+        );
+        e.start_parameter = 0.0;
+        e.end_parameter = -1.0e18;
+        e.common.linetype = "FENCELINE1".into();
+        on_sheet(doc, EntityType::Ellipse(e));
+    });
+    assert!(
+        plots_in_time(bytes, "runaway-ellipse"),
+        "the plot did not come back within a minute"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1791_an_arc_with_a_runaway_end_angle_still_plots() {
+    // The same shape on an ARC, whose walk (#1751) used the same loop.
+    let bytes = drawing(|doc| {
+        let lt = shape_linetype(doc);
+        doc.line_types.add(lt).unwrap();
+        let mut a = Arc::new();
+        a.center = Vector3::new(150.0, 150.0, 0.0);
+        a.radius = 40.0;
+        a.start_angle = 0.0;
+        a.end_angle = -1.0e18;
+        a.common.linetype = "FENCELINE1".into();
+        on_sheet(doc, EntityType::Arc(a));
+    });
+    assert!(
+        plots_in_time(bytes, "runaway-arc"),
+        "the plot did not come back within a minute"
+    );
 }
