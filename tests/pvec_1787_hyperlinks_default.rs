@@ -153,10 +153,10 @@ fn issue_1787_a_default_conversion_refuses_a_bad_scheme_and_says_so() {
         None,
     );
     assert!(stream.is_none(), "nothing safe to write: {stream:?}");
+    let notes = out.report.sheet.as_ref().map(|s| s.notes.clone()).unwrap_or_default();
     assert!(
-        out.notes.iter().any(|n| n.starts_with("hyperlink-refused")),
-        "the refusal is a note by default now: {:?}",
-        out.notes
+        notes.iter().any(|n| n == "hyperlink-refused javascript"),
+        "the refusal is a sheet note by default now: {notes:?}"
     );
 }
 
