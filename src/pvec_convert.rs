@@ -71,6 +71,7 @@ mod ole_preview;
 mod pdf_hatch;
 mod pdf_plot;
 mod underlay;
+mod underlay_paint;
 pub use pdf_plot::{PdfPlot, PdfPlotOutput};
 mod references;
 pub use fonts::TextFace;

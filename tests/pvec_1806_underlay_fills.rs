@@ -487,9 +487,10 @@ fn issue_1806_a_turned_image_is_placed_without_the_entity_turning_too() {
 
 #[test]
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
-fn issue_1806_a_shading_pattern_fill_is_still_left_out_and_says_so() {
+fn issue_1806_a_shading_pattern_fill_is_drawn_beside_the_flat_ones() {
+    // Pattern fills are drawn since #1742, so nothing of page 003 is left out.
     let p = plot("shading", P3, |_| {});
-    assert!(has_note(&p, CONTENT3), "{:?}", p.notes);
+    assert!(!has_note(&p, CONTENT3), "{:?}", p.notes);
     // The flat fills still draw.
     assert!(find_fill(&p.ops, [0.8, 0.4, 0.0]).is_some());
 }
