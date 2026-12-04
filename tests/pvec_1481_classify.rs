@@ -71,6 +71,7 @@ fn converted(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let dest = dir.path().join("cell.pvec");
     PvecConversion::new(CadSource::Bytes(bytes), &dest)
         .unit(SourceUnit::Meters)
+        .producer_version(PINNED_VERSION)
         .convert()
         .expect("converts");
     (
