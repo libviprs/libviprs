@@ -106,7 +106,11 @@ fn read_ok(bytes: &[u8]) {
 
 #[test]
 fn hex_alone_is_read() {
-    read_ok(&pdf(filter(&["ASCIIHexDecode"]), hex(CONTENT.as_bytes()), false));
+    read_ok(&pdf(
+        filter(&["ASCIIHexDecode"]),
+        hex(CONTENT.as_bytes()),
+        false,
+    ));
 }
 
 #[test]
@@ -115,15 +119,32 @@ fn the_short_name_ahx_is_read() {
 }
 
 #[test]
+fn the_short_names_a85_and_fl_are_read() {
+    // Abbreviations are an inline image's spelling, but stream_bytes takes them on a stream too,
+    // and lopdf knows neither `A85` nor `AHx`, so they go through the same reader.
+    read_ok(&pdf(filter(&["A85"]), ascii85(CONTENT.as_bytes()), false));
+    let body = hex(&flate(CONTENT.as_bytes()));
+    read_ok(&pdf(filter(&["AHx", "Fl"]), body, false));
+}
+
+#[test]
 fn hex_then_flate_is_read() {
     let body = hex(&flate(CONTENT.as_bytes()));
-    read_ok(&pdf(filter(&["ASCIIHexDecode", "FlateDecode"]), body, false));
+    read_ok(&pdf(
+        filter(&["ASCIIHexDecode", "FlateDecode"]),
+        body,
+        false,
+    ));
 }
 
 #[test]
 fn hex_then_ascii85_is_read() {
     let body = hex(&ascii85(CONTENT.as_bytes()));
-    read_ok(&pdf(filter(&["ASCIIHexDecode", "ASCII85Decode"]), body, false));
+    read_ok(&pdf(
+        filter(&["ASCIIHexDecode", "ASCII85Decode"]),
+        body,
+        false,
+    ));
 }
 
 #[test]
@@ -139,7 +160,11 @@ fn hex_with_white_space_and_no_closing_mark_is_read() {
 
 #[test]
 fn hex_in_a_form_xobject_is_read() {
-    read_ok(&pdf(filter(&["ASCIIHexDecode"]), hex(CONTENT.as_bytes()), true));
+    read_ok(&pdf(
+        filter(&["ASCIIHexDecode"]),
+        hex(CONTENT.as_bytes()),
+        true,
+    ));
 }
 
 #[test]
@@ -184,7 +209,10 @@ fn ascii85_z_grows_four_times_and_is_held_to_the_limit() {
 #[test]
 fn a_lone_decode_parms_dictionary_with_several_filters_is_refused_not_misapplied() {
     let mut dict = filter(&["ASCIIHexDecode", "FlateDecode"]);
-    dict.set("DecodeParms", dictionary! { "Predictor" => 12, "Columns" => 4 });
+    dict.set(
+        "DecodeParms",
+        dictionary! { "Predictor" => 12, "Columns" => 4 },
+    );
     let bytes = pdf(dict, hex(&flate(CONTENT.as_bytes())), false);
     assert!(matches!(
         run(&bytes, &PdfVectorLimits::default()),

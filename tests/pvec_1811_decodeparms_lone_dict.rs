@@ -52,7 +52,11 @@ fn image_with(parms: Object) -> Vec<u8> {
 
 fn refused_with(bytes: &[u8]) -> PdfImageError {
     let b = bake_page_images(&page(bytes), &PdfImageOptions::default());
-    assert!(b.written.is_empty(), "baked {} image(s) with wrong samples", b.written.len());
+    assert!(
+        b.written.is_empty(),
+        "baked {} image(s) with wrong samples",
+        b.written.len()
+    );
     assert_eq!(b.refused.len(), 1);
     b.refused.into_iter().next().unwrap().error
 }
@@ -77,7 +81,10 @@ fn a_predictor_on_the_ascii_stage_of_an_array_is_refused() {
 #[test]
 fn the_predictor_on_the_flate_stage_of_an_array_still_bakes() {
     let on_flate = dictionary! { "Predictor" => 15, "Columns" => 2, "Colors" => 1 };
-    let bytes = image_with(Object::Array(vec![Object::Null, Object::Dictionary(on_flate)]));
+    let bytes = image_with(Object::Array(vec![
+        Object::Null,
+        Object::Dictionary(on_flate),
+    ]));
     let b = bake_page_images(&page(&bytes), &PdfImageOptions::default());
     assert!(b.refused.is_empty(), "{:?}", b.refused);
     assert_eq!(b.written.len(), 1);
