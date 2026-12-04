@@ -579,7 +579,8 @@ impl<'a> PvecConversion<'a> {
     }
 
     /// Read the file of a PDF underlay from `dir`, by the last component of the path the drawing stores,
-    /// and draw the strokes of the page it names (#1742). Without it a PDF underlay is a note.
+    /// and draw the page it names: its strokes (#1742), its pictures, and its fills and text when
+    /// `fills` and `texts` are on (#1806). Without it a PDF underlay is a note.
     #[must_use]
     pub fn underlays(mut self, dir: impl Into<PathBuf>) -> Self {
         self.underlays = Some(dir.into());
