@@ -739,6 +739,10 @@ Annotation::Fill {
 
 `pattern_lines` is empty for a solid fill and for a provider that does not read a hatch's pattern; a plot then draws a pattern hatch as nothing, as before. `PvecConversionOutput` also gains `hatch_patterns`, which only matters to code that builds one with a struct literal. `PdfPlot` gained builder options and the new face of its text, none of which changes a call that compiled.
 
+# Migrating from libviprs 0.7 to 0.8.0
+
+The next release is 0.8.0 because of the two struct changes below. Nothing else in it changes a call that compiled.
+
 ## `Annotation::Text` gains `oblique`, so struct literals and exhaustive patterns stop compiling
 
 Same shape as the `pattern_lines` change above, for a crate that implements `DwgProvider::annotation` or matches `Annotation::Text` (issue #1790). A struct literal needs the new field, and a pattern that names every field needs it or `..`:
@@ -760,3 +764,17 @@ Annotation::Text {
 ```
 
 `oblique` is 0.0 for upright text and for MTEXT. A plot clamps it to 85 degrees either way, as AutoCAD does, and only an SHX run uses it; the embedded TrueType face draws upright as before.
+
+## `WriteConfig` gains `producer_version`, so struct literals stop compiling
+
+This one is for a crate that writes PVEC through `pvec::writer::write_geometry` and builds its `WriteConfig` with a struct literal (issue #1805). `WriteConfig` is not `#[non_exhaustive]`, so the literal needs the new field:
+
+```rust
+WriteConfig {
+    unit,
+    leaves,
+    producer_version: None, // add this; None records this crate's version, as before
+}
+```
+
+The field is `#[doc(hidden)]`. It is there so the determinism gate can write a fixed version and survive a version bump, and `None` is the only value a caller needs.

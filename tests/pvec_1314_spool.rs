@@ -64,6 +64,7 @@ fn indexed() -> WriteConfig {
             cell_capacity: 64,
             tier0_max_error: Some(0.05),
         }),
+        producer_version: None,
     }
 }
 

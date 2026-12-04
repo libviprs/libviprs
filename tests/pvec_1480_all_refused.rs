@@ -126,6 +126,7 @@ fn a_drawing_with_nothing_to_draw_still_says_no_geometry() {
         &libviprs::pvec::writer::WriteConfig {
             unit: SourceUnit::Meters,
             leaves: None,
+            producer_version: None,
         },
         std::iter::empty(),
         Vec::new(),

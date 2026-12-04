@@ -118,6 +118,7 @@ fn write(f: &Fixture, streams: Vec<Stream>) -> GeometryArtifact {
     let config = WriteConfig {
         unit: SourceUnit::Millimeters,
         leaves: None,
+        producer_version: None,
     };
     write_geometry(
         &config,

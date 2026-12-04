@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 
 - **`Annotation::Text` gains a field, `oblique`** (issue #1790). It carries the slant in radians (0.0 for upright text and for MTEXT), so an SHX run is sheared like the TEXT or ATTDEF it comes from. `Annotation` is `#[non_exhaustive]` but its variants are not, so a downstream provider that builds `Annotation::Text { .. }` with a struct literal, or matches it without `..`, stops compiling until it adds `oblique: 0.0` (or the entity's oblique angle). See "`Annotation::Text` gains `oblique`" in MIGRATION.md.
+- **`WriteConfig` gains a field, `producer_version`** (issue #1805). `WriteConfig` is not `#[non_exhaustive]`, so a downstream struct literal of it stops compiling until it adds `producer_version: None`, which records this crate's version in the manifest as before. The field and its builder twin `PvecConversion::producer_version` are `#[doc(hidden)]`: they exist so `tests/pvec_gate_determinism.rs` can pin the version it writes, and a version bump no longer moves the 56 artifact digests of `determinism.baseline` (re-blessed once for the pin, report digests unchanged). See "`WriteConfig` gains `producer_version`" in MIGRATION.md.
 
 ### Changed
 

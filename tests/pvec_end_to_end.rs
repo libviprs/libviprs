@@ -710,6 +710,7 @@ fn n2_3_1050_an_ordering_perturbation_turns_the_determinism_check_red() {
     let config = WriteConfig {
         unit: SourceUnit::Meters,
         leaves: None,
+        producer_version: None,
     };
     let write = |order: [usize; 2]| {
         write_geometry(

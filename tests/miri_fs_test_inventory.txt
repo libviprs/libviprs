@@ -1113,6 +1113,8 @@ annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_every_accepted_fixt
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_the_comparison_runs_on_the_re_read_artifact_not_on_the_normalization
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_two_conversions_of_one_fixture_are_byte_identical
 annotated   fs-detected  tests/pvec_fidelity_1100.rs::there_is_one_enum_for_the_six_classes
+annotated   fs-detected  tests/pvec_gate_determinism.rs::n1805_the_gate_writes_every_artifact_with_the_pinned_producer_version
+annotated   fs-detected  tests/pvec_gate_determinism.rs::n1805_the_pin_moves_only_the_version_in_the_manifest
 annotated   fs-detected  tests/pvec_gate_determinism.rs::n2_8_1060_the_digest_of_every_conversion_matches_the_checked_in_baseline
 annotated   fs-detected  tests/pvec_gate_determinism.rs::n2_8_1060_two_runs_of_the_whole_corpus_give_the_same_digests
 annotated   fs-detected  tests/pvec_generation_bench.rs::generation_bench

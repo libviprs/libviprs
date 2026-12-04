@@ -500,6 +500,7 @@ impl<'a> PdfConversion<'a> {
         let config = WriteConfig {
             unit: SourceUnit::Meters,
             leaves: None,
+            producer_version: None,
         };
         let items = stored
             .iter()
