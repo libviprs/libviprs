@@ -33,9 +33,9 @@ fn scratch(tag: &str) -> PathBuf {
     d
 }
 
-/// A sheet with a picture of 40 by 40 at (50, 40) and a line along its bottom, with RASTERVARIABLES
-/// at `mode` when there is one.
-fn sheet(mode: Option<i16>, clip: bool) -> Vec<u8> {
+/// A sheet with a picture of 40 by 40 at (50, 40) and a line along its bottom, with one
+/// RASTERVARIABLES object per entry of `modes`, their handles going up in that order.
+fn sheet(modes: &[i16], clip: bool) -> Vec<u8> {
     let mut doc = CadDocument::new();
     let layout = doc.add_layout(SHEET).expect("layout");
     let Some(ObjectType::Layout(l)) = doc.objects.get_mut(&layout) else {
@@ -56,7 +56,7 @@ fn sheet(mode: Option<i16>, clip: bool) -> Vec<u8> {
     def.is_loaded = true;
     let handle = def.handle;
     doc.objects.insert(handle, ObjectType::ImageDefinition(def));
-    if let Some(m) = mode {
+    for &m in modes {
         let mut v = RasterVariables::new();
         v.handle = doc.allocate_handle();
         v.display_image_frame = m;
@@ -119,8 +119,8 @@ fn strokes(tag: &str, bytes: &[u8]) -> (Vec<usize>, Vec<String>) {
 #[test]
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1794_frame_1_strokes_the_picture_outline() {
-    let (with, _) = strokes("one", &sheet(Some(1), false));
-    let (without, _) = strokes("zero-ref", &sheet(Some(0), false));
+    let (with, _) = strokes("one", &sheet(&[1], false));
+    let (without, _) = strokes("zero-ref", &sheet(&[0], false));
     assert_eq!(without, vec![2], "the line alone: {without:?}");
     assert_eq!(with.len(), 2, "the line and the frame: {with:?}");
     assert!(
@@ -133,7 +133,7 @@ fn issue_1794_frame_1_strokes_the_picture_outline() {
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1794_frame_0_and_2_add_no_ink() {
     for mode in [0, 2] {
-        let (s, _) = strokes(&format!("m{mode}"), &sheet(Some(mode), false));
+        let (s, _) = strokes(&format!("m{mode}"), &sheet(&[mode], false));
         assert_eq!(s, vec![2], "IMAGEFRAME {mode} draws no frame: {s:?}");
     }
 }
@@ -141,14 +141,14 @@ fn issue_1794_frame_0_and_2_add_no_ink() {
 #[test]
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1794_a_drawing_with_no_raster_variables_draws_no_frame() {
-    let (s, _) = strokes("none", &sheet(None, false));
+    let (s, _) = strokes("none", &sheet(&[], false));
     assert_eq!(s, vec![2], "{s:?}");
 }
 
 #[test]
 #[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
 fn issue_1794_a_clipped_picture_gets_its_clip_boundary_as_the_frame() {
-    let (s, _) = strokes("clip", &sheet(Some(1), true));
+    let (s, _) = strokes("clip", &sheet(&[1], true));
     assert_eq!(s.len(), 2, "{s:?}");
     assert!(
         s.contains(&3) || s.contains(&4),
@@ -173,5 +173,18 @@ fn issue_1794_the_fixture_files_carry_the_variable_in_raster_variables() {
             })
             .collect();
         assert_eq!(found, vec![mode], "image-frame-{mode}-001.dxf");
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn issue_1794_two_raster_variables_objects_resolve_to_the_lowest_handle_every_run() {
+    // The objects table is a hash map, so a scan that takes the first one it meets picks by hash
+    // order, which changes from one document to the next. The lowest handle decides.
+    for run in 0..12 {
+        let (s, _) = strokes(&format!("low0-{run}"), &sheet(&[0, 1], false));
+        assert_eq!(s, vec![2], "run {run}: the lowest handle says 0: {s:?}");
+        let (s, _) = strokes(&format!("low1-{run}"), &sheet(&[1, 0], false));
+        assert_eq!(s.len(), 2, "run {run}: the lowest handle says 1: {s:?}");
     }
 }
