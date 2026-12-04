@@ -70,7 +70,7 @@ pub(super) struct Drawn {
 }
 
 /// Whether `p` is inside `poly` by the even-odd rule.
-fn inside(poly: &[[f64; 2]], p: [f64; 2]) -> bool {
+pub(super) fn inside(poly: &[[f64; 2]], p: [f64; 2]) -> bool {
     let mut inside = false;
     for (i, a) in poly.iter().enumerate() {
         let b = &poly[(i + 1) % poly.len()];
@@ -197,7 +197,7 @@ const MAX_PICTURE_PIXELS: u64 = 16 << 20;
 const MAX_PAGE_PICTURE_PIXELS: u64 = 64 << 20;
 
 /// Whether segment a-b crosses segment c-d.
-fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+pub(super) fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
         (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
     };
@@ -205,7 +205,7 @@ fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
 }
 
 /// Whether the polygon turns one way only.
-fn convex(poly: &[[f64; 2]]) -> bool {
+pub(super) fn convex(poly: &[[f64; 2]]) -> bool {
     let n = poly.len();
     let mut sign = 0.0f64;
     for i in 0..n {
@@ -222,7 +222,7 @@ fn convex(poly: &[[f64; 2]]) -> bool {
 }
 
 /// The ring cut to the convex counter-clockwise polygon `clip` (Sutherland-Hodgman).
-fn cut_ring(ring: &[[f64; 2]], clip: &[[f64; 2]]) -> Vec<[f64; 2]> {
+pub(super) fn cut_ring(ring: &[[f64; 2]], clip: &[[f64; 2]]) -> Vec<[f64; 2]> {
     let mut out = ring.to_vec();
     for i in 0..clip.len() {
         let (a, b) = (clip[i], clip[(i + 1) % clip.len()]);
@@ -247,7 +247,7 @@ fn cut_ring(ring: &[[f64; 2]], clip: &[[f64; 2]]) -> Vec<[f64; 2]> {
 }
 
 /// The signed area, positive for counter-clockwise.
-fn area(poly: &[[f64; 2]]) -> f64 {
+pub(super) fn area(poly: &[[f64; 2]]) -> f64 {
     (0..poly.len())
         .map(|i| {
             let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);

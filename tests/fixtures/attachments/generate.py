@@ -283,6 +283,42 @@ def pdf_fills():
 write_bytes("underlays", "underlay-page-003.pdf", pdf_fills(), "one page, 100 x 100 pt: an even-odd square with a hole, a Bezier circle, a rectangle filled and stroked, a shading pattern fill, a 2 x 2 image turned a quarter, text turned a quarter")
 
 
+def pdf_patterns():
+    """A 100 x 100 pt page of pattern fills (#1742): an axial shading, a radial shading, a coloured tiling of red squares and an uncoloured tiling of diagonals painted teal."""
+    stream = (
+        b"/Pattern cs /Ax scn 5 55 40 40 re f\n"
+        b"/Pattern cs /Ra scn 55 55 40 40 re f\n"
+        b"/Pattern cs /Dots scn 5 5 40 40 re f\n"
+        b"/Tint cs 0 0.6 0.6 /Hatch scn 55 5 40 40 re f\n"
+    )
+    dots = b"1 0 0 rg 2 2 4 4 re f\n"
+    hatch = b"1 w 0 0 m 8 8 l S\n"
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /ColorSpace << /Tint [/Pattern /DeviceRGB] >> /Pattern << /Ax 5 0 R /Ra 6 0 R /Dots 7 0 R /Hatch 8 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+        b"<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [5 0 45 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >>",
+        b"<< /PatternType 2 /Shading << /ShadingType 3 /ColorSpace /DeviceRGB /Coords [75 75 0 75 75 20] /Extend [false true] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 1 0] /C1 [0 0.4 0] /N 1 >> >> >>",
+        b"<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >> /Length %d >>\nstream\n" % len(dots) + dots + b"endstream",
+        b"<< /Type /Pattern /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 8 8] /XStep 8 /YStep 8 /Resources << >> /Length %d >>\nstream\n" % len(hatch) + hatch + b"endstream",
+    ]
+    out = b"%PDF-1.5\n"
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+write_bytes("underlays", "underlay-page-005.pdf", pdf_patterns(), "one page, 100 x 100 pt: an axial shading fill, a radial shading fill, a coloured tiling fill and an uncoloured tiling fill")
+
+
 def underlay_attrs_doc(name, note, pdf="underlay-page-002.pdf", **attrs):
     doc = new()
     frame(doc)
