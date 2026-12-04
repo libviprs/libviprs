@@ -1032,10 +1032,12 @@ annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_a_fill_of_the
 annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_a_monochrome_plot_fills_the_page_black_with_no_edge
 annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_a_page_plots_in_the_order_it_paints
 annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_a_page_seen_through_a_viewport_plots_in_the_order_it_paints
+annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_a_plot_with_an_stb_keeps_the_colour_of_a_page_fill
 annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_a_radial_shading_between_close_colours_takes_few_bands
 annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_a_ring_has_as_many_sides_as_its_size_on_the_page_needs
 annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_an_underlay_keeps_its_place_among_the_drawing_s_entities
 annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_radial_shading_fills_share_the_4096_bands
+annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_strokes_past_the_cap_of_an_underlay_say_they_are_not_drawn
 annotated   fs-detected  tests/pvec_1742_page_order.rs::issue_1742_the_shading_fills_of_a_page_share_4096_bands
 annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_a_black_to_white_shading_is_capped_at_64_bands
 annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_a_coloured_tiling_repeats_its_cell_over_the_fill

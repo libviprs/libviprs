@@ -39,6 +39,8 @@ struct How {
     lines: bool,
     /// No plot style table: the plot is monochrome.
     mono: bool,
+    /// An STB as the plot style table, which applies nothing.
+    stb: bool,
 }
 
 const BEFORE: Color = Color::Rgb {
@@ -123,7 +125,11 @@ fn plot_dir(dir: &Path, page: &str, how: How) -> Plotted {
         .underlays(dir)
         .texts(true)
         .fills(true);
-    if !how.mono {
+    if how.stb {
+        let mut table = PlotStyleTable::identity("own.stb");
+        table.is_stb = true;
+        plot = plot.plot_style_table(table);
+    } else if !how.mono {
         plot = plot.plot_style_table(PlotStyleTable::identity("own.ctb"));
     }
     let out = plot
@@ -327,6 +333,30 @@ fn issue_1742_a_monochrome_plot_fills_the_page_black_with_no_edge() {
     };
     let p = plot_page("mono", "0 0 1 rg 10 10 60 60 re f", &[], how);
     assert_eq!(order(&p), [Fill([0, 0, 0])]);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn issue_1742_a_plot_with_an_stb_keeps_the_colour_of_a_page_fill() {
+    // An STB applies nothing and leaves the plot in colour, so a fill of the page keeps its own
+    // colour, as a stroke of the page does.
+    let how = How {
+        stb: true,
+        ..How::default()
+    };
+    let p = plot_page("stb", "0 0 1 rg 1 0 0 RG 10 10 60 60 re B", &[], how);
+    assert_eq!(order(&p), [Fill(BLUE), Stroke([255, 0, 0])]);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn issue_1742_strokes_past_the_cap_of_an_underlay_say_they_are_not_drawn() {
+    // One stroke more than the 100,000 an underlay adds to a sheet.
+    let content = "0 0 m 1 1 l S ".repeat(100_001);
+    let p = plot_page("cap", &content, &[], How::default());
+    let strokes = order(&p).iter().filter(|k| matches!(k, Stroke(_))).count();
+    assert_eq!(strokes, 100_000);
+    assert!(has_note(&p), "{:?}", p.notes);
 }
 
 /// A shading pattern from black to white of `kind` over `coords`.

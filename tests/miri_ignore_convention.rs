@@ -969,7 +969,7 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1806 adds 18: the `tests/pvec_1806_underlay_fills.rs` cells that plot an underlay page from a temp dir or read the fixture files. It said 1836 before this line moved.
 /// The rest of #1742 adds 38: the cells of `tests/pvec_1742_page_clips.rs` (21), `tests/pvec_1742_pattern_fills.rs` (13) and `tests/pvec_1742_geomap_note.rs` (3) that plot or convert a drawing in a temp dir, and the producer version cell of `tests/pvec_1481_classify.rs`. It said 1854 before this line moved.
 /// The second round of #1742 adds 16: the cells of `tests/pvec_1742_page_order.rs` (9), three more in `tests/pvec_1742_page_clips.rs`, two more in `tests/pvec_1742_pattern_fills.rs`, the path reader cell of `tests/pvec_1742_pdf_guard.rs` and the fixture cell of `src/pdf_guard.rs`. It said 1892 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1908;
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1910;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {
