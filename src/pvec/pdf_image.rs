@@ -473,6 +473,7 @@ type BakeResult = Result<(RasterPyramid, Vec<PdfImageNote>, String), PdfImageErr
 /// for a caller that places the picture itself: an underlay of a drawing puts it through its own map.
 /// The image is refused the way [`bake_page_images`] refuses it (a soft mask, a singular matrix, a
 /// codec this build lacks), and a picture the clips leave nothing of is [`PdfImageError::FullyClipped`].
+#[cfg(feature = "pvec-convert")]
 pub(crate) fn decode_for_placement(
     page: &PdfVectorPage,
     index: usize,
