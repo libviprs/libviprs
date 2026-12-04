@@ -2047,4 +2047,4 @@ annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_a_clipped_pic
 annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_a_drawing_with_no_raster_variables_draws_no_frame
 annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_frame_0_and_2_add_no_ink
 annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_frame_1_strokes_the_picture_outline
-annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_the_fixture_files_carry_the_variable_in_raster_variables
+annotated   not-detected tests/pvec_1794_imageframe.rs::issue_1794_the_fixture_files_carry_the_variable_in_raster_variables
