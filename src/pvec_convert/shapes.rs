@@ -262,9 +262,13 @@ fn host_paths(g: &RawGeometry, per_side: bool) -> Option<Vec<Vec<Point3>>> {
             end_angle,
             normal,
         } if flat(normal) => {
+            // A remainder, not a loop of added turns: a loop never ends for an angle like -1e18 (#1791).
             let mut sweep = end_angle - start_angle;
-            while sweep <= 0.0 {
-                sweep += std::f64::consts::TAU;
+            if sweep <= 0.0 {
+                sweep = sweep % std::f64::consts::TAU + std::f64::consts::TAU;
+            }
+            if !sweep.is_finite() {
+                return None;
             }
             Some(vec![arc_points(*center, *radius, *start_angle, sweep)])
         }
@@ -321,8 +325,11 @@ fn host_paths(g: &RawGeometry, per_side: bool) -> Option<Vec<Vec<Point3>>> {
                 return None;
             }
             let mut sweep = end_parameter - start_parameter;
-            while sweep <= 0.0 {
-                sweep += std::f64::consts::TAU;
+            if sweep <= 0.0 {
+                sweep = sweep % std::f64::consts::TAU + std::f64::consts::TAU;
+            }
+            if !sweep.is_finite() {
+                return None;
             }
             let sweep = sweep.min(std::f64::consts::TAU);
             // The minor semi-axis is the major turned a quarter, times the ratio.
