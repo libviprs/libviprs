@@ -313,7 +313,9 @@ fn check_filters(filters: &[String]) -> Result<(), PdfImageError> {
 }
 
 /// One ASCII stage undone. ASCII85 goes through the reader the content streams use; lopdf has no
-/// ASCIIHexDecode (0.36 answers `Unimplemented`), so that stage is read here. Both can only shrink.
+/// ASCIIHexDecode (0.36 answers `Unimplemented`), so that stage is read here. Hex halves the text,
+/// but ASCII85 can grow up to four times through `z`, so the room check after the last stage in
+/// [`unfilter`] is what bounds the samples.
 fn ascii_decode(filter: &str, data: &[u8]) -> Result<Vec<u8>, PdfImageError> {
     if filter == "ASCIIHexDecode" {
         // PDF 32000-1 7.4.2: white space is ignored, `>` ends the data, and a last lone digit
