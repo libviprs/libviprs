@@ -109,7 +109,10 @@ fn convert(bytes: &[u8], dir: &Path, calibration: Option<Calibration>) -> PvecCo
 }
 
 fn stored(dir: &Path) -> Option<Stored> {
-    open_published(&dir.join("out.pvec")).unwrap().calibration().unwrap()
+    open_published(&dir.join("out.pvec"))
+        .unwrap()
+        .calibration()
+        .unwrap()
 }
 
 fn at(m: [f64; 6], x: f64, y: f64) -> [f64; 2] {
@@ -137,14 +140,30 @@ fn the_design_point_lands_on_the_reference_point() {
     assert_eq!(g.crs_id, "EPSG:32610");
     assert_eq!(g.method, FitMethod::Declared);
     assert!(g.control_points.is_empty());
-    near(at(g.source_to_crs, 100.0, 200.0), [500_000.0, 5_000_000.0], 1e-6);
+    near(
+        at(g.source_to_crs, 100.0, 200.0),
+        [500_000.0, 5_000_000.0],
+        1e-6,
+    );
     // Grid north is +Y and east is +X, a metre to a unit.
-    near(at(g.source_to_crs, 100.0, 210.0), [500_000.0, 5_000_010.0], 1e-6);
-    near(at(g.source_to_crs, 110.0, 200.0), [500_010.0, 5_000_000.0], 1e-6);
+    near(
+        at(g.source_to_crs, 100.0, 210.0),
+        [500_000.0, 5_000_010.0],
+        1e-6,
+    );
+    near(
+        at(g.source_to_crs, 110.0, 200.0),
+        [500_010.0, 5_000_000.0],
+        1e-6,
+    );
     let s = c.scale.expect("a scale");
     assert_eq!(s.provenance, Provenance::Georeference);
     assert!((s.metres_per_source_unit - 1.0).abs() < 1e-12);
-    assert!(out.notes.iter().all(|n| !n.starts_with("geodata-not-applied")));
+    assert!(
+        out.notes
+            .iter()
+            .all(|n| !n.starts_with("geodata-not-applied"))
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -199,20 +218,32 @@ fn refused(tag: &str, edit: impl FnOnce(&mut GeoData), note: &str) {
     edit(&mut g);
     let out = convert(&model(Some(g)), &dir, None);
     assert!(stored(&dir).is_none(), "{tag}: no calibration is written");
-    assert!(said(&out, note), "{tag}: wanted {note:?} in {:?}", out.notes);
+    assert!(
+        said(&out, note),
+        "{tag}: wanted {note:?} in {:?}",
+        out.notes
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn geographic_coordinates_are_refused() {
-    refused("geo", |g| g.coordinate_type = 3, "geodata-not-applied geographic-coordinates");
+    refused(
+        "geo",
+        |g| g.coordinate_type = 3,
+        "geodata-not-applied geographic-coordinates",
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn an_unknown_coordinate_type_is_refused() {
-    refused("unknown", |g| g.coordinate_type = 0, "geodata-not-applied coordinate-type-unknown");
+    refused(
+        "unknown",
+        |g| g.coordinate_type = 0,
+        "geodata-not-applied coordinate-type-unknown",
+    );
 }
 
 #[test]
@@ -228,7 +259,11 @@ fn a_crs_in_feet_is_refused() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn sea_level_correction_is_refused() {
-    refused("sea", |g| g.sea_level_correction = true, "geodata-not-applied sea-level-correction");
+    refused(
+        "sea",
+        |g| g.sea_level_correction = true,
+        "geodata-not-applied sea-level-correction",
+    );
 }
 
 #[test]
@@ -244,7 +279,11 @@ fn a_scale_method_that_needs_the_grid_is_refused() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_definition_with_no_crs_id_is_refused() {
-    refused("nocrs", |g| g.coordinate_system_definition = String::new(), "geodata-not-applied no-crs");
+    refused(
+        "nocrs",
+        |g| g.coordinate_system_definition = String::new(),
+        "geodata-not-applied no-crs",
+    );
 }
 
 #[test]
@@ -293,7 +332,11 @@ fn the_callers_calibration_wins() {
     let out = convert(&model(Some(utm())), &dir, Some(mine));
     let g = stored(&dir).unwrap().georeference.unwrap();
     assert_eq!(g.crs_id, "EPSG:3857");
-    assert!(out.notes.iter().all(|n| !n.starts_with("geodata-not-applied")));
+    assert!(
+        out.notes
+            .iter()
+            .all(|n| !n.starts_with("geodata-not-applied"))
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -327,7 +370,10 @@ fn a_paper_sheet_says_the_geodata_is_for_model_space() {
         "{notes:?}"
     );
     let georeferenced = stored(&dir).is_some_and(|c| c.georeference.is_some());
-    assert!(!georeferenced, "the sheet is in paper units, not the model's");
+    assert!(
+        !georeferenced,
+        "the sheet is in paper units, not the model's"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -336,7 +382,9 @@ fn a_paper_sheet_says_the_geodata_is_for_model_space() {
 #[cfg_attr(miri, ignore)]
 fn geomap_dwg_is_georeferenced_to_utm_10n() {
     let Some(path) = std::env::var_os("LIBVIPRS_GEOMAP_DWG") else {
-        eprintln!("skipped: LIBVIPRS_GEOMAP_DWG is not set (the owner's geomap.dwg is never committed)");
+        eprintln!(
+            "skipped: LIBVIPRS_GEOMAP_DWG is not set (the owner's geomap.dwg is never committed)"
+        );
         return;
     };
     let dir = scratch("geomap");
@@ -353,9 +401,23 @@ fn geomap_dwg_is_georeferenced_to_utm_10n() {
         1e-6,
     );
     // 1000 inches east of the design point is 25.4 m east: the drawing is in inches.
-    let east = at(g.source_to_crs, 5947.450780145971 + 1000.0, -5060.533021019415);
-    near(east, [492_010.393_206_279_55 + 25.4, 5_452_435.282_205_931], 1e-6);
+    let east = at(
+        g.source_to_crs,
+        5947.450780145971 + 1000.0,
+        -5060.533021019415,
+    );
+    near(
+        east,
+        [492_010.393_206_279_55 + 25.4, 5_452_435.282_205_931],
+        1e-6,
+    );
     assert!((c.scale.unwrap().metres_per_source_unit - 0.0254).abs() < 1e-12);
-    assert!(out.notes.iter().all(|n| !n.starts_with("geodata-not-applied")), "{:?}", out.notes);
+    assert!(
+        out.notes
+            .iter()
+            .all(|n| !n.starts_with("geodata-not-applied")),
+        "{:?}",
+        out.notes
+    );
     fs::remove_dir_all(&dir).unwrap();
 }

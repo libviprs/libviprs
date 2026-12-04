@@ -66,12 +66,12 @@ use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_
 use crate::pvec::provider::{
     Annotation, ArrayGrid, AttachmentKind, Availability, BlockRef, ComplexLinetype, DwgProvider,
     EntityCursor, EntityFacts, EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource,
-    ImageFrame, InsertClip, InstancePath, LayerState, LayerStateMask, LayoutId, LayoutKind,
-    LayoutPlot, LayoutState, LinetypeSymbol, NamedLayerState, OleFrame, OlePreview, PatternLine,
-    Point3, ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke, RawEntity,
-    RawGeometry, RawVertex, ShapeFact, SourceColour, SourceFact, SourceLinetype, SourceLineweight,
-    SourceTransform, SymbolContent, TextAnchorV, TextStyleRef, UnderlayFact, UnderlayKind,
-    ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
+    GeodataFact, ImageFrame, InsertClip, InstancePath, LayerState, LayerStateMask, LayoutId,
+    LayoutKind, LayoutPlot, LayoutState, LinetypeSymbol, NamedLayerState, OleFrame, OlePreview,
+    PatternLine, Point3, ProvenanceStub, ProviderCaps, ProviderError, ProxyDrawn, ProxyStroke,
+    RawEntity, RawGeometry, RawVertex, ShapeFact, SourceColour, SourceFact, SourceLinetype,
+    SourceLineweight, SourceTransform, SymbolContent, TextAnchorV, TextStyleRef, UnderlayFact,
+    UnderlayKind, ViewportClip, ViewportEntity, XrefAttachment, z_axis_flip,
 };
 use crate::pvec::units::SourceUnit;
 
@@ -1973,6 +1973,43 @@ impl DwgProvider for AcadrustProvider {
         Some(EntityHyperlink {
             uri: uri?,
             description,
+        })
+    }
+
+    fn geodata(&self) -> Option<GeodataFact> {
+        let model = self.doc.block_records.get("*Model_Space").map(|b| b.handle);
+        let all: Vec<_> = self
+            .doc
+            .objects
+            .values()
+            .filter_map(|o| match o {
+                ObjectType::GeoData(g) => Some(g),
+                _ => None,
+            })
+            .collect();
+        let g = all
+            .iter()
+            .find(|g| Some(g.host_block) == model)
+            .or(all.first())?;
+        let definition = if g.coordinate_system_definition.is_empty() {
+            g.coordinate_system_wkt.clone()
+        } else {
+            g.coordinate_system_definition.clone()
+        };
+        Some(GeodataFact {
+            coordinate_type: g.coordinate_type,
+            design_point: [g.design_point.x, g.design_point.y, g.design_point.z],
+            reference_point: [
+                g.reference_point.x,
+                g.reference_point.y,
+                g.reference_point.z,
+            ],
+            north: [g.north_direction.x, g.north_direction.y],
+            horizontal_unit_scale: g.horizontal_unit_scale,
+            scale_estimation_method: g.scale_estimation_method,
+            user_scale_factor: g.user_scale_factor,
+            sea_level_correction: g.sea_level_correction,
+            definition,
         })
     }
 
