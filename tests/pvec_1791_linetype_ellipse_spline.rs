@@ -174,7 +174,11 @@ fn ellipse_drawing(normal: Vector3) -> Vec<u8> {
         let lt = shape_linetype(doc);
         doc.line_types.add(lt).unwrap();
         // A full ellipse, 50 by 25, about (150, 150).
-        let mut e = Ellipse::from_center_axes(Vector3::new(150.0, 150.0, 0.0), Vector3::new(50.0, 0.0, 0.0), 0.5);
+        let mut e = Ellipse::from_center_axes(
+            Vector3::new(150.0, 150.0, 0.0),
+            Vector3::new(50.0, 0.0, 0.0),
+            0.5,
+        );
         e.normal = normal;
         e.common.linetype = "FENCELINE1".into();
         on_sheet(doc, EntityType::Ellipse(e));
@@ -234,7 +238,9 @@ fn off_ellipse(p: [f64; 2]) -> f64 {
 fn issue_1791_boxes_stand_along_an_ellipse() {
     let (drawn, notes) = shapes_drawn(&ellipse_drawing(Vector3::new(0.0, 0.0, 1.0)), "ell");
     assert!(
-        !notes.iter().any(|n| n.starts_with("linetype-shape-not-drawn")),
+        !notes
+            .iter()
+            .any(|n| n.starts_with("linetype-shape-not-drawn")),
         "{notes:?}"
     );
     // Perimeter of a 50 by 25 ellipse is about 242.2; a box every 20 starting 10 along: 12 boxes
@@ -266,16 +272,27 @@ fn issue_1791_an_ellipse_in_a_tilted_plane_still_says_it_was_not_drawn() {
 fn issue_1791_boxes_stand_along_a_spline_from_its_start() {
     let (drawn, notes) = shapes_drawn(&spline_drawing(false), "spl");
     assert!(
-        !notes.iter().any(|n| n.starts_with("linetype-shape-not-drawn")),
+        !notes
+            .iter()
+            .any(|n| n.starts_with("linetype-shape-not-drawn")),
         "{notes:?}"
     );
     // The curve is longer than its 120 chord, so at least five boxes; the first is 10 along it from
     // (20, 100), up the tangent (30, 40) / 50.
-    assert!(drawn.len() >= 5 * 4 && drawn.len() % 4 == 0, "{}", drawn.len());
-    let first = drawn[..4].iter().flatten().fold([f64::MAX; 2], |m, p| {
-        if p[0] < m[0] { *p } else { m }
-    });
-    assert!((first[0] - 26.0).abs() < 0.6 && (first[1] - 108.0).abs() < 0.6, "{first:?}");
+    assert!(
+        drawn.len() >= 5 * 4 && drawn.len() % 4 == 0,
+        "{}",
+        drawn.len()
+    );
+    let first =
+        drawn[..4]
+            .iter()
+            .flatten()
+            .fold([f64::MAX; 2], |m, p| if p[0] < m[0] { *p } else { m });
+    assert!(
+        (first[0] - 26.0).abs() < 0.6 && (first[1] - 108.0).abs() < 0.6,
+        "{first:?}"
+    );
 }
 
 #[test]
