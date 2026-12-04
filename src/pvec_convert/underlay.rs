@@ -21,20 +21,20 @@
 //!
 //! The page's own clip paths apply too, each under its winding rule. They cut strokes exactly, cut a
 //! fill when the clip is one convex ring (otherwise it is kept, dropped, or left out when the clip
-//! goes through it) and cut a picture pixel by pixel. A form's `/BBox` cuts the strokes and fills
-//! the form paints, not its text or pictures.
+//! goes through it) and cut a picture pixel by pixel. A form's `/BBox` cuts everything the form
+//! paints the same way.
 //!
 //! A run of text a clip leaves wholly inside is drawn, one wholly outside is not, and one a clip
 //! goes through keeps the whole characters that are inside, placed by the advances of the plot's
-//! own font fitted to the run's length. No glyph outline is cut.
+//! own font fitted to the run's length. No glyph outline is cut, and a clip to the shapes of text
+//! (`Tr` 4 to 7) is not applied, which a path painted under one says.
 //!
 //! A fill painted with an axial or radial shading pattern or a tiling pattern becomes flat fills
 //! (bands, or the cell repeated), shaded and clipped like any other, within the caps of
 //! `underlay_paint`. A shading painted with `sh`, a function or mesh shading, a tiling cell that shows
-//! text or a picture and a soft mask are not drawn, and non-zero overlaps are drawn even-odd. A
-//! fill with a pattern the reader does not read keeps the flat colour in force. The plot says
-//! `underlay-content-not-drawn` for all of these and for whatever was left out, a run of text cut
-//! short included.
+//! text or a picture, any other pattern the reader does not read and a soft mask are not drawn, and
+//! non-zero overlaps are drawn even-odd. The plot says `underlay-content-not-drawn` for all of
+//! these and for whatever was left out, a run of text cut short included.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -522,6 +522,21 @@ fn subpaths(segments: &[PdfPathSegment]) -> Vec<(Vec<[f64; 2]>, bool)> {
     out
 }
 
+/// Moves a walk over the forms to `at`, leaving in `open` those painting it. `range` gives a form's
+/// range, `None` past the last form; ranges nest and their starts never go down.
+fn forms_at(
+    range: impl Fn(usize) -> Option<(u64, u64)>,
+    at: u64,
+    open: &mut Vec<usize>,
+    next: &mut usize,
+) {
+    while range(*next).is_some_and(|r| r.0 <= at) {
+        open.push(*next);
+        *next += 1;
+    }
+    open.retain(|&f| range(f).is_some_and(|r| r.1 > at));
+}
+
 /// The strokes, fills, text and pictures of the page `fact` names, read from `dir`. A part whose
 /// choice is off (`texts`, `fills`) is left out and counted as such.
 pub(super) fn draw(
@@ -635,20 +650,25 @@ pub(super) fn draw(
     // Fills and text share one cap. The page's runs of text keep their room, so a fill takes what they
     // leave, and all of it when texts are off.
     let text_room = if texts { page.texts.len() } else { 0 };
-    // The forms painting the entity at hand. Their ranges nest and start in order.
+    // The forms painting the entity at hand.
     let mut open_forms: Vec<usize> = Vec::new();
     let mut next_form = 0;
+    let path_range = |f: usize| {
+        page.form_clips
+            .get(f)
+            .map(|c| (c.first_sequence, c.end_sequence))
+    };
+    // The same ranges as the runs of text and the pictures are counted.
+    let order_range = |f: usize| {
+        page.form_clips
+            .get(f)
+            .map(|c| (c.first_paint_order, c.end_paint_order))
+    };
     'entities: for entity in &page.entities {
         let sequence = entity.provenance.sequence;
-        while page
-            .form_clips
-            .get(next_form)
-            .is_some_and(|f| f.first_sequence <= sequence)
-        {
-            open_forms.push(next_form);
-            next_form += 1;
-        }
-        open_forms.retain(|&f| page.form_clips[f].end_sequence > sequence);
+        forms_at(path_range, sequence, &mut open_forms, &mut next_form);
+        // A clip to the shapes of text is not computed, so what is painted under one is not cut.
+        left_out |= entity.text_clipped && (entity.paint.fill.is_some() || entity.paint.stroke);
         let in_force: Vec<&Region> = entity
             .active_clips
             .iter()
@@ -698,8 +718,9 @@ pub(super) fn draw(
                 }
                 if rings.is_empty() {
                     // Nothing of it is left to fill.
-                } else if entity.soft_masked {
-                    // A soft mask is not evaluated.
+                } else if entity.soft_masked || entity.pattern_unread {
+                    // A soft mask is not evaluated, and a pattern that is not read has no colour
+                    // that would stand for it.
                     left_out = true;
                 } else {
                     // A flat fill is itself, a pattern the flat fills that paint it.
@@ -862,7 +883,14 @@ pub(super) fn draw(
     // The runs of text and the pictures, each with the count of paths painted before it and its
     // place among the two.
     let mut runs: Vec<(u64, u64, Part)> = Vec::new();
+    let (mut open_forms, mut next_form) = (Vec::new(), 0);
     for run in &page.texts {
+        forms_at(
+            order_range,
+            run.paint_order,
+            &mut open_forms,
+            &mut next_form,
+        );
         if !texts {
             left_out = true;
             continue;
@@ -881,6 +909,7 @@ pub(super) fn draw(
             .active_clips
             .iter()
             .filter_map(|s| page_clips.get(s))
+            .chain(open_forms.iter().map(|&f| &form_boxes[f]))
             .map(|r| (r, true))
             .chain(entity_clip.iter().map(|r| (r, !fact.clip_inverted)))
             .collect();
@@ -973,7 +1002,14 @@ pub(super) fn draw(
     }
     let mut pictures: Vec<(u64, u64, Part)> = Vec::new();
     let mut decoded_pixels = 0u64;
+    let (mut open_forms, mut next_form) = (Vec::new(), 0);
     for (index, image) in page.images.iter().enumerate() {
+        forms_at(
+            order_range,
+            image.paint_order,
+            &mut open_forms,
+            &mut next_form,
+        );
         let size = u64::from(image.width.unwrap_or(0)) * u64::from(image.height.unwrap_or(0));
         // A picture over the size of one is refused by the decode below and costs nothing here.
         if pictures.len() >= MAX_PICTURES
@@ -991,13 +1027,15 @@ pub(super) fn draw(
         ]);
         let in_force = || image.active_clips.iter().filter_map(|s| page_clips.get(s));
         // A picture clear of a clip on it is not there to draw.
-        if in_force().any(|r| r.misses(frame)) {
+        let boxes = || open_forms.iter().map(|&f| &form_boxes[f]);
+        if in_force().chain(boxes()).any(|r| r.misses(frame)) {
             continue;
         }
         // The bake tests every row against every edge of a clip, so a clip of many edges takes work.
         let rows = image.height.unwrap_or(0) as usize;
         if !in_force()
             .filter(|r| r.edges > 8)
+            .chain(boxes())
             .all(|r| r.charge(rows, &mut work))
         {
             left_out = true;
@@ -1013,6 +1051,50 @@ pub(super) fn draw(
             }
         };
         decoded_pixels += u64::from(w) * u64::from(h);
+        if !open_forms.is_empty() {
+            // The boxes of the forms around it are convex, so each row of pixels keeps one span:
+            // where the centres of its pixels are inside every box.
+            let boxed: Vec<Vec<[f64; 2]>> = boxes()
+                .map(|r| {
+                    let mut ring = r.rings[0].clone();
+                    if area(&ring) < 0.0 {
+                        ring.reverse();
+                    }
+                    ring
+                })
+                .collect();
+            for (y, row) in rgba.chunks_mut(w as usize * 4).enumerate() {
+                let t = 1.0 - (y as f64 + 0.5) / f64::from(h);
+                let (x0, y0) = (ie + ic * t, iff + id * t);
+                // The span along the row, as fractions of the picture's width.
+                let (mut from, mut to) = (0.0f64, 1.0f64);
+                for ring in &boxed {
+                    for (p, q) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                        let d = [q[0] - p[0], q[1] - p[1]];
+                        // How far inside the edge the row starts, and what it gains to its end.
+                        let at = d[0] * (y0 - p[1]) - d[1] * (x0 - p[0]);
+                        let gain = d[0] * ib - d[1] * ia;
+                        if gain > 0.0 {
+                            from = from.max(-at / gain);
+                        } else if gain < 0.0 {
+                            to = to.min(-at / gain);
+                        } else if at < 0.0 {
+                            to = -1.0;
+                        }
+                    }
+                }
+                for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let s = (x as f64 + 0.5) / f64::from(w);
+                    if s < from || s > to {
+                        px[3] = 0;
+                    }
+                }
+            }
+            // Nothing of it is inside.
+            if rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 0) {
+                continue;
+            }
+        }
         for px in rgba.as_chunks_mut::<4>().0 {
             let [r, g, b] = shade([px[0], px[1], px[2]], fact);
             px[..3].copy_from_slice(&[r, g, b]);
