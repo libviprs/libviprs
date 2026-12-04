@@ -168,6 +168,7 @@ fn issue_1787_a_default_conversion_of_a_sheet_with_no_links_is_unchanged() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // reads files, which Miri isolation blocks
 fn issue_1787_the_changelog_and_the_builder_docs_name_the_default_and_the_opt_out() {
     let changelog = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/CHANGELOG.md")).unwrap();
     let unreleased = changelog.split("## [0.7.0]").next().unwrap();
