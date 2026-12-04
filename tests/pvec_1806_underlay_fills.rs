@@ -21,7 +21,7 @@ use libviprs::pvec::dwg_acadrust::AcadrustProvider;
 use libviprs::pvec::{SourceUnit, ViewProfile};
 use libviprs::pvec_convert::PdfPlot;
 use lopdf::content::Operation;
-use lopdf::{Document, Object};
+use lopdf::{Document, Object, Stream, dictionary};
 
 const SHEET: &str = "Sheet A";
 const PT_PER_MM: f64 = 72.0 / 25.4;
@@ -106,13 +106,25 @@ fn plot_in(
     let fixtures =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/attachments/underlays");
     fs::copy(fixtures.join(page), dir.join(page)).unwrap();
+    plot_dir(&dir, page, texts, fills, model, set)
+}
+
+/// Plots page file `page`, already in `dir`.
+fn plot_dir(
+    dir: &Path,
+    page: &str,
+    texts: bool,
+    fills: bool,
+    model: bool,
+    set: impl FnOnce(&mut Underlay),
+) -> Plotted {
     let bytes = drawing(set, page, model);
     let dest = dir.join("out.pdf");
     let out = PdfPlot::new(CadSource::Bytes(&bytes), &dest)
         .unit(SourceUnit::Millimeters)
         .view_profile(ViewProfile::print_profile(SHEET))
         .layouts([SHEET])
-        .underlays(&dir)
+        .underlays(dir)
         .texts(texts)
         .fills(fills)
         .plot_style_table(PlotStyleTable::identity("own.ctb"))
@@ -548,4 +560,54 @@ fn issue_1806_an_underlay_in_model_space_shows_its_fills_text_and_picture_throug
     assert_eq!(shown(&p.ops), b"Plan");
     assert_eq!(p.ops.iter().filter(|o| o.operator == "Do").count(), 1);
     assert!(!has_note(&p, CONTENT2), "{:?}", p.notes);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn issue_1806_text_that_is_off_takes_no_room_from_the_fills() {
+    // A blue square and 20,000 runs of text, the cap fills and text share. With texts off no run is
+    // drawn, so the square still is.
+    let mut content = String::from("0 0 1 rg 20 20 20 20 re f\n");
+    for i in 0..20_000 {
+        content.push_str(&format!(
+            "BT /F1 3 Tf 1 0 0 1 {} {} Tm (a) Tj ET\n",
+            i % 100,
+            i / 100 % 100
+        ));
+    }
+    let mut doc = Document::with_version("1.5");
+    let pages = doc.new_object_id();
+    let font = doc.add_object(
+        dictionary! {"Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica"},
+    );
+    let contents = doc.add_object(Stream::new(dictionary! {}, content.into_bytes()));
+    let page = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages,
+        "MediaBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+        "Contents" => contents,
+        "Resources" => dictionary! {"Font" => dictionary! {"F1" => font}},
+    });
+    doc.objects.insert(
+        pages,
+        Object::Dictionary(
+            dictionary! {"Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1},
+        ),
+    );
+    let catalog = doc.add_object(dictionary! {"Type" => "Catalog", "Pages" => pages});
+    doc.trailer.set("Root", catalog);
+    let dir = scratch("text-off-cap");
+    doc.save(dir.join("crowd.pdf")).unwrap();
+    let p = plot_dir(&dir, "crowd.pdf", false, true, false, |_| {});
+    assert!(
+        find_fill(&p.ops, [0.0, 0.0, 1.0]).is_some(),
+        "the square is drawn: {:?}",
+        p.notes
+    );
+    assert!(shown(&p.ops).is_empty());
+    assert!(
+        has_note(&p, "underlay-content-not-drawn crowd.pdf"),
+        "{:?}",
+        p.notes
+    );
 }

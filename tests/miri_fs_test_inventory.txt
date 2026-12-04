@@ -2074,6 +2074,7 @@ annotated   not-detected tests/pvec_1795_underlay_contrast.rs::issue_1795_the_fi
 annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_the_fixture_page_draws_its_strokes_and_says_what_it_leaves_out
 annotated   fs-detected  tests/pvec_1806_underlay_fills.rs::issue_1806_a_filled_path_is_filled_in_its_own_colour_at_its_place
 annotated   fs-detected  tests/pvec_1806_underlay_fills.rs::issue_1806_page_text_is_shown_as_text_at_its_place
+annotated   fs-detected  tests/pvec_1806_underlay_fills.rs::issue_1806_text_that_is_off_takes_no_room_from_the_fills
 annotated   fs-detected  tests/pvec_1806_underlay_fills.rs::issue_1806_the_page_image_is_placed_as_a_picture
 annotated   fs-detected  tests/pvec_1806_underlay_fills.rs::issue_1806_fills_follow_contrast_fade_and_monochrome
 annotated   fs-detected  tests/pvec_1806_underlay_fills.rs::issue_1806_text_follows_fade_like_a_stroke
