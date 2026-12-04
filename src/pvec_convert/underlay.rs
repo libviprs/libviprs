@@ -12,28 +12,45 @@
 //! The page's filled paths, text and pictures go through the same routes as the drawing's own
 //! (#1806): a fill becomes a solid hatch (flat colour, even-odd, a Bezier cut into chords), a text
 //! run a text fitted to the run's baseline, a picture a placed raster, each with the colour shaded
-//! the way a stroke's is (monochrome, contrast, then fade; pictures pixel by pixel). The clip cuts a
-//! fill when it is convex and keeps the inside; any other clip keeps a fill it does not touch and
-//! leaves out one it cuts. Text belongs to the clip by where it starts, a picture is cut by it
-//! pixel by pixel. The page's own clip paths, shadings and tiling patterns, soft masks and
-//! non-zero overlaps are not applied: a shading or tiling fill is left out, and the plot says
-//! `underlay-content-not-drawn` for whatever was left out.
+//! the way a stroke's is (monochrome, contrast, then fade; pictures pixel by pixel). The entity's
+//! clip cuts a fill when it is convex and keeps the inside; any other clip keeps a fill it does not
+//! touch and leaves out one it cuts, and a picture is cut by it pixel by pixel.
+//!
+//! The page's own clip paths apply too, each under its winding rule. They cut strokes exactly, cut a
+//! fill when the clip is one convex ring (otherwise it is kept, dropped, or left out when the clip
+//! goes through it) and cut a picture pixel by pixel. A form's `/BBox` cuts the strokes and fills
+//! the form paints, not its text or pictures.
+//!
+//! A run of text a clip leaves wholly inside is drawn, one wholly outside is not, and one a clip
+//! goes through keeps the whole characters that are inside, placed by the advances of the plot's
+//! own font fitted to the run's length. No glyph outline is cut.
+//!
+//! Shadings and tiling patterns, soft masks and non-zero overlaps are not applied: a shading or
+//! tiling fill is left out, and the plot says `underlay-content-not-drawn` for whatever was left
+//! out, a run of text cut short included.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::dwg_image::MAX_FILE_BYTES;
 use crate::cad::plot_files::PlotFileError;
 use crate::cad::support_files::{Lookup, SupportDir};
-use crate::pvec::pdf_image::decode_for_placement;
+use crate::pvec::dwg_acadrust::run_advance;
+use crate::pvec::pdf_image::{PdfImageError, decode_for_placement};
 use crate::pvec::{
-    PdfPathSegment, PdfVectorError, PdfVectorLimits, RawGeometry, RawVertex, UnderlayFact,
-    extract_page_paths_from_bytes, pdf_layers::pdf_manifest,
+    PdfFillRule, PdfPathSegment, PdfVectorError, PdfVectorLimits, RawGeometry, RawVertex,
+    UnderlayFact, extract_page_paths_from_bytes, pdf_layers::pdf_manifest,
 };
 
 /// The most polylines one underlay adds to a sheet.
 const MAX_POLYLINES: usize = 100_000;
 /// The chords a Bezier is cut into.
 const CHORDS: usize = 12;
+/// The most work the page's clips (and the cutting of text) take for one underlay, in points tested
+/// against clip edges. What would take more is left out.
+const MAX_CLIP_WORK: u64 = 50_000_000;
+/// How near, in page points, a point is to a clip's edge to be on it, which counts as inside.
+const ON_EDGE: f64 = 1e-6;
 
 /// Why an underlay's page was not drawn.
 pub(super) enum Refused {
@@ -64,8 +81,8 @@ pub(super) struct Drawn {
     /// The pictures.
     pub pictures: Vec<Picture>,
     /// Something on the page is not drawn: a shading or tiling fill, a fill or text a limit or the
-    /// plot's choice (texts, fills) leaves out, a fill a clip that is not convex cuts, a picture the
-    /// bake refuses.
+    /// plot's choice (texts, fills) leaves out, a fill a clip that is not convex cuts, part of a run
+    /// of text a clip goes through, a picture the bake refuses.
     pub left_out: bool,
 }
 
@@ -83,13 +100,13 @@ pub(super) fn inside(poly: &[[f64; 2]], p: [f64; 2]) -> bool {
     inside
 }
 
-/// The parts of the polyline `points` (closed when `closed`) that are inside `poly`, or outside it when
-/// `keep_inside` is false, each as its own run of points.
+/// The parts of the polyline `points` (closed when `closed`) that `keep` wants, cut where they cross
+/// an edge of `rings` and asked at the middle of each part, each as its own run of points.
 fn clip_polyline(
     points: &[[f64; 2]],
     closed: bool,
-    poly: &[[f64; 2]],
-    keep_inside: bool,
+    rings: &[Vec<[f64; 2]>],
+    mut keep: impl FnMut([f64; 2]) -> bool,
 ) -> Vec<Vec<[f64; 2]>> {
     let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
     let count = if closed {
@@ -101,8 +118,10 @@ fn clip_polyline(
         let (a, b) = (points[i], points[(i + 1) % points.len()]);
         let d = [b[0] - a[0], b[1] - a[1]];
         let mut cuts = vec![0.0, 1.0];
-        for (j, e) in poly.iter().enumerate() {
-            let f = poly[(j + 1) % poly.len()];
+        let edges = rings
+            .iter()
+            .flat_map(|r| r.iter().zip(r.iter().cycle().skip(1)));
+        for (e, f) in edges {
             let g = [f[0] - e[0], f[1] - e[1]];
             let den = d[0] * g[1] - d[1] * g[0];
             if den == 0.0 {
@@ -119,9 +138,16 @@ fn clip_polyline(
             if w[1] - w[0] <= 0.0 {
                 continue;
             }
-            let at = |t: f64| [a[0] + d[0] * t, a[1] + d[1] * t];
+            // The end of the segment as it is, so that the next segment goes on from the same point.
+            let at = |t: f64| {
+                if t == 1.0 {
+                    b
+                } else {
+                    [a[0] + d[0] * t, a[1] + d[1] * t]
+                }
+            };
             let mid = at((w[0] + w[1]) / 2.0);
-            if inside(poly, mid) != keep_inside {
+            if !keep(mid) {
                 continue;
             }
             let (p, q) = (at(w[0]), at(w[1]));
@@ -204,21 +230,209 @@ pub(super) fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> boo
     o(a, b, c) * o(a, b, d) < 0.0 && o(c, d, a) * o(c, d, b) < 0.0
 }
 
-/// Whether the polygon turns one way only.
+/// Whether the polygon turns one way only, and goes round once (a pentagram turns one way and goes
+/// round twice).
 pub(super) fn convex(poly: &[[f64; 2]]) -> bool {
-    let n = poly.len();
-    let mut sign = 0.0f64;
+    let mut corners = poly.to_vec();
+    corners.dedup();
+    if corners.len() > 1 && corners.first() == corners.last() {
+        corners.pop();
+    }
+    let n = corners.len();
+    let (mut sign, mut turned) = (0.0f64, 0.0f64);
     for i in 0..n {
-        let (a, b, c) = (poly[i], poly[(i + 1) % n], poly[(i + 2) % n]);
-        let z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        let (a, b, c) = (corners[i], corners[(i + 1) % n], corners[(i + 2) % n]);
+        let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+        let mut z = u[0] * v[1] - u[1] * v[0];
+        // The chords of a straight Bezier turn by rounding only.
+        if z.abs() <= 1e-9 * u[0].hypot(u[1]) * v[0].hypot(v[1]) {
+            z = 0.0;
+        }
         if z != 0.0 {
-            if sign != 0.0 && z.signum() != sign.signum() {
+            if sign != 0.0 && z.signum() != sign {
                 return false;
             }
-            sign = z;
+            sign = z.signum();
+        }
+        turned += z.atan2(u[0] * v[0] + u[1] * v[1]);
+    }
+    sign == 0.0 || (turned.abs() - std::f64::consts::TAU).abs() < 1e-6
+}
+
+/// `[x0, y0, x1, y1]` around the points, inside out when there are none.
+fn bounds<'a>(points: impl IntoIterator<Item = &'a [f64; 2]>) -> [f64; 4] {
+    let none = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    points.into_iter().fold(none, |b, p| {
+        [
+            b[0].min(p[0]),
+            b[1].min(p[1]),
+            b[2].max(p[0]),
+            b[3].max(p[1]),
+        ]
+    })
+}
+
+/// Whether `p` is within [`ON_EDGE`] of an edge of `rings`.
+fn on_edge(rings: &[Vec<[f64; 2]>], p: [f64; 2]) -> bool {
+    rings.iter().any(|r| {
+        r.iter().zip(r.iter().cycle().skip(1)).any(|(a, b)| {
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let long = d[0] * d[0] + d[1] * d[1];
+            let t = if long > 0.0 {
+                (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / long).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (p[0] - a[0] - d[0] * t).hypot(p[1] - a[1] - d[1] * t) <= ON_EDGE
+        })
+    })
+}
+
+/// Whether `rings` cover `p`, by the even-odd rule or the non-zero one.
+fn covers(rings: &[Vec<[f64; 2]>], p: [f64; 2], even_odd: bool) -> bool {
+    if even_odd {
+        return rings.iter().filter(|r| inside(r, p)).count() % 2 == 1;
+    }
+    let mut winding = 0i64;
+    for r in rings {
+        for (a, b) in r.iter().zip(r.iter().cycle().skip(1)) {
+            if (a[1] > p[1]) != (b[1] > p[1])
+                && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+            {
+                winding += if b[1] > a[1] { 1 } else { -1 };
+            }
         }
     }
-    true
+    winding != 0
+}
+
+/// A clip in force on the page, in page space: its rings under its winding rule. A clip with no
+/// ring that encloses anything leaves nothing.
+struct Region {
+    rings: Vec<Vec<[f64; 2]>>,
+    even_odd: bool,
+    /// One ring that is convex, which cuts a fill exactly.
+    convex: bool,
+    bounds: [f64; 4],
+    edges: usize,
+}
+
+impl Region {
+    fn new(rings: impl IntoIterator<Item = Vec<[f64; 2]>>, even_odd: bool) -> Self {
+        let rings: Vec<Vec<[f64; 2]>> = rings
+            .into_iter()
+            .filter_map(|mut r| {
+                let same = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) <= ON_EDGE;
+                r.dedup_by(|a, b| same(*a, *b));
+                while r.len() > 1 && same(r[0], r[r.len() - 1]) {
+                    r.pop();
+                }
+                let [x0, y0, x1, y1] = bounds(&r);
+                (r.len() >= 3 && x1 - x0 > ON_EDGE && y1 - y0 > ON_EDGE).then_some(r)
+            })
+            .collect();
+        Region {
+            even_odd,
+            convex: rings.len() == 1 && convex(&rings[0]),
+            bounds: bounds(rings.iter().flatten()),
+            edges: rings.iter().map(Vec::len).sum(),
+            rings,
+        }
+    }
+
+    /// Whether `p` is inside the clip or on its edge.
+    fn holds(&self, p: [f64; 2]) -> bool {
+        !self.misses([p[0], p[1], p[0], p[1]])
+            && (on_edge(&self.rings, p) || covers(&self.rings, p, self.even_odd))
+    }
+
+    /// Whether the box `b` is clear of the clip's.
+    fn misses(&self, b: [f64; 4]) -> bool {
+        self.rings.is_empty()
+            || b[0] > self.bounds[2] + ON_EDGE
+            || b[1] > self.bounds[3] + ON_EDGE
+            || b[2] < self.bounds[0] - ON_EDGE
+            || b[3] < self.bounds[1] - ON_EDGE
+    }
+
+    /// Takes the work of testing `points` against this clip out of `work`, false when it is not
+    /// there to take.
+    fn charge(&self, points: usize, work: &mut u64) -> bool {
+        let cost = (points as u64).saturating_mul(self.edges.max(1) as u64);
+        match work.checked_sub(cost) {
+            Some(left) => {
+                *work = left;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Where the closed rings `item` (even-odd) lie: wholly inside the clip, wholly outside it, or
+    /// `None` when its edge goes through them.
+    fn relate(&self, item: &[Vec<[f64; 2]>]) -> Option<bool> {
+        if self.misses(bounds(item.iter().flatten())) {
+            return Some(false);
+        }
+        fn edges(rings: &[Vec<[f64; 2]>]) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + '_ {
+            rings
+                .iter()
+                .flat_map(|r| r.iter().copied().zip(r.iter().copied().cycle().skip(1)))
+        }
+        // How far `p` is to the left of the line a-b.
+        let side = |a: [f64; 2], b: [f64; 2], p: [f64; 2]| {
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let long = d[0].hypot(d[1]);
+            if long > 0.0 {
+                (d[0] * (p[1] - a[1]) - d[1] * (p[0] - a[0])) / long
+            } else {
+                0.0
+            }
+        };
+        let apart = |x: f64, y: f64| (x > ON_EDGE && y < -ON_EDGE) || (x < -ON_EDGE && y > ON_EDGE);
+        let crossed = edges(item).any(|(a, b)| {
+            edges(&self.rings).any(|(c, d)| {
+                apart(side(a, b, c), side(a, b, d)) && apart(side(c, d, a), side(c, d, b))
+            })
+        });
+        // A corner or the middle of an edge of the clip inside the item: the clip runs through it.
+        let through = |p: [f64; 2]| covers(item, p, true) && !on_edge(item, p);
+        if crossed
+            || edges(&self.rings)
+                .any(|(c, d)| through(c) || through([(c[0] + d[0]) / 2.0, (c[1] + d[1]) / 2.0]))
+        {
+            return None;
+        }
+        let (mut within, mut without) = (false, false);
+        for (a, b) in edges(item) {
+            for p in [a, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]] {
+                if !self.holds(p) {
+                    without = true;
+                } else if !on_edge(&self.rings, p) {
+                    within = true;
+                }
+            }
+        }
+        match (within, without) {
+            (true, true) => None,
+            (true, false) => Some(true),
+            (false, true) => Some(false),
+            // All of it on the edge: the middle of the first ring says which side.
+            (false, false) => {
+                let ring = item.first()?;
+                let n = ring.len() as f64;
+                let sum = ring
+                    .iter()
+                    .fold([0.0, 0.0], |s, p| [s[0] + p[0], s[1] + p[1]]);
+                Some(self.holds([sum[0] / n, sum[1] / n]))
+            }
+        }
+    }
 }
 
 /// The ring cut to the convex counter-clockwise polygon `clip` (Sutherland-Hodgman).
@@ -345,6 +559,25 @@ pub(super) fn draw(
         many => many.to_vec(),
     };
     let keeps = |p: [f64; 2]| clip.len() < 3 || inside(&clip, p) != fact.clip_inverted;
+    // The page's own clips, by the sequence of the path that set each, and the boxes of its forms.
+    let page_clips: BTreeMap<u64, Region> = page
+        .entities
+        .iter()
+        .filter_map(|e| {
+            let rule = e.clip?;
+            let rings = subpaths(&e.segments).into_iter().map(|(r, _)| r);
+            Some((
+                e.provenance.sequence,
+                Region::new(rings, rule == PdfFillRule::EvenOdd),
+            ))
+        })
+        .collect();
+    let form_boxes: Vec<Region> = page
+        .form_clips
+        .iter()
+        .map(|f| Region::new([f.corners.to_vec()], false))
+        .collect();
+    let mut work = MAX_CLIP_WORK;
     let mut lines = Vec::new();
     let mut left_out = false;
     let emit = |run: Vec<[f64; 2]>,
@@ -355,7 +588,8 @@ pub(super) fn draw(
             return;
         }
         let pieces: Vec<(Vec<[f64; 2]>, bool)> = if clip.len() >= 3 {
-            clip_polyline(&run, closed, &clip, !fact.clip_inverted)
+            let kept = |mid| inside(&clip, mid) != fact.clip_inverted;
+            clip_polyline(&run, closed, std::slice::from_ref(&clip), kept)
                 .into_iter()
                 .map(|r| (r, false))
                 .collect()
@@ -378,73 +612,128 @@ pub(super) fn draw(
     // Fills and text share one cap. The page's runs of text keep their room, so a fill takes what they
     // leave, and all of it when texts are off.
     let text_room = if texts { page.texts.len() } else { 0 };
+    // The forms painting the entity at hand. Their ranges nest and start in order.
+    let mut open_forms: Vec<usize> = Vec::new();
+    let mut next_form = 0;
     'entities: for entity in &page.entities {
+        let sequence = entity.provenance.sequence;
+        while page
+            .form_clips
+            .get(next_form)
+            .is_some_and(|f| f.first_sequence <= sequence)
+        {
+            open_forms.push(next_form);
+            next_form += 1;
+        }
+        open_forms.retain(|&f| page.form_clips[f].end_sequence > sequence);
+        let in_force: Vec<&Region> = entity
+            .active_clips
+            .iter()
+            .filter_map(|s| page_clips.get(s))
+            .chain(open_forms.iter().map(|&f| &form_boxes[f]))
+            .collect();
         // The fill rule is not read: every fill is drawn even-odd.
         if entity.paint.fill.is_some() {
             if !fills {
                 left_out = true;
-            } else if entity.fill_pattern.is_some() || entity.soft_masked {
-                // A shading or tiling pattern, or a soft mask, is not a flat colour.
-                left_out = true;
-            } else if out_fills.len() + text_room >= MAX_CONTENT {
-                left_out = true;
             } else {
-                let rings: Vec<Vec<[f64; 2]>> = subpaths(&entity.segments)
+                let mut rings: Vec<Vec<[f64; 2]>> = subpaths(&entity.segments)
                     .into_iter()
                     .map(|(r, _)| r)
                     .filter(|r| r.len() >= 3)
                     .collect();
-                let [r, g, b] = shade(entity.fill_colour, fact);
-                let rgba = [r, g, b, entity.fill_alpha];
-                if clip.len() < 3 {
-                    if !rings.is_empty() {
-                        out_fills.push(Fill {
-                            rings: rings
-                                .iter()
-                                .map(|r| r.iter().map(|p| w2(*p)).collect())
-                                .collect(),
-                            rgba,
-                        });
+                // The page's clips first. A convex one cuts the rings; any other keeps or drops
+                // them whole, and a fill it goes through is left out.
+                for region in &in_force {
+                    if rings.is_empty() || region.misses(bounds(rings.iter().flatten())) {
+                        rings.clear();
+                        break;
                     }
-                } else if !fact.clip_inverted && convex(&clip) {
-                    let mut poly = clip.clone();
-                    if area(&poly) < 0.0 {
-                        poly.reverse();
-                    }
-                    let cut: Vec<Vec<[f64; 2]>> = rings
-                        .iter()
-                        .map(|r| cut_ring(r, &poly))
-                        .filter(|r| r.len() >= 3)
-                        .collect();
-                    if !cut.is_empty() {
-                        out_fills.push(Fill {
-                            rings: cut
-                                .iter()
-                                .map(|r| r.iter().map(|p| w2(*p)).collect())
-                                .collect(),
-                            rgba,
-                        });
-                    }
-                } else {
-                    // A clip that is not convex, or that keeps the outside: a fill that the boundary
-                    // does not touch is whole or gone, one it cuts is left out.
-                    let cuts = rings.iter().any(|r| {
-                        (0..r.len()).any(|i| {
-                            let (p, q) = (r[i], r[(i + 1) % r.len()]);
-                            (0..clip.len())
-                                .any(|j| crosses(p, q, clip[j], clip[(j + 1) % clip.len()]))
-                        })
-                    }) || rings.iter().filter(|r| inside(r, clip[0])).count() % 2 == 1;
-                    if cuts {
+                    if !region.charge(rings.iter().map(Vec::len).sum(), &mut work) {
                         left_out = true;
-                    } else if rings.first().is_some_and(|r| keeps(r[0])) {
-                        out_fills.push(Fill {
-                            rings: rings
-                                .iter()
-                                .map(|r| r.iter().map(|p| w2(*p)).collect())
-                                .collect(),
-                            rgba,
-                        });
+                        rings.clear();
+                    } else if region.convex {
+                        let mut poly = region.rings[0].clone();
+                        if area(&poly) < 0.0 {
+                            poly.reverse();
+                        }
+                        rings = rings
+                            .iter()
+                            .map(|r| cut_ring(r, &poly))
+                            .filter(|r| r.len() >= 3 && area(r).abs() > ON_EDGE)
+                            .collect();
+                    } else {
+                        match region.relate(&rings) {
+                            Some(true) => {}
+                            Some(false) => rings.clear(),
+                            None => {
+                                left_out = true;
+                                rings.clear();
+                            }
+                        }
+                    }
+                }
+                if rings.is_empty() {
+                    // Nothing of it is left to fill.
+                } else if entity.fill_pattern.is_some() || entity.soft_masked {
+                    // A shading or tiling pattern, or a soft mask, is not a flat colour.
+                    left_out = true;
+                } else if out_fills.len() + text_room >= MAX_CONTENT {
+                    left_out = true;
+                } else {
+                    let [r, g, b] = shade(entity.fill_colour, fact);
+                    let rgba = [r, g, b, entity.fill_alpha];
+                    if clip.len() < 3 {
+                        if !rings.is_empty() {
+                            out_fills.push(Fill {
+                                rings: rings
+                                    .iter()
+                                    .map(|r| r.iter().map(|p| w2(*p)).collect())
+                                    .collect(),
+                                rgba,
+                            });
+                        }
+                    } else if !fact.clip_inverted && convex(&clip) {
+                        let mut poly = clip.clone();
+                        if area(&poly) < 0.0 {
+                            poly.reverse();
+                        }
+                        let cut: Vec<Vec<[f64; 2]>> = rings
+                            .iter()
+                            .map(|r| cut_ring(r, &poly))
+                            .filter(|r| r.len() >= 3)
+                            .collect();
+                        if !cut.is_empty() {
+                            out_fills.push(Fill {
+                                rings: cut
+                                    .iter()
+                                    .map(|r| r.iter().map(|p| w2(*p)).collect())
+                                    .collect(),
+                                rgba,
+                            });
+                        }
+                    } else {
+                        // A clip that is not convex, or that keeps the outside: a fill that the boundary
+                        // does not touch is whole or gone, one it cuts is left out.
+                        let cuts = rings.iter().any(|r| {
+                            (0..r.len()).any(|i| {
+                                let (p, q) = (r[i], r[(i + 1) % r.len()]);
+                                (0..clip.len())
+                                    .any(|j| crosses(p, q, clip[j], clip[(j + 1) % clip.len()]))
+                            })
+                        }) || rings.iter().filter(|r| inside(r, clip[0])).count() % 2
+                            == 1;
+                        if cuts {
+                            left_out = true;
+                        } else if rings.first().is_some_and(|r| keeps(r[0])) {
+                            out_fills.push(Fill {
+                                rings: rings
+                                    .iter()
+                                    .map(|r| r.iter().map(|p| w2(*p)).collect())
+                                    .collect(),
+                                rgba,
+                            });
+                        }
                     }
                 }
             }
@@ -454,13 +743,56 @@ pub(super) fn draw(
         }
         let rgb = shade(entity.stroke_colour, fact);
         for (run, closed) in subpaths(&entity.segments) {
-            emit(run, closed, rgb, &mut lines);
+            if run.len() < 2 {
+                continue;
+            }
+            let mut pieces = vec![(run, closed)];
+            for region in &in_force {
+                let mut kept: Vec<(Vec<[f64; 2]>, bool)> = Vec::new();
+                for (run, closed) in pieces {
+                    if region.misses(bounds(&run)) {
+                        continue;
+                    }
+                    if !region.charge(run.len(), &mut work) {
+                        left_out = true;
+                        continue;
+                    }
+                    if region.convex && run.iter().all(|p| region.holds(*p)) {
+                        kept.push((run, closed));
+                        continue;
+                    }
+                    let mut spent = false;
+                    let mut parts = clip_polyline(&run, closed, &region.rings, |mid| {
+                        spent |= !region.charge(1, &mut work);
+                        !spent && region.holds(mid)
+                    });
+                    if spent {
+                        left_out = true;
+                    } else if closed
+                        && parts.len() == 1
+                        && parts[0].len() == run.len() + 1
+                        && parts[0].first() == parts[0].last()
+                    {
+                        // A closed run the clip does not cut stays closed.
+                        parts[0].pop();
+                        kept.extend(parts.into_iter().map(|p| (p, true)));
+                    } else {
+                        kept.extend(parts.into_iter().map(|p| (p, false)));
+                    }
+                }
+                pieces = kept;
+            }
+            for (run, closed) in pieces {
+                emit(run, closed, rgb, &mut lines);
+            }
             if lines.len() >= MAX_POLYLINES {
                 break 'entities;
             }
         }
     }
     lines.truncate(MAX_POLYLINES);
+    // The entity's clip as a region, for the text it goes through.
+    let entity_clip = (clip.len() >= 3).then(|| Region::new([clip.clone()], true));
     let mut out_texts: Vec<Text> = Vec::new();
     for run in &page.texts {
         if !texts {
@@ -470,26 +802,105 @@ pub(super) fn draw(
         if run.text.trim().is_empty() {
             continue;
         }
-        // A run belongs to the clip by where it starts.
-        if !keeps(run.start) {
-            continue;
-        }
-        let (s, e) = (w2(run.start), w2(run.end));
         let scale = (a * d - b * c).abs().sqrt();
         let height = run.cap_height * scale;
-        if !(height.is_finite() && height > 0.0) || out_fills.len() + out_texts.len() >= MAX_CONTENT
-        {
+        if !(height.is_finite() && height > 0.0) {
             left_out = true;
             continue;
         }
-        out_texts.push(Text {
-            content: run.text.clone(),
-            at: s,
-            height,
-            rotation: (e[1] - s[1]).atan2(e[0] - s[0]),
-            length: (e[0] - s[0]).hypot(e[1] - s[1]),
-            rgb: shade(run.fill_colour, fact),
-        });
+        // Each clip on the run, and the side of it that is kept.
+        let in_force: Vec<(&Region, bool)> = run
+            .active_clips
+            .iter()
+            .filter_map(|s| page_clips.get(s))
+            .map(|r| (r, true))
+            .chain(entity_clip.iter().map(|r| (r, !fact.clip_inverted)))
+            .collect();
+        let along = [run.end[0] - run.start[0], run.end[1] - run.start[1]];
+        let point = |f: f64| [run.start[0] + along[0] * f, run.start[1] + along[1] * f];
+        let long = along[0].hypot(along[1]);
+        let up = if long > 0.0 {
+            [
+                -along[1] / long * run.cap_height,
+                along[0] / long * run.cap_height,
+            ]
+        } else {
+            [0.0, run.cap_height]
+        };
+        // The box of the run from one fraction of its length to another, baseline to cap height.
+        let boxed = |from: f64, to: f64| {
+            let (p, q) = (point(from), point(to));
+            [vec![
+                p,
+                q,
+                [q[0] + up[0], q[1] + up[1]],
+                [p[0] + up[0], p[1] + up[1]],
+            ]]
+        };
+        let (mut whole, mut gone) = (true, false);
+        for &(region, side) in &in_force {
+            if !region.charge(4, &mut work) {
+                (left_out, gone) = (true, true);
+                break;
+            }
+            match region.relate(&boxed(0.0, 1.0)) {
+                Some(within) if within == side => {}
+                Some(_) => {
+                    gone = true;
+                    break;
+                }
+                None => whole = false,
+            }
+        }
+        if gone {
+            continue;
+        }
+        // The parts drawn, each with where it starts and ends as fractions of the run.
+        let mut parts: Vec<(String, f64, f64)> = Vec::new();
+        if whole {
+            parts.push((run.text.clone(), 0.0, 1.0));
+        } else {
+            // The clip goes through the run: the whole characters on the kept side, placed by the
+            // plot font's advances fitted to the run's length.
+            left_out = true;
+            let total = run_advance(&run.text);
+            let (mut done, mut joins) = (0.0, false);
+            for ch in run.text.chars() {
+                let next = done + run_advance(ch.encode_utf8(&mut [0; 4]));
+                let (from, to) = (done / total, next / total);
+                done = next;
+                let kept = in_force.iter().all(|&(region, side)| {
+                    region.charge(4, &mut work) && region.relate(&boxed(from, to)) == Some(side)
+                });
+                // A space goes on with a part and never starts one.
+                if !kept {
+                    joins = false;
+                } else if joins && let Some(part) = parts.last_mut() {
+                    part.0.push(ch);
+                    if !ch.is_whitespace() {
+                        part.2 = to;
+                    }
+                } else if !ch.is_whitespace() {
+                    parts.push((ch.to_string(), from, to));
+                    joins = true;
+                }
+            }
+        }
+        for (content, from, to) in parts {
+            if out_fills.len() + out_texts.len() >= MAX_CONTENT {
+                left_out = true;
+                break;
+            }
+            let (s, e) = (w2(point(from)), w2(point(to)));
+            out_texts.push(Text {
+                content: content.trim_end().to_owned(),
+                at: s,
+                height,
+                rotation: (e[1] - s[1]).atan2(e[0] - s[0]),
+                length: (e[0] - s[0]).hypot(e[1] - s[1]),
+                rgb: shade(run.fill_colour, fact),
+            });
+        }
     }
     let mut pictures: Vec<Picture> = Vec::new();
     let mut decoded_pixels = 0u64;
@@ -502,16 +913,41 @@ pub(super) fn draw(
             left_out = true;
             continue;
         }
-        let Ok((w, h, mut rgba)) = decode_for_placement(&page, index, MAX_PICTURE_PIXELS) else {
+        let [ia, ib, ic, id, ie, iff] = image.ctm;
+        let frame = bounds(&[
+            [ie, iff],
+            [ie + ia, iff + ib],
+            [ie + ic, iff + id],
+            [ie + ia + ic, iff + ib + id],
+        ]);
+        let in_force = || image.active_clips.iter().filter_map(|s| page_clips.get(s));
+        // A picture clear of a clip on it is not there to draw.
+        if in_force().any(|r| r.misses(frame)) {
+            continue;
+        }
+        // The bake tests every row against every edge of a clip, so a clip of many edges takes work.
+        let rows = image.height.unwrap_or(0) as usize;
+        if !in_force()
+            .filter(|r| r.edges > 8)
+            .all(|r| r.charge(rows, &mut work))
+        {
             left_out = true;
             continue;
+        }
+        let (w, h, mut rgba) = match decode_for_placement(&page, index, MAX_PICTURE_PIXELS) {
+            Ok(decoded) => decoded,
+            // The page's clips leave nothing of it.
+            Err(PdfImageError::FullyClipped) => continue,
+            Err(_) => {
+                left_out = true;
+                continue;
+            }
         };
         decoded_pixels += u64::from(w) * u64::from(h);
         for px in rgba.as_chunks_mut::<4>().0 {
             let [r, g, b] = shade([px[0], px[1], px[2]], fact);
             px[..3].copy_from_slice(&[r, g, b]);
         }
-        let [ia, ib, ic, id, ie, iff] = image.ctm;
         let (wf, hf) = (f64::from(w), f64::from(h));
         let lin = |p: [f64; 2]| [a * p[0] + c * p[1], b * p[0] + d * p[1]];
         let (ux, vy) = (lin([ia / wf, ib / wf]), lin([ic / hf, id / hf]));
