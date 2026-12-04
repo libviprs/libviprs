@@ -1769,6 +1769,15 @@ impl DwgProvider for AcadrustProvider {
         if shaded {
             notes.push(format!("viewport-shadeplot-not-applied {layout}"));
         }
+        // A map picture (#1742) is not drawn: its picture is not read from any drawing. The reader
+        // hands over either the class object or, for an entity of that class, an unknown entity.
+        if self.doc.objects.values().any(|o| {
+            matches!(o, ObjectType::ClassObject(o) if matches!(o.data, ClassObjectData::GeoMapImage(_)))
+        }) || self.doc.entities().any(|e| {
+            matches!(e, EntityType::Unknown(u) if u.dxf_name.eq_ignore_ascii_case("GEOMAPIMAGE"))
+        }) {
+            notes.push("geomap-image-not-drawn".to_owned());
+        }
         notes
     }
 

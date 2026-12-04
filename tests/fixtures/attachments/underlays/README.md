@@ -9,6 +9,9 @@ Written by ../generate.py (ezdxf, fixed metadata). Do not edit by hand: rerun th
 | underlay-page-001.pdf | one page, 100 x 100 pt, a box and a diagonal |
 | underlay-page-002.pdf | one page, 100 x 100 pt: red box, blue filled square, text, a 2 x 2 image, a green line in the optional content layer Notes |
 | underlay-page-003.pdf | one page, 100 x 100 pt: an even-odd square with a hole, a Bezier circle, a rectangle filled and stroked, a shading pattern fill, a 2 x 2 image turned a quarter, text turned a quarter |
+| underlay-page-004.pdf | one page, 100 x 100 pt: rectangle, triangle and L shaped clip paths over strokes, fills and a run of text, a form with a box, a picture outside its clip |
+| underlay-page-005.pdf | one page, 100 x 100 pt: an axial shading fill, a radial shading fill, a coloured tiling fill and an uncoloured tiling fill |
+| underlay-page-006.pdf | one page, 100 x 100 pt: fills, strokes, a picture, a white mask and text over each other, for the paint order |
 | underlay-pdf-001.dxf | PDF underlay, page 1 |
 | underlay-pdf-clip-001.dxf | PDF underlay with a rectangular clip |
 | underlay-pdf-content-001.dxf | page 002 with strokes, a fill, an image, text and optional content, default contrast and fade |

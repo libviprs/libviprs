@@ -216,6 +216,7 @@ pub mod mosaicing;
 pub mod nifti;
 pub mod observe;
 pub mod pdf;
+pub(crate) mod pdf_guard;
 pub mod pixel;
 pub mod planner;
 pub mod pmtiles;

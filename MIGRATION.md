@@ -765,6 +765,14 @@ Annotation::Text {
 
 `oblique` is 0.0 for upright text and for MTEXT. A plot clamps it to 85 degrees either way, as AutoCAD does, and only an SHX run uses it; the embedded TrueType face draws upright as before.
 
+## The PDF page reader's records gain fields
+
+This one is for a crate that builds or destructures what `pvec::pdf_vector` and `pvec::pdf_text` hand back (issue #1742). These types aren't `#[non_exhaustive]`, so a struct literal, or a pattern without `..`, has to name the new fields:
+
+- `PdfPathEntity::pattern_unread` (`false` for a fill whose pattern is read, or that has none)
+- `PdfTextRun::paint_order` and `PdfImagePlacement::paint_order` (one counter over runs and pictures)
+- `PdfFormClip::first_paint_order` and `end_paint_order` (the runs and pictures inside the form's box)
+
 ## `WriteConfig` gains `producer_version`, so struct literals stop compiling
 
 This one is for a crate that writes PVEC through `pvec::writer::write_geometry` and builds its `WriteConfig` with a struct literal (issue #1805). `WriteConfig` is not `#[non_exhaustive]`, so the literal needs the new field:

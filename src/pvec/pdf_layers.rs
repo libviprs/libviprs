@@ -11,6 +11,7 @@ use lopdf::content::Content;
 use lopdf::{Dictionary, Document, IncrementalDocument, Object, ObjectId};
 use thiserror::Error;
 
+use super::pdf_vector::{PdfVectorError, PdfVectorLimits, stream_bytes};
 use crate::pdf::{page_rotation_of, page_visible_box};
 
 /// One page of the document.
@@ -478,14 +479,33 @@ fn walk_order(
 }
 
 /// Marked-content spans, forms and annotations that name an OCG or an OCMD, by target, as
-/// authored: a form shared by two pages is counted once.
+/// authored: a form shared by two pages is counted once. The content it decodes for this is
+/// bounded for the whole file by [`PdfVectorLimits::max_content_bytes`]'s default, and what is
+/// past it, or fails to decode, counts nothing.
 fn count_spans(doc: &Document) -> BTreeMap<ObjectId, u32> {
     struct Counter<'a> {
         doc: &'a Document,
         counts: BTreeMap<ObjectId, u32>,
         seen: BTreeSet<ObjectId>,
+        /// The decoded bytes the scan may spend on the file, and what it has spent.
+        limits: PdfVectorLimits,
+        used: u64,
     }
     impl Counter<'_> {
+        /// One content stream decoded under what is left of the file's budget. `None`, not
+        /// read, when it does not fit or a filter fails. A stream that does not fit spends the
+        /// rest, so naming it again costs nothing.
+        fn decode(&mut self, stream: &lopdf::Stream) -> Option<Vec<u8>> {
+            match stream_bytes(stream, 0, &self.limits, &mut self.used) {
+                Ok(bytes) => Some(bytes),
+                Err(PdfVectorError::ContentBytesExceeded { .. }) => {
+                    self.used = self.limits.max_content_bytes;
+                    None
+                }
+                Err(_) => None,
+            }
+        }
+
         fn bump(&mut self, o: Option<&Object>) {
             if let Some(Object::Reference(id)) = o {
                 *self.counts.entry(*id).or_insert(0) += 1;
@@ -536,10 +556,9 @@ fn count_spans(doc: &Document) -> BTreeMap<ObjectId, u32> {
                                 .ok()
                                 .and_then(|r| deref(doc, r))
                                 .and_then(|r| r.as_dict().ok());
-                            let data = form
-                                .decompressed_content()
-                                .unwrap_or_else(|_| form.content.clone());
-                            self.stream(&data, own.or(resources), depth + 1);
+                            if let Some(data) = self.decode(form) {
+                                self.stream(&data, own.or(resources), depth + 1);
+                            }
                         }
                     }
                     _ => {}
@@ -552,13 +571,28 @@ fn count_spans(doc: &Document) -> BTreeMap<ObjectId, u32> {
         doc,
         counts: BTreeMap::new(),
         seen: BTreeSet::new(),
+        limits: PdfVectorLimits::default(),
+        used: 0,
     };
     for page_id in doc.get_pages().into_values() {
         let resources = doc.get_page_resources(page_id).ok().and_then(|(r, ids)| {
             r.or_else(|| ids.first().and_then(|i| doc.get_dictionary(*i).ok()))
         });
-        if let Ok(bytes) = doc.get_page_content(page_id) {
-            c.stream(&bytes, resources, 0);
+        // The page's streams one at a time, since `get_page_content` inflates them without a
+        // bound. A page with one that is not read is not scanned.
+        let mut content = Vec::new();
+        let read = doc.get_page_contents(page_id).into_iter().all(|id| {
+            let Ok(stream) = doc.get_object(id).and_then(Object::as_stream) else {
+                return true;
+            };
+            c.decode(stream).is_some_and(|bytes| {
+                content.extend_from_slice(&bytes);
+                content.push(b'\n');
+                true
+            })
+        });
+        if read {
+            c.stream(&content, resources, 0);
         }
         if let Ok(annots) = doc.get_page_annotations(page_id) {
             for a in annots {
@@ -570,6 +604,9 @@ fn count_spans(doc: &Document) -> BTreeMap<ObjectId, u32> {
 }
 
 fn load(bytes: &[u8]) -> Result<Document, PdfLayersError> {
+    crate::pdf_guard::check(bytes).map_err(|limit| {
+        PdfLayersError::Read(crate::pdf::PdfError::DecompressionLimitExceeded { limit }.to_string())
+    })?;
     let doc = Document::load_mem(bytes).map_err(|e| PdfLayersError::Read(e.to_string()))?;
     if doc.is_encrypted() {
         return Err(PdfLayersError::Encrypted);

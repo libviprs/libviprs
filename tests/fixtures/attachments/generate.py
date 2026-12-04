@@ -283,6 +283,121 @@ def pdf_fills():
 write_bytes("underlays", "underlay-page-003.pdf", pdf_fills(), "one page, 100 x 100 pt: an even-odd square with a hole, a Bezier circle, a rectangle filled and stroked, a shading pattern fill, a 2 x 2 image turned a quarter, text turned a quarter")
 
 
+def pdf_clips():
+    """A 100 x 100 pt page of clip paths (#1742): a rectangle clip over a red stroke, blue fills and a run of text that crosses its right edge, a triangle clip over a brown fill, an L shaped clip over two green strokes and two fills, a form whose box cuts a purple stroke and a grey fill, and a picture wholly outside its clip."""
+    stream = (
+        b"q 10 10 30 30 re W n\n"
+        b"1 0 0 RG 0 20 m 100 20 l S\n"
+        b"0 0 1 rg 25 25 30 30 re f 5 80 4 4 re f\n"
+        b"0 0 0 rg BT /F1 6 Tf 20 12 Td (WWWWiiii) Tj ET\n"
+        b"Q\n"
+        b"q 60 10 m 90 10 l 75 40 l h W n 0.8 0.4 0 rg 55 5 40 20 re f Q\n"
+        b"q 10 50 m 40 50 l 40 65 l 25 65 l 25 90 l 10 90 l h W n\n"
+        b"0 0.6 0 RG 0 60 m 100 60 l S 0 80 m 100 80 l S\n"
+        b"1 0 1 rg 12 52 8 8 re f 0 1 1 rg 30 70 8 8 re f\n"
+        b"Q\n"
+        b"/Fm1 Do\n"
+        b"q 0 0 5 5 re W n 20 0 0 20 70 20 cm /Im1 Do Q\n"
+    )
+    form = b"0.5 0 0.5 RG 0 55 m 100 55 l S 0.4 0.4 0.4 rg 50 70 20 25 re f"
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R /Fm1 7 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n" + bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]) + b"\nendstream",
+        b"<< /Type /XObject /Subtype /Form /BBox [60 50 90 80] /Length %d >>\nstream\n" % len(form) + form + b"\nendstream",
+    ]
+    out = b"%PDF-1.5\n"
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+write_bytes("underlays", "underlay-page-004.pdf", pdf_clips(), "one page, 100 x 100 pt: rectangle, triangle and L shaped clip paths over strokes, fills and a run of text, a form with a box, a picture outside its clip")
+
+
+def pdf_patterns():
+    """A 100 x 100 pt page of pattern fills (#1742): an axial shading, a radial shading, a coloured tiling of red squares and an uncoloured tiling of diagonals painted teal."""
+    stream = (
+        b"/Pattern cs /Ax scn 5 55 40 40 re f\n"
+        b"/Pattern cs /Ra scn 55 55 40 40 re f\n"
+        b"/Pattern cs /Dots scn 5 5 40 40 re f\n"
+        b"/Tint cs 0 0.6 0.6 /Hatch scn 55 5 40 40 re f\n"
+    )
+    dots = b"1 0 0 rg 2 2 4 4 re f\n"
+    hatch = b"1 w 0 0 m 8 8 l S\n"
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /ColorSpace << /Tint [/Pattern /DeviceRGB] >> /Pattern << /Ax 5 0 R /Ra 6 0 R /Dots 7 0 R /Hatch 8 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+        b"<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [5 0 45 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >>",
+        b"<< /PatternType 2 /Shading << /ShadingType 3 /ColorSpace /DeviceRGB /Coords [75 75 0 75 75 20] /Extend [false true] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 1 0] /C1 [0 0.4 0] /N 1 >> >> >>",
+        b"<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >> /Length %d >>\nstream\n" % len(dots) + dots + b"endstream",
+        b"<< /Type /Pattern /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 8 8] /XStep 8 /YStep 8 /Resources << >> /Length %d >>\nstream\n" % len(hatch) + hatch + b"endstream",
+    ]
+    out = b"%PDF-1.5\n"
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+write_bytes("underlays", "underlay-page-005.pdf", pdf_patterns(), "one page, 100 x 100 pt: an axial shading fill, a radial shading fill, a coloured tiling fill and an uncoloured tiling fill")
+
+
+def pdf_order():
+    """A 100 x 100 pt page whose paint order matters (#1742): two overlapping fills, a stroke over them, a picture, a white mask over both, text on the mask, a rectangle filled and stroked, a stroke after it and a fill over that."""
+    stream = (
+        b"0 0 1 rg 10 10 40 40 re f\n"
+        b"0 1 0 rg 20 20 40 40 re f\n"
+        b"1 0 0 RG 0 30 m 100 30 l S\n"
+        b"q 20 0 0 20 30 20 cm /Im1 Do Q\n"
+        b"1 1 1 rg 25 25 30 10 re f\n"
+        b"BT /F1 8 Tf 0 0 0 rg 28 28 Td (Mask) Tj ET\n"
+        b"1 0 1 rg 0.4 0 0 RG 60 60 30 30 re B\n"
+        b"0 1 1 RG 0 75 m 100 75 l S\n"
+        b"1 1 0 rg 80 70 15 10 re f\n"
+    )
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n" + bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]) + b"\nendstream",
+    ]
+    out = b"%PDF-1.5\n"
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+write_bytes("underlays", "underlay-page-006.pdf", pdf_order(), "one page, 100 x 100 pt: fills, strokes, a picture, a white mask and text over each other, for the paint order")
+
+
 def underlay_attrs_doc(name, note, pdf="underlay-page-002.pdf", **attrs):
     doc = new()
     frame(doc)

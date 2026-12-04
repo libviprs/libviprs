@@ -6,7 +6,7 @@
 //! has more primitives or points than PVec's stream 25 holds is not read (`None`), and the caller
 //! keeps the flat fill colour and counts it.
 
-use super::pdf_vector::PdfFillRule;
+use super::pdf_vector::{PdfFillRule, PdfVectorLimits, stream_bytes};
 use lopdf::content::Content;
 use lopdf::{Document, Object};
 
@@ -123,9 +123,13 @@ pub(crate) fn read_tiling(doc: &Document, pattern: &Object, base: [f64; 6]) -> O
         None if dict.has(b"Matrix") => return None,
         None => base,
     };
-    let bytes = stream
-        .decompressed_content()
-        .unwrap_or_else(|_| stream.content.clone());
+    // A cell holds a few hundred paths, so a stream past 1 MiB is not one this reads. One that
+    // is over, or whose filters fail, is not read: the caller counts it.
+    let limits = PdfVectorLimits {
+        max_content_bytes: 1 << 20,
+        ..PdfVectorLimits::default()
+    };
+    let bytes = stream_bytes(stream, 0, &limits, &mut 0).ok()?;
     let primitives = read_cell(&Content::decode(&bytes).ok()?.operations)?;
     (!primitives.is_empty()).then_some(PdfTiling {
         coloured,
