@@ -1,8 +1,9 @@
 //! Issue #1793: a compiled SHX has one size cap whether it is read as a font or as a shape file.
 //!
-//! Fonts were capped at 16 MiB and shape files at 8 MiB, so one `.shx` could draw text and fail as a
-//! SHAPE. The files here are real shapes files padded with trailing bytes past the last glyph.
-//! Needs `--features pvec-convert`.
+//! The SHX reader of acadrust refuses a file over 8 MiB, while the font cap here was 16 MiB and the
+//! shape cap 8 MiB, so a 9 MiB file was `plot-file-unreadable` as a font and `plot-file-unrecognised`
+//! as a shape file, and neither said it was too large. The cap is now one named constant for both,
+//! and a TrueType face keeps its 16 MiB. Needs `--features pvec-convert`.
 
 #![cfg(feature = "pvec-convert")]
 
@@ -15,6 +16,9 @@ use acadrust::tables::TextStyle;
 use acadrust::types::{Handle, Vector3};
 use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
+use libviprs::cad::plot_files::{
+    load_shx_font,
+};
 use libviprs::pvec::dwg_acadrust::AcadrustProvider;
 use libviprs::pvec::{SourceUnit, ViewProfile};
 use libviprs::pvec_convert::PdfPlot;
@@ -142,11 +146,35 @@ fn segments(ops: &[lopdf::content::Operation]) -> Vec<[[f64; 2]; 2]> {
     out
 }
 
-fn fonts_dir(tag: &str, padded_to: usize) -> PathBuf {
+const MIB: usize = 1 << 20;
+
+/// A shapes 1.0 file with the box as shape 1 and `fillers` more shapes of 4000 bytes each, which the
+/// reader accepts (a shape may hold 4096) and which make the file as large as a real one.
+fn shx_with_fillers(fillers: usize) -> Vec<u8> {
+    let count = u16::try_from(fillers + 1).unwrap();
+    let mut v = b"AutoCAD-86 shapes 1.0\r\n\x1a".to_vec();
+    for n in [1u16, count, count] {
+        v.extend_from_slice(&n.to_le_bytes());
+    }
+    let mut glyphs: Vec<Vec<u8>> = vec![[b"BOX\0".as_slice(), &[0x20, 0x24, 0x28, 0x2C, 0]].concat()];
+    for _ in 0..fillers {
+        let mut g = b"F\0".to_vec();
+        g.resize(4000, 0);
+        glyphs.push(g);
+    }
+    for (n, g) in glyphs.iter().enumerate() {
+        v.extend_from_slice(&(n as u16 + 1).to_le_bytes());
+        v.extend_from_slice(&(g.len() as u16).to_le_bytes());
+    }
+    for g in &glyphs {
+        v.extend_from_slice(g);
+    }
+    v
+}
+
+fn fonts_dir(tag: &str, file: &[u8]) -> PathBuf {
     let d = scratch(&format!("{tag}-fonts"));
-    let mut f = box_shx();
-    f.resize(padded_to, 0);
-    fs::write(d.join("ltypeshp.shx"), f).unwrap();
+    fs::write(d.join("ltypeshp.shx"), file).unwrap();
     d
 }
 
@@ -165,35 +193,13 @@ fn shape_drawing() -> Vec<u8> {
     })
 }
 
-const MIB: usize = 1 << 20;
-
 #[test]
 #[cfg_attr(miri, ignore)]
-fn issue_1793_a_9_mib_shape_file_draws_as_a_shape() {
-    // Under the font cap of 16 MiB and over the old shape cap of 8 MiB.
-    let fonts = fonts_dir("nine", 9 * MIB);
+fn issue_1793_a_9_mib_shx_is_too_large_as_a_shape_file_and_says_so() {
+    let big = shx_with_fillers(2300);
+    assert!(big.len() > 8 * MIB && big.len() < 16 * MIB, "{}", big.len());
+    let fonts = fonts_dir("nine", &big);
     let p = plot("nine", &shape_drawing(), Some(&fonts));
-    assert_eq!(segments(&p.ops).len(), 4, "{:?}", p.notes);
-    assert!(
-        !p.notes.iter().any(|n| n.starts_with("plot-file-too-large")),
-        "{:?}",
-        p.notes
-    );
-}
-
-#[test]
-#[cfg_attr(miri, ignore)]
-fn issue_1793_a_file_at_the_font_cap_draws_as_a_shape() {
-    let fonts = fonts_dir("cap", 16 * MIB);
-    let p = plot("cap", &shape_drawing(), Some(&fonts));
-    assert_eq!(segments(&p.ops).len(), 4, "{:?}", p.notes);
-}
-
-#[test]
-#[cfg_attr(miri, ignore)]
-fn issue_1793_a_file_over_the_cap_is_refused_as_a_shape_with_the_note() {
-    let fonts = fonts_dir("over", 16 * MIB + 1);
-    let p = plot("over", &shape_drawing(), Some(&fonts));
     assert!(segments(&p.ops).is_empty());
     assert!(
         p.notes.iter().any(|n| n == "plot-file-too-large ltypeshp.shx"),
@@ -203,13 +209,18 @@ fn issue_1793_a_file_over_the_cap_is_refused_as_a_shape_with_the_note() {
 }
 
 #[test]
-fn issue_1793_the_caps_are_one_definition_and_say_so() {
-    use libviprs::cad::plot_files::{MAX_PLOT_FONT_BYTES, MAX_PLOT_FONTS};
-    assert_eq!(MAX_PLOT_FONT_BYTES, 16 * MIB);
-    assert_eq!(MAX_PLOT_FONTS, 64);
-    let doc = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cad/plot_files.rs")).unwrap();
-    assert!(
-        doc.contains("shape files") && doc.contains("128 MiB"),
-        "the cap docs name the shape files and the 128 MiB total"
-    );
+fn issue_1793_a_9_mib_shx_is_too_large_as_a_font_and_says_so() {
+    let err = load_shx_font(&shx_with_fillers(2300)).unwrap_err();
+    assert_eq!(err.code(), "plot-file-too-large");
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1793_a_7_mib_shx_still_draws_as_a_shape_and_loads_as_a_font() {
+    let ok = shx_with_fillers(1900);
+    assert!(ok.len() > 7 * MIB && ok.len() < 8 * MIB, "{}", ok.len());
+    assert!(load_shx_font(&ok).is_ok());
+    let fonts = fonts_dir("seven", &ok);
+    let p = plot("seven", &shape_drawing(), Some(&fonts));
+    assert_eq!(segments(&p.ops).len(), 4, "{:?}", p.notes);
 }
