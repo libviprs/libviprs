@@ -816,6 +816,9 @@ pub struct ImageFrame {
     pub transparent: bool,
     /// Whether the definition says the file is loaded; an unloaded one is not drawn (#1742).
     pub loaded: bool,
+    /// IMAGEFRAME, from the drawing's RASTERVARIABLES object: 0 no frame, 1 frame shown and plotted,
+    /// 2 shown on screen only. A drawing with no such object reads 0 (#1794).
+    pub frame_mode: u8,
 }
 
 /// What a drawing's GEODATA says (#1785): where a point of the drawing sits on the earth, as the
