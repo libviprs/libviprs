@@ -10,8 +10,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use acadrust::entities::{Underlay, UnderlayDefinition, UnderlayType};
-use acadrust::objects::ObjectType;
+use acadrust::entities::{RasterImage, Underlay, UnderlayDefinition, UnderlayType};
+use acadrust::objects::{ImageDefinition, ObjectType};
 use acadrust::plot_style::PlotStyleTable;
 use acadrust::types::{Vector2, Vector3};
 use acadrust::{CadDocument, DwgWriter, EntityType};
@@ -672,4 +672,103 @@ fn n1742b_clipping_against_a_huge_path_stops_at_its_budget_and_says_so() {
             .flat_map(|(s, _)| s)
             .all(|q| q[0] > 54.9 && q[0] < 145.1)
     );
+}
+
+/// The matrix of each picture placed, as its width, height and lower left corner in mm.
+fn placed(ops: &[Operation]) -> Vec<[f64; 4]> {
+    let mut cm = [0.0; 4];
+    let mut out = Vec::new();
+    for o in ops {
+        match o.operator.as_str() {
+            "cm" => cm = [0, 3, 4, 5].map(|i| real(&o.operands[i]) / PT_PER_MM),
+            "Do" => out.push(cm),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Nothing is stroked or filled.
+fn no_linework(ops: &[Operation]) -> bool {
+    !ops.iter().any(|o| {
+        matches!(
+            o.operator.as_str(),
+            "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "Tj"
+        )
+    })
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn n1742b_a_sheet_that_holds_only_an_underlay_picture_plots_it() {
+    let p = plot_page("only-picture", "20 0 0 20 60 60 cm /Im1 Do", |_| {});
+    let got = placed(&p.ops);
+    assert!(
+        got.len() == 1
+            && got[0]
+                .iter()
+                .zip([20.0, 20.0, 110.0, 110.0])
+                .all(|(g, w)| near(*g, w)),
+        "{got:?} {:?}",
+        p.notes
+    );
+    assert!(no_linework(&p.ops), "{:?}", p.ops);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn n1742b_a_sheet_that_holds_only_an_image_plots_it() {
+    let dir = scratch("only-image");
+    image::RgbImage::from_pixel(4, 4, image::Rgb([200, 0, 0]))
+        .save(dir.join("logo.png"))
+        .unwrap();
+    let mut doc = CadDocument::new();
+    let layout = doc.add_layout(SHEET).expect("layout");
+    let Some(ObjectType::Layout(l)) = doc.objects.get_mut(&layout) else {
+        panic!("the layout object");
+    };
+    l.paper_size = "ISO_A3_(420.00_x_297.00_MM)".into();
+    l.paper_width = 420.0;
+    l.paper_height = 297.0;
+    l.plot_paper_units = 1;
+    l.plot_type = 5;
+    l.plot_scale_numerator = 1.0;
+    l.plot_scale_denominator = 1.0;
+    let mut def = ImageDefinition::new("logo.png");
+    def.handle = doc.allocate_handle();
+    def.size_in_pixels = (4, 4);
+    def.is_loaded = true;
+    let handle = def.handle;
+    doc.objects.insert(handle, ObjectType::ImageDefinition(def));
+    let mut picture = RasterImage::new("logo.png", Vector3::new(100.0, 120.0, 0.0), 4.0, 4.0);
+    picture.u_vector = Vector3::new(10.0, 0.0, 0.0);
+    picture.v_vector = Vector3::new(0.0, 5.0, 0.0);
+    picture.definition_handle = Some(handle);
+    doc.add_entity_to_layout(EntityType::RasterImage(picture), SHEET)
+        .expect("image");
+    let bytes = DwgWriter::write_to_vec(&doc).expect("write");
+    let dest = dir.join("out.pdf");
+    let out = PdfPlot::new(CadSource::Bytes(&bytes), &dest)
+        .unit(SourceUnit::Millimeters)
+        .view_profile(ViewProfile::print_profile(SHEET))
+        .layouts([SHEET])
+        .images(&dir)
+        .convert_with::<AcadrustProvider>()
+        .unwrap_or_else(|e| panic!("the sheet plots: {e:?}"));
+    let pdf = Document::load(&dest).unwrap();
+    let ops = pdf
+        .get_and_decode_page_content(pdf.get_pages()[&1])
+        .unwrap()
+        .operations;
+    let got = placed(&ops);
+    assert!(
+        got.len() == 1
+            && got[0]
+                .iter()
+                .zip([40.0, 20.0, 100.0, 120.0])
+                .all(|(g, w)| near(*g, w)),
+        "{got:?} {:?}",
+        out.notes
+    );
+    assert!(no_linework(&ops), "{ops:?}");
 }
