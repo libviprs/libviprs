@@ -1566,16 +1566,18 @@ impl DwgProvider for AcadrustProvider {
                 .definition_handle
                 .and_then(|h| self.doc.objects.get(&h))
                 .is_none_or(|o| !matches!(o, ObjectType::ImageDefinition(d) if !d.is_loaded)),
-            // IMAGEFRAME is stored on the RASTERVARIABLES object, not in the header (#1794).
+            // IMAGEFRAME is stored on the RASTERVARIABLES object, not in the header (#1794). The
+            // objects table is a hash map, so with more than one the lowest handle decides.
             frame_mode: self
                 .doc
                 .objects
-                .values()
-                .find_map(|o| match o {
-                    ObjectType::RasterVariables(v) => Some(v.display_image_frame.clamp(0, 2) as u8),
+                .iter()
+                .filter_map(|(h, o)| match o {
+                    ObjectType::RasterVariables(v) => Some((h.value(), v.display_image_frame)),
                     _ => None,
                 })
-                .unwrap_or(0),
+                .min_by_key(|(h, _)| *h)
+                .map_or(0, |(_, mode)| mode.clamp(0, 2) as u8),
         })
     }
 
