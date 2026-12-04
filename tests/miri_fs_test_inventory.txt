@@ -2054,4 +2054,5 @@ annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_contra
 annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_contrast_is_applied_after_monochrome
 annotated   not-detected tests/pvec_1795_underlay_contrast.rs::issue_1795_the_fixture_dxf_files_carry_contrast_and_fade
 annotated   fs-detected  tests/pvec_1795_underlay_contrast.rs::issue_1795_the_fixture_page_draws_its_strokes_and_says_what_it_leaves_out
+annotated   fs-detected  tests/pvec_1794_imageframe.rs::issue_1794_two_raster_variables_objects_resolve_to_the_lowest_handle_every_run
 annotated   not-detected tests/pvec_1794_imageframe.rs::issue_1794_the_fixture_files_carry_the_variable_in_raster_variables
