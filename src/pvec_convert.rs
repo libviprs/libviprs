@@ -332,6 +332,7 @@ pub struct PvecConversion<'a> {
     view_profile: ViewProfile,
     unit: Option<SourceUnit>,
     leaves: Option<LeafConfig>,
+    producer_version: Option<&'static str>,
     spill: Option<SpillConfig>,
     cancel: CancelToken,
     gate: Gate,
@@ -479,6 +480,7 @@ impl<'a> PvecConversion<'a> {
             view_profile: ViewProfile::default_profile(),
             unit: None,
             leaves: None,
+            producer_version: None,
             spill: None,
             cancel: CancelToken::new(),
             gate: Gate::of(ConversionProfile::Default),
@@ -741,6 +743,15 @@ impl<'a> PvecConversion<'a> {
     #[must_use]
     pub fn unit(mut self, unit: SourceUnit) -> Self {
         self.unit = Some(unit);
+        self
+    }
+
+    /// Record `version` as the manifest's `producer_version` instead of this crate's version, so a
+    /// gate that hashes artifacts survives a version bump (#1805). Nothing else changes.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn producer_version(mut self, version: &'static str) -> Self {
+        self.producer_version = Some(version);
         self
     }
 
@@ -4002,6 +4013,7 @@ impl<'a> PvecConversion<'a> {
         let Self {
             dest,
             leaves,
+            producer_version,
             spill,
             cancel,
             gate,
@@ -4076,7 +4088,11 @@ impl<'a> PvecConversion<'a> {
             report.sheet = sheet.clone();
             Ok((report, fidelity))
         };
-        let config = WriteConfig { unit, leaves };
+        let config = WriteConfig {
+            unit,
+            leaves,
+            producer_version,
+        };
         // The manifest box takes in every placed raster too, so a logo past the linework is inside it.
         let open_area = rasters.iter().fold(area, |acc, r| {
             let [x0, y0, x1, y1] = r.visible_box.map(f64::from);

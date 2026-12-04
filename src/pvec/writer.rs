@@ -85,6 +85,10 @@ pub struct WriteConfig {
     pub unit: SourceUnit,
     /// Lay a spatial directory and Tier 0 blocks into the artifact. `None` writes a plain file.
     pub leaves: Option<LeafConfig>,
+    /// The `producer_version` the manifest records. `None` writes this crate's version. A gate that
+    /// hashes artifacts pins it so a version bump does not move every digest (#1805).
+    #[doc(hidden)]
+    pub producer_version: Option<&'static str>,
 }
 
 /// An artifact and what went into it.
@@ -224,7 +228,10 @@ fn prepare<'a>(
             },
             capabilities: Vec::new(),
             producer_id: "libviprs".to_owned(),
-            producer_version: env!("CARGO_PKG_VERSION").to_owned(),
+            producer_version: config
+                .producer_version
+                .unwrap_or(env!("CARGO_PKG_VERSION"))
+                .to_owned(),
         };
         let mut writer = match config.leaves {
             Some(l) => PvecWriter::new_indexed(manifest, l.cell_capacity, l.tier0_max_error),

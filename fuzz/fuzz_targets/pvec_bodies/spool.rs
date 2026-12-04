@@ -115,6 +115,7 @@ fn decode(data: &[u8]) -> AResult<Outcome> {
             cell_capacity: 8,
             tier0_max_error: Some(0.05),
         }),
+        producer_version: None,
     };
     let memory = write_geometry(
         &config,

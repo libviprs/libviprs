@@ -67,6 +67,7 @@ fn config() -> WriteConfig {
     WriteConfig {
         unit: SourceUnit::Millimeters,
         leaves: None,
+        producer_version: None,
     }
 }
 
