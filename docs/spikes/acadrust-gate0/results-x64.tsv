@@ -1,5 +1,5 @@
-# acadrust e2dd6aa6ddb74ae42279f1d705614c76e1222654
-# libviprs 0a20205cf4c4032bc524c365a9886267ecb2c696 (AcadrustProvider over acadrust, release build, example dwg_gate0)
+# acadrust 61bfc1c6ed6b9284f64df1b682ac29dab4082c80
+# libviprs 3f2cb09634eaefc5ca4097a16783a615af448a9c (AcadrustProvider over acadrust, release build, example dwg_gate0)
 # host MARS, native x86_64, rust:1.99.1-bookworm, one process per file
 # corpus ACadSharp samples at d7dc111023477d8a9fffc2153139459c95b4f345 (MIT); tier A AutoCAD-authored, B and S ACadSharp-writer
 file	tier	source	sha256	version	open	layers	layouts	blocks	model_entities	entities_all_scopes	unmapped	unmapped_classes	reread_identical	error
