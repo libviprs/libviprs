@@ -51,7 +51,7 @@ page and the pin moving with it.
 
 | baseline | sha256 |
 |---|---|
-| `tests/fixtures/pvec_bench_corpus.json` | `6bd38fd6ce42eeb7dc772ee1f8405a3788488d3d5726db104d13be12f3dcbd57` |
+| `tests/fixtures/pvec_bench_corpus.json` | `75b6d435f11a47c8408872b5c903700246b025d0be2e37f140719c894454ef58` |
 | `tests/fixtures/pvec_bench_baseline.json` | `84afe74abb0efebab67c58797e699dd2e77d10616019d2bcde08c291cafb5022` |
 | `tests/fixtures/pvec_corpus_baseline.json` | `6bd4c944688bc202c886ac31bf5d18a009d53e7e9f3f56e34c81c25fcb5c509e` |
 
