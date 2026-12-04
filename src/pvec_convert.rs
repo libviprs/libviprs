@@ -508,7 +508,7 @@ impl<'a> PvecConversion<'a> {
             underlays: None,
             arc_sides: false,
             ole_previews: false,
-            hyperlinks: false,
+            hyperlinks: true,
         }
     }
 
@@ -517,7 +517,7 @@ impl<'a> PvecConversion<'a> {
     /// caller that also writes them itself (the PDF plot does, #1750). Only `http`, `https` and `mailto` links
     /// are kept, a relative one is joined to the drawing's HYPERLINKBASE when that is a web address, a
     /// URI is at most 2048 bytes and a sheet keeps at most 10,000 links. Every refusal is a note on
-    /// the sheet (`hyperlink-refused <scheme>`, `hyperlinks-capped <n>`). Off by default; it needs the
+    /// the sheet (`hyperlink-refused <scheme>`, `hyperlinks-capped <n>`). On by default; `hyperlinks(false)` switches it off. It needs the
     /// component streams, which are what say which written entities an entity became.
     #[must_use]
     pub fn hyperlinks(mut self, on: bool) -> Self {
