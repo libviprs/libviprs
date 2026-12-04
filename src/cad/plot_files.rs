@@ -222,12 +222,21 @@ fn inflation_within_bound(bytes: &[u8]) -> Result<(), PlotFileError> {
     Ok(())
 }
 
-/// The most bytes one font file may have: 16 MiB (#1744).
+/// The most bytes one font file may have: 16 MiB (#1744). A TrueType face is held to this. A compiled
+/// SHX is held to the smaller [`MAX_PLOT_SHX_BYTES`], which is all the SHX reader takes.
 pub const MAX_PLOT_FONT_BYTES: usize = 16 << 20;
-/// The most distinct font files a plot looks up (#1744).
+/// The most bytes one compiled SHX may have, as a font or as a shape file (a SHAPE, or a shape element
+/// of a complex linetype, #1751): 8 MiB, which is the SHX reader's own limit. A file over it is
+/// `plot-file-too-large` either way, since one `.shx` is often both (#1793). The shape reader also
+/// stops at 128 MiB of shape files in one conversion.
+pub const MAX_PLOT_SHX_BYTES: usize = 8 << 20;
+/// The most distinct font files a plot looks up, and the most shape files it reads: 64 each (#1744, #1793).
 pub const MAX_PLOT_FONTS: usize = 64;
 
-/// A compiled SHX font read from bytes the caller holds (#1744), bounded by [`MAX_PLOT_FONT_BYTES`]
+#[cfg(feature = "dwg-acadrust")]
+const _: () = assert!(MAX_PLOT_SHX_BYTES == acadrust::shx::MAX_FILE_BYTES);
+
+/// A compiled SHX font read from bytes the caller holds (#1744), bounded by [`MAX_PLOT_SHX_BYTES`]
 /// and the reader's own glyph and stroke limits.
 ///
 /// # Errors
@@ -235,7 +244,7 @@ pub const MAX_PLOT_FONTS: usize = 64;
 /// `plot-file-too-large`, or `plot-file-unreadable` with the reader's reason.
 #[cfg(feature = "dwg-acadrust")]
 pub fn load_shx_font(bytes: &[u8]) -> Result<acadrust::shx::ShxFont, PlotFileError> {
-    if bytes.len() > MAX_PLOT_FONT_BYTES {
+    if bytes.len() > MAX_PLOT_SHX_BYTES {
         return Err(PlotFileError::TooLarge(bytes.len()));
     }
     acadrust::shx::ShxFont::parse(bytes).map_err(|e| PlotFileError::Unreadable(e.to_string()))

@@ -17,7 +17,7 @@ use acadrust::types::{Handle, Vector3};
 use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
 use libviprs::cad::plot_files::{
-    load_shx_font,
+    MAX_PLOT_FONT_BYTES, MAX_PLOT_FONTS, MAX_PLOT_SHX_BYTES, load_shx_font,
 };
 use libviprs::pvec::dwg_acadrust::AcadrustProvider;
 use libviprs::pvec::{SourceUnit, ViewProfile};
@@ -33,20 +33,6 @@ fn scratch(tag: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d
-}
-
-/// A compiled shapes 1.0 file with one shape, number 1 named BOX: a square two units on a side.
-fn box_shx() -> Vec<u8> {
-    let mut glyph = b"BOX\0".to_vec();
-    glyph.extend_from_slice(&[0x20, 0x24, 0x28, 0x2C, 0]);
-    let mut v = b"AutoCAD-86 shapes 1.0\r\n\x1a".to_vec();
-    for n in [1u16, 1, 1] {
-        v.extend_from_slice(&n.to_le_bytes());
-    }
-    v.extend_from_slice(&1u16.to_le_bytes());
-    v.extend_from_slice(&(glyph.len() as u16).to_le_bytes());
-    v.extend_from_slice(&glyph);
-    v
 }
 
 /// A drawing on a 1:1 A3 sheet. `build` adds what the test is about.
@@ -223,4 +209,16 @@ fn issue_1793_a_7_mib_shx_still_draws_as_a_shape_and_loads_as_a_font() {
     let fonts = fonts_dir("seven", &ok);
     let p = plot("seven", &shape_drawing(), Some(&fonts));
     assert_eq!(segments(&p.ops).len(), 4, "{:?}", p.notes);
+}
+
+#[test]
+fn issue_1793_the_caps_are_named_once_and_documented() {
+    assert_eq!(MAX_PLOT_SHX_BYTES, 8 * MIB);
+    assert_eq!(MAX_PLOT_SHX_BYTES, acadrust::shx::MAX_FILE_BYTES);
+    assert_eq!(MAX_PLOT_FONT_BYTES, 16 * MIB);
+    assert_eq!(MAX_PLOT_FONTS, 64);
+    let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cad/plot_files.rs")).unwrap();
+    for needle in ["MAX_PLOT_SHX_BYTES", "shape file", "128 MiB"] {
+        assert!(src.contains(needle), "plot_files.rs documents {needle}");
+    }
 }
