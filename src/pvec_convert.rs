@@ -62,6 +62,7 @@ mod calibration;
 mod capability;
 mod dwg_image;
 mod fonts;
+mod geodata;
 mod georef;
 mod hyperlink;
 mod layouts;
@@ -316,6 +317,9 @@ pub struct PvecConversionOutput {
     /// The kept hyperlinks of the entities, in drawing order (#1750). Empty unless
     /// [`PvecConversion::hyperlinks`] is on and the component streams are.
     pub links: Vec<EntityLink>,
+    /// What the conversion says about the drawing as a whole, in the notes vocabulary of the sheet
+    /// report (#1785): `geodata-not-applied <reason>`.
+    pub notes: Vec<String>,
     /// The sheet as a PNG, when [`PvecConversion::thumbnail`] asked for one (#1629).
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub thumbnail: Option<Vec<u8>>,
@@ -1541,6 +1545,22 @@ impl<'a> PvecConversion<'a> {
                 per_unit,
             });
         }
+        // The drawing's GEODATA is the calibration of a model-space conversion the caller gave no
+        // calibration for (#1785). A paper sheet is in paper units, so it only says so.
+        let mut geodata = None;
+        let mut geodata_notes: Vec<String> = Vec::new();
+        if caller_calibration.is_none()
+            && let Some(fact) = provider.geodata()
+        {
+            if layout.kind == LayoutKind::Paper {
+                geodata_notes.push("geodata-not-applied paper-sheet".into());
+            } else {
+                match geodata::calibration(&fact) {
+                    Ok(c) => geodata = Some(c),
+                    Err(why) => geodata_notes.push(format!("geodata-not-applied {why}")),
+                }
+            }
+        }
         let source_name = match *source {
             CadSource::Path(p) => p.display().to_string(),
             CadSource::Bytes(_) => "(bytes)".to_owned(),
@@ -2050,6 +2070,7 @@ impl<'a> PvecConversion<'a> {
             .expect("the xref note is not poisoned")
             .notes
             .clone();
+        picture_notes.extend(geodata_notes.iter().cloned());
         for note in underlay_notes {
             if !picture_notes.contains(&note) {
                 picture_notes.push(note);
@@ -3921,6 +3942,8 @@ impl<'a> PvecConversion<'a> {
                 rasters: raster_rank,
             }),
             sheet,
+            geodata,
+            notes: geodata_notes,
         })
     }
 
@@ -3970,6 +3993,8 @@ impl<'a> PvecConversion<'a> {
             rasters,
             paint,
             sheet,
+            geodata,
+            notes: geodata_notes,
         } = self.classify(provider, Some(unit))?;
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_width = self.thumbnail_width;
@@ -3996,7 +4021,7 @@ impl<'a> PvecConversion<'a> {
                 calibration.or(s.calibration),
                 Some(s.summary),
             ),
-            None => (unit, None, calibration, None),
+            None => (unit, None, calibration.or(geodata), None),
         };
         let tell = |event: EngineEvent| {
             if let Some(o) = &observer {
@@ -4434,6 +4459,7 @@ impl<'a> PvecConversion<'a> {
             text_faces: text_faces.into_inner(),
             hatch_backgrounds: hatch_backgrounds.into_inner(),
             links: written_links.into_inner(),
+            notes: geodata_notes,
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
         })
@@ -4489,6 +4515,10 @@ struct Classified {
     paint: Option<PaintRanks>,
     /// The paper sheet, for a paper layout under the print profile.
     sheet: Option<Sheet>,
+    /// The calibration the drawing's GEODATA gives a model-space conversion (#1785).
+    geodata: Option<Calibration>,
+    /// What the conversion says of the drawing as a whole, for the output's notes (#1785).
+    notes: Vec<String>,
 }
 
 /// Where each thing written comes in the drawing's draw order (#1747): a rank per entity id and one

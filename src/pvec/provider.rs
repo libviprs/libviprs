@@ -818,6 +818,31 @@ pub struct ImageFrame {
     pub loaded: bool,
 }
 
+/// What a drawing's GEODATA says (#1785): where a point of the drawing sits on the earth, as the
+/// object stores it. Nothing here is checked; the conversion decides whether it can place it.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct GeodataFact {
+    /// The coordinate type: 0 unknown, 1 local grid, 2 projected grid, 3 geographic.
+    pub coordinate_type: i16,
+    /// The point in the drawing's coordinates (WCS) that the reference point names.
+    pub design_point: [f64; 3],
+    /// The same point in the CRS: easting and northing, or longitude and latitude.
+    pub reference_point: [f64; 3],
+    /// The direction of grid north in the drawing.
+    pub north: [f64; 2],
+    /// Metres per drawing unit.
+    pub horizontal_unit_scale: f64,
+    /// How the scale was estimated: 1 none, 2 user specified, 3 grid scale factor, 4 prismoidal.
+    pub scale_estimation_method: i32,
+    /// The user specified scale factor.
+    pub user_scale_factor: f64,
+    /// Whether sea level correction is on.
+    pub sea_level_correction: bool,
+    /// The coordinate system definition as the drawing stores it: MapGuide XML or WKT.
+    pub definition: String,
+}
+
 /// Which file format an underlay is (#1742).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnderlayKind {
@@ -1772,6 +1797,12 @@ pub trait DwgProvider {
     /// the caller said where the image files are. The default has none.
     fn image_frame(&self, handle: ItemHandle) -> Option<ImageFrame> {
         let _ = handle;
+        None
+    }
+
+    /// The drawing's GEODATA, the one on model space when there are several, or `None` (#1785). The
+    /// default has none.
+    fn geodata(&self) -> Option<GeodataFact> {
         None
     }
 

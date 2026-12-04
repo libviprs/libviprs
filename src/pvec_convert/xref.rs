@@ -653,6 +653,10 @@ impl<P: DwgProvider> DwgProvider for XrefProvider<P> {
         self.host.hyperlink(handle)
     }
 
+    fn geodata(&self) -> Option<crate::pvec::GeodataFact> {
+        self.host.geodata()
+    }
+
     fn hyperlink_base(&self) -> String {
         self.host.hyperlink_base()
     }
