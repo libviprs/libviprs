@@ -3312,9 +3312,9 @@ impl<'a> PvecConversion<'a> {
                                     .flatten()
                                     .and_then(|h| provider.text_background(h))
                                     .and_then(|(scale, colour)| {
-                                        // Without a plot style table the plot is monochrome, and a
-                                        // black box would hide its own text.
-                                        let paper = colour.is_none() || table.is_none();
+                                        // In a monochrome plot a black box would hide its own
+                                        // text. An STB plot is not one (#1740).
+                                        let paper = colour.is_none() || self.monochrome;
                                         mask_here = true;
                                         mask_paper = paper;
                                         text_mask(&a, scale, colour.filter(|_| !paper))
@@ -3342,10 +3342,10 @@ impl<'a> PvecConversion<'a> {
                                             elevation: *elevation,
                                             normal: *normal,
                                             pattern: None,
-                                            rgba: if table.is_some() {
-                                                colour
-                                            } else {
+                                            rgba: if self.monochrome {
                                                 0xFFFF_FFFF
+                                            } else {
+                                                colour
                                             },
                                             unread_loops: 0,
                                             pattern_lines: Vec::new(),
