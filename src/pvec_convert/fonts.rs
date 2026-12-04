@@ -28,6 +28,11 @@ pub struct TextFace {
     pub anchor: f64,
     /// The width the layout gave the run, in the sheet's unit.
     pub width: f64,
+    /// The width factor the text was laid out with (1.0 for none), which stretches an SHX run's
+    /// strokes and advance (#1790).
+    pub width_factor: f64,
+    /// The oblique angle in radians, which slants an SHX run's strokes about the baseline (#1790).
+    pub oblique: f64,
 }
 
 /// What a text is set in.

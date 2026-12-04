@@ -228,6 +228,7 @@ fn drawn(handle: u64) -> Option<Annotation> {
         content: s.into(),
         normal: [0.0, 0.0, 1.0],
         width_factor: 1.0,
+        oblique: 0.0,
         anchor: (0.0, TextAnchorV::Baseline),
         fit: None,
         block_width: 0.0,

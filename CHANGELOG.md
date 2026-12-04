@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **`Annotation::Text` gains a field, `oblique`** (issue #1790). It carries the slant in radians (0.0 for upright text and for MTEXT), so an SHX run is sheared like the TEXT or ATTDEF it comes from. `Annotation` is `#[non_exhaustive]` but its variants are not, so a downstream provider that builds `Annotation::Text { .. }` with a struct literal, or matches it without `..`, stops compiling until it adds `oblique: 0.0` (or the entity's oblique angle). See "`Annotation::Text` gains `oblique`" in MIGRATION.md.
+
 ### Changed
 
 - **Hyperlinks are on by default for a PVEC conversion** (issue #1787). `PvecConversion::new` now starts with hyperlinks on, as `PdfPlot` already did, so a conversion with the component streams writes each linked entity's address as an `entity_link` record (capability 28) and a refused address is a `hyperlink-refused <scheme>` note, with no call needed. **Behaviour change:** a PVEC of a drawing that carries `PE_URL` links gains stream 28 and those notes. `hyperlinks(false)` is the opt-out, on both `PvecConversion` and `PdfPlot`. Tests in `tests/pvec_1787_hyperlinks_default.rs`.

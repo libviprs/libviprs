@@ -999,6 +999,12 @@ annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_the_width
 annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_the_width_takes_the_scale_of_the_block_it_is_drawn_through
 annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_the_width_takes_the_scale_of_the_viewport_it_is_seen_through
 annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_a_hostile_polyline_finishes_fast_and_stays_under_the_point_cap
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_a_factor_of_one_and_no_slant_draw_what_they_always_did
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_a_width_factor_of_a_half_halves_them
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_a_width_factor_of_two_doubles_the_glyphs_and_their_advance
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_an_oblique_angle_past_85_degrees_is_clamped
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_an_oblique_angle_slants_the_up_stroke_about_the_baseline
+annotated   fs-detected  tests/pvec_1790_shx_width_oblique.rs::issue_1790_width_factor_and_oblique_together_widen_the_slant
 annotated   fs-detected  tests/pvec_1793_support_file_caps.rs::issue_1793_a_7_mib_shx_still_draws_as_a_shape_and_loads_as_a_font
 annotated   fs-detected  tests/pvec_1793_support_file_caps.rs::issue_1793_a_9_mib_shx_is_too_large_as_a_shape_file_and_says_so
 annotated   fs-detected  tests/pvec_1793_support_file_caps.rs::issue_1793_the_caps_are_named_once_and_documented

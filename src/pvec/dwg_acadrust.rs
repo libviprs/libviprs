@@ -1960,6 +1960,7 @@ impl DwgProvider for AcadrustProvider {
                 content: t.content.clone(),
                 normal: [0.0, 0.0, 1.0],
                 width_factor: t.width_factor,
+                oblique: 0.0,
                 anchor: (0.0, TextAnchorV::Baseline),
                 fit: None,
                 block_width: 0.0,
@@ -2160,8 +2161,9 @@ impl DwgProvider for AcadrustProvider {
                     V::Middle => 2,
                     V::Top => 3,
                 };
-                let (at, lay) =
+                let (at, mut lay) =
                     Layout::justified(t.insertion_point, t.alignment_point, h, v, t.width_factor);
+                lay.oblique = t.oblique_angle;
                 text(
                     at,
                     t.height,
@@ -2217,6 +2219,7 @@ impl DwgProvider for AcadrustProvider {
                     decode_escapes(&display_text(&c.text_string).text),
                     Layout {
                         width_factor: 1.0,
+                        oblique: 0.0,
                         anchor: (across, TextAnchorV::Top),
                         fit: None,
                         block_width: c.text_width,
@@ -2519,6 +2522,7 @@ fn text(
         } else {
             1.0
         },
+        oblique: lay.oblique,
         anchor: lay.anchor,
         fit: lay.fit,
         block_width: if lay.block_width > 0.0 && lay.block_width.is_finite() {
@@ -2537,6 +2541,8 @@ fn text(
 /// The part of a text's stored fields that places and spreads it.
 struct Layout {
     width_factor: f64,
+    /// The slant in radians.
+    oblique: f64,
     anchor: (f64, TextAnchorV),
     fit: Option<(f64, bool)>,
     block_width: f64,
@@ -2548,6 +2554,7 @@ impl Layout {
     const fn plain() -> Self {
         Self {
             width_factor: 1.0,
+            oblique: 0.0,
             anchor: (0.0, TextAnchorV::Baseline),
             fit: None,
             block_width: 0.0,
@@ -2598,13 +2605,15 @@ impl Layout {
 
     /// What an attribute definition says, as [`Layout::justified`] reads a TEXT.
     fn of_attdef(a: &acr::entities::AttributeDefinition) -> (acr::Vector3, Self) {
-        Self::justified(
+        let (at, mut lay) = Self::justified(
             a.insertion_point,
             Some(a.alignment_point),
             a.horizontal_alignment.to_value(),
             a.vertical_alignment.to_value(),
             a.width_factor,
-        )
+        );
+        lay.oblique = a.oblique_angle;
+        (at, lay)
     }
 
     /// What an MTEXT says: its attachment point (71), reference width and line spacing.
@@ -2622,6 +2631,7 @@ impl Layout {
         };
         Self {
             width_factor: 1.0,
+            oblique: 0.0,
             anchor: (across, down),
             fit: None,
             block_width: m.rectangle_width,
