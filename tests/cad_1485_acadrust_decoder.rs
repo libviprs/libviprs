@@ -274,8 +274,8 @@ fn acadsharp_is_not_built_unless_asked_for() {
 
 /// The ACadSharp adapter's answers on `sample_AC1018.dwg` are in `cad_1030_acadsharp_decoder.rs`:
 /// 90 lines, 25 polylines, 3 arcs, 15 circles, 1 ellipse, 2 splines, 8 polygons, 70 texts.
-/// Dimensions are drawn from their blocks here, hatches cross as polygons, and multileaders,
-/// leaders, tolerances and block attributes cross as lines and text. What is still short of the
+/// Dimensions and tables are drawn from their blocks here, hatches cross as polygons, and
+/// multileaders, leaders, tolerances and block attributes cross as lines and text. What is still short of the
 /// ACadSharp adapter is named in `the_sample_names_what_it_still_does_not_draw`.
 #[test]
 #[cfg_attr(miri, ignore)]
@@ -287,17 +287,18 @@ fn the_sample_agrees_with_the_acadsharp_adapter_where_the_entities_are_supported
     assert_eq!(c.get(PrimitiveKind::Ellipse), 1);
     assert_eq!(c.get(PrimitiveKind::Spline), 2);
     // The ACadSharp adapter's 8 are the hatch loops. This reader also fills the sample's 2D
-    // SOLIDs (#1034), each of which is one more polygon.
+    // SOLIDs (#1034), each of which is one more polygon, one of them in a table's block.
     assert_eq!(
         c.get(PrimitiveKind::Polygon),
-        8 + 13,
+        8 + 14,
         "one per hatch loop and per SOLID"
     );
-    // 86 before #1523. The adapter's 90 has the 3DFACE's edges in it; this reader also draws
-    // the sample's 3D polylines as lines, so it ends above the adapter on lines.
-    assert_eq!(c.get(PrimitiveKind::Line), 94, "lines: {c:?}");
-    assert_eq!(c.get(PrimitiveKind::Circle), 12, "circles: {c:?}");
-    assert_eq!(c.get(PrimitiveKind::Text), 67, "texts: {c:?}");
+    // 86 before #1523, 94 before the two tables were drawn from their blocks (#1748), which
+    // also took the circles from 12 and the texts from 67. The adapter's 90 has the 3DFACE's
+    // edges in it; this reader also draws the sample's 3D polylines as lines.
+    assert_eq!(c.get(PrimitiveKind::Line), 123, "lines: {c:?}");
+    assert_eq!(c.get(PrimitiveKind::Circle), 15, "circles: {c:?}");
+    assert_eq!(c.get(PrimitiveKind::Text), 87, "texts: {c:?}");
 }
 
 #[test]
@@ -324,7 +325,6 @@ fn the_sample_names_what_it_still_does_not_draw() {
         "WIPEOUT",
         "IMAGE",
         "PDFUNDERLAY",
-        "ACAD_TABLE",
     ] {
         assert!(said(class), "{class} is not drawn and was not reported");
         assert!(
@@ -345,6 +345,7 @@ fn the_sample_names_what_it_still_does_not_draw() {
         "LEADER",
         "TOLERANCE",
         "DIMENSION",
+        "ACAD_TABLE",
     ] {
         assert!(!said(class), "{class} is drawn and should not be reported");
     }
@@ -386,7 +387,7 @@ fn a_hatch_loop_or_a_solid_is_a_polygon_that_knows_its_entity() {
             _ => None,
         })
         .collect();
-    assert_eq!(polygons.len(), 8 + 13);
+    assert_eq!(polygons.len(), 8 + 14);
     assert!(polygons.iter().all(|g| g.vertices().len() >= 3));
     assert!(polygons.iter().all(|g| g.origin().item_handle().is_some()));
 }
