@@ -200,10 +200,11 @@ fn issue_1787_a_default_conversion_of_a_sheet_with_no_links_is_unchanged() {
 fn issue_1787_the_changelog_and_the_builder_docs_name_the_default_and_the_opt_out() {
     let changelog =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/CHANGELOG.md")).unwrap();
-    let unreleased = changelog.split("## [0.7.0]").next().unwrap();
+    // The notes since 0.6.1: the 0.7.0 section, and Unreleased above it once there is one.
+    let unreleased = changelog.split("## [0.6.1]").next().unwrap();
     assert!(
         unreleased.contains("#1787") && unreleased.contains("hyperlinks(false)"),
-        "the Unreleased section says what changed and the opt-out"
+        "the notes since 0.6.1 say what changed and the opt-out"
     );
     let builder =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/pvec_convert.rs"))
