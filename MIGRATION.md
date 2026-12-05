@@ -721,6 +721,10 @@ MediaBox of a cropped page. `/UserUnit` is still not applied, since the render
 ignores it. The MediaBox itself is no longer lost when it sits on the `/Pages`
 node: that case used to report 0x0.
 
+# Migrating from libviprs 0.6 to 0.7.0
+
+0.7.0 was cut once on 2026-11-25 and never tagged or published, so the breaking changes that landed after that cut ship in the same release. Everything below is new to anyone coming from 0.6.1.
+
 ## `Annotation::Fill` gains `pattern_lines`, so struct literals and exhaustive patterns stop compiling
 
 This one is for a crate that implements `DwgProvider::annotation` or matches `Annotation::Fill` (issue #1670). `Annotation` is `#[non_exhaustive]` but its variants are not, on purpose, for the reason `TileFormat` gives above: the compile error is the feature. A struct literal now needs the new field, and a pattern that names every field needs it or `..`:
@@ -739,9 +743,6 @@ Annotation::Fill {
 
 `pattern_lines` is empty for a solid fill and for a provider that does not read a hatch's pattern; a plot then draws a pattern hatch as nothing, as before. `PvecConversionOutput` also gains `hatch_patterns`, which only matters to code that builds one with a struct literal. `PdfPlot` gained builder options and the new face of its text, none of which changes a call that compiled.
 
-# Migrating from libviprs 0.7 to 0.8.0
-
-The next release is 0.8.0 because of the two struct changes below. Nothing else in it changes a call that compiled.
 
 ## `Annotation::Text` gains `oblique`, so struct literals and exhaustive patterns stop compiling
 
