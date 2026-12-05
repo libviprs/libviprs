@@ -723,7 +723,7 @@ node: that case used to report 0x0.
 
 # Migrating from libviprs 0.6 to 0.7.0
 
-0.7.0 was cut once on 2026-11-25 and never tagged or published, so the breaking changes that landed after that cut ship in the same release. Everything below is new to anyone coming from 0.6.1.
+0.7.0 was cut once on 2026-11-25 and never tagged or published, so the breaking changes that landed after that cut go out in the same release. The types these sections change (`Annotation`, `PvecConversionOutput`, the PDF page reader's records and `WriteConfig`) are all new since 0.6.1, so code written against the 0.6.1 crate does not hit any of them; the notes are for code that built against `main` by git revision in between. What a 0.6.1 build does pick up is `dwg-acadrust` as a default feature, and `default-features = false` turns it off again.
 
 ## `Annotation::Fill` gains `pattern_lines`, so struct literals and exhaustive patterns stop compiling
 
@@ -742,7 +742,6 @@ Annotation::Fill {
 ```
 
 `pattern_lines` is empty for a solid fill and for a provider that does not read a hatch's pattern; a plot then draws a pattern hatch as nothing, as before. `PvecConversionOutput` also gains `hatch_patterns`, which only matters to code that builds one with a struct literal. `PdfPlot` gained builder options and the new face of its text, none of which changes a call that compiled.
-
 
 ## `Annotation::Text` gains `oblique`, so struct literals and exhaustive patterns stop compiling
 
