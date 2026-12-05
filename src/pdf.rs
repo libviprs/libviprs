@@ -44,7 +44,7 @@ pub enum PdfError {
     #[error("pdfium error: {0}")]
     Pdfium(String),
     #[error(
-        "budget exceeded: worst-case strip {strip_bytes} bytes > budget {budget_bytes} bytes (at DPI {dpi})"
+        "budget exceeded: worst-case allocation {strip_bytes} bytes (a strip, or the whole page for a cached source) > budget {budget_bytes} bytes (at DPI {dpi})"
     )]
     BudgetExceeded {
         strip_bytes: u64,
@@ -534,7 +534,7 @@ pub fn pdf_info_with_password(path: &Path, password: &str) -> Result<PdfInfo, Pd
     // Open first so a missing/unreadable/malformed file surfaces its real
     // IO/parse error. `lopdf` loads an encrypted document's structure without
     // decrypting its streams, so the encryption dictionary is observable here.
-    let doc = lopdf::Document::load(path).map_err(|e| PdfError::Parse(e.to_string()))?;
+    let doc = crate::pdf_guard::load(path)?;
     if doc.is_encrypted() {
         #[cfg(feature = "pdfium")]
         return pdf_info_pdfium(path, password);
@@ -942,8 +942,7 @@ pub fn extract_page_image_with_password(
 ) -> Result<Raster, crate::codec::DecodeError> {
     // Open first so a missing/unreadable/malformed file surfaces its real
     // error. Only a document lopdf cannot read takes the password path.
-    let doc =
-        lopdf::Document::load(path).map_err(|e| pdf_to_decode(PdfError::Parse(e.to_string())))?;
+    let doc = crate::pdf_guard::load(path).map_err(pdf_to_decode)?;
     if doc.is_encrypted() {
         #[cfg(feature = "pdfium")]
         return extract_encrypted_page_pdfium(path, page as usize, password).map_err(pdf_to_decode);
@@ -998,6 +997,8 @@ fn extract_encrypted_page_pdfium(
 /// (filters and decryption included) into an 8-bit bitmap, which this turns
 /// into a `Gray8`, `Rgb8` or `Rgba8` [`Raster`]. Image masks and the object's
 /// transform are ignored, as they are on the `lopdf` path.
+///
+/// The caller holds [`pdfium_lock`].
 #[cfg(feature = "pdfium")]
 fn largest_image_object_raster(
     pdf_page: &pdfium_render::prelude::PdfPage<'_>,
@@ -1050,6 +1051,8 @@ fn largest_image_object_raster(
 }
 
 /// Bytes per pixel of a decoded pdfium image bitmap in `format`.
+///
+/// The caller holds [`pdfium_lock`]; this only builds or reads pdfium-render values.
 #[cfg(feature = "pdfium")]
 fn pdfium_image_bytes_per_pixel(format: pdfium_render::prelude::PdfBitmapFormat) -> u64 {
     use pdfium_render::prelude::PdfBitmapFormat;
@@ -1064,6 +1067,8 @@ fn pdfium_image_bytes_per_pixel(format: pdfium_render::prelude::PdfBitmapFormat)
 /// samples, each row padded to a stride) into a tightly packed `Rgb8`,
 /// `Rgba8` or `Gray8` [`Raster`]. The stride is whatever the buffer length
 /// divides into per row, which is how pdfium-render reads it too.
+///
+/// The caller holds [`pdfium_lock`]; this only builds or reads pdfium-render values.
 #[cfg(feature = "pdfium")]
 fn raster_from_pdfium_image_bitmap(
     bytes: &[u8],
@@ -1125,7 +1130,7 @@ fn raster_from_pdfium_image_bitmap(
 /// page's object id instead of erroring. Range-checking the narrow with
 /// `u32::try_from` turns that wrap into a typed [`PdfError::PageOutOfRange`],
 /// and a legitimately-missing key maps to the same error.
-fn page_object_id(
+pub(crate) fn page_object_id(
     pages_map: &std::collections::BTreeMap<u32, lopdf::ObjectId>,
     page: usize,
 ) -> Result<lopdf::ObjectId, PdfError> {
@@ -1179,8 +1184,10 @@ fn check_pdfium_page_count(true_count: usize) -> Result<(), PdfError> {
 /// read whose page count exceeds the index width.
 #[cfg(feature = "pdfium")]
 fn reject_pages_beyond_pdfium_index(path: &Path) -> Result<(), PdfError> {
-    if let Ok(doc) = lopdf::Document::load(path) {
-        check_pdfium_page_count(doc.get_pages().len())?;
+    match crate::pdf_guard::load(path) {
+        Ok(doc) => check_pdfium_page_count(doc.get_pages().len())?,
+        Err(e @ PdfError::DecompressionLimitExceeded { .. }) => return Err(e),
+        Err(_) => {}
     }
     Ok(())
 }
@@ -1194,6 +1201,8 @@ fn reject_pages_beyond_pdfium_index(path: &Path) -> Result<(), PdfError> {
 /// index type. The narrowing is still range-checked rather than cast so a
 /// future change to the bounds check can never silently reintroduce a
 /// wrapping conversion (#91).
+///
+/// The caller holds [`pdfium_lock`]; this only builds or reads pdfium-render values.
 #[cfg(feature = "pdfium")]
 pub(crate) fn pdfium_page_index(
     page: usize,
@@ -1235,7 +1244,7 @@ pub(crate) fn pdfium_page_index(
 /// back its image through pdfium (the `pdfium` feature) when `lopdf` cannot
 /// decrypt it, or a typed [`PdfError::UnsupportedFormat`] without `pdfium`.
 pub fn extract_page_image(path: &Path, page: usize) -> Result<Raster, PdfError> {
-    let doc = lopdf::Document::load(path).map_err(|e| PdfError::Parse(e.to_string()))?;
+    let doc = crate::pdf_guard::load(path)?;
     // Still encrypted after load means `lopdf` could not decrypt it, so its
     // streams are ciphertext and decoding them reports nonsense (#1188).
     if doc.is_encrypted() {
@@ -1586,7 +1595,7 @@ fn max_decompressed_bytes(stream: &lopdf::Stream) -> Result<usize, PdfError> {
 /// one byte past the cap so an over-limit stream is detected and rejected with
 /// a typed [`PdfError::DecompressionLimitExceeded`] rather than decompressed in
 /// full.
-fn flate_decompress(data: &[u8], max_output: usize) -> Result<Vec<u8>, PdfError> {
+pub(crate) fn flate_decompress(data: &[u8], max_output: usize) -> Result<Vec<u8>, PdfError> {
     use std::io::Read;
     let decoder = flate2::read::ZlibDecoder::new(data);
     let mut out = Vec::new();
@@ -1671,6 +1680,40 @@ fn get_page_dimensions(doc: &lopdf::Document, page_id: lopdf::ObjectId) -> (f64,
         f64::from(visible.h()),
         resolve_rotate(doc, page_id),
     )
+}
+
+/// The box a page is rendered into, as `[left, bottom, right, top]` in user
+/// space: the `/CropBox` clipped to the `/MediaBox` when the page has a usable
+/// one, else the `/MediaBox`. `None` when the page has no `/MediaBox`. This is
+/// the same box [`get_page_dimensions`] sizes, before `/Rotate`.
+pub(crate) fn page_visible_box(
+    doc: &lopdf::Document,
+    page_id: lopdf::ObjectId,
+) -> Option<[f64; 4]> {
+    let media = inherited_page_box(doc, page_id, b"MediaBox", false)?;
+    let mut visible = media;
+    if media.w() > 0.0
+        && media.h() > 0.0
+        && let Some(crop) = inherited_page_box(doc, page_id, b"CropBox", true)
+        && let Some(clipped) = crop.intersect(&media)
+    {
+        visible = clipped;
+    }
+    Some([
+        f64::from(visible.l),
+        f64::from(visible.b),
+        f64::from(visible.r),
+        f64::from(visible.t),
+    ])
+}
+
+/// The page's effective `/Rotate` as a [`PageRotation`], the same value
+/// [`page_rotate`] reports, for a document that is already loaded.
+pub(crate) fn page_rotation_of(
+    doc: &lopdf::Document,
+    page_id: lopdf::ObjectId,
+) -> Result<PageRotation, PdfError> {
+    PageRotation::try_from_degrees(resolve_rotate(doc, page_id))
 }
 
 /// A page box as `[left, bottom, right, top]`, normalised so that left <= right
@@ -1835,7 +1878,7 @@ fn resolve_rotate(doc: &lopdf::Document, page_id: lopdf::ObjectId) -> i64 {
 /// - [`PdfError::UnsupportedRotation`] — the resolved `/Rotate` value
 ///   is not a multiple of 90 (PDF spec violation).
 pub fn page_rotate(path: &Path, page: usize) -> Result<PageRotation, PdfError> {
-    let doc = lopdf::Document::load(path).map_err(|e| PdfError::Parse(e.to_string()))?;
+    let doc = crate::pdf_guard::load(path)?;
     refuse_if_password_required(&doc, path)?;
     let pages_map = doc.get_pages();
     let page_id = page_object_id(&pages_map, page)?;
@@ -1980,6 +2023,11 @@ fn lock_recovering(mutex: &std::sync::Mutex<()>) -> std::sync::MutexGuard<'_, ()
 /// held the lock are recovered from rather than propagated; pdfium is
 /// a C library and a Rust panic on the Rust side cannot corrupt its
 /// internal state, so poisoning here is benign.
+///
+/// This only serialises pdfium calls made through libviprs. Code elsewhere in
+/// the same process that calls pdfium-render directly does not take it.
+/// `tests/pdfium_lock_gate.rs` checks that every function here that uses
+/// pdfium-render takes this lock first, or documents that its caller holds it.
 #[cfg(feature = "pdfium")]
 #[inline]
 pub(crate) fn pdfium_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -2075,6 +2123,8 @@ pub(crate) fn init_pdfium() -> Result<&'static pdfium_render::prelude::Pdfium, P
 /// wrapper code, and a panic reaching a MapReduce render worker aborts
 /// the rendering thread. Any residual panic is converted into the same
 /// typed [`PdfError::Pdfium`] the caller can propagate.
+///
+/// The caller holds [`pdfium_lock`]; this only builds or reads pdfium-render values.
 #[cfg(feature = "pdfium")]
 fn bitmap_to_raster<F>(as_image: F) -> Result<Raster, PdfError>
 where
@@ -2159,6 +2209,8 @@ fn pdfium_bitmap_span(width: u32, height: u32) -> Result<usize, PdfError> {
 /// [`PageSizing::Exact`] stretches the page into exactly that bitmap
 /// (`FPDF_RenderPageBitmap(bitmap, page, 0, 0, w, h, ..)`, the call libvips
 /// makes). [`PageSizing::LegacyTruncated`] keeps the 0.5.x aspect-fit.
+///
+/// The caller holds [`pdfium_lock`]; this only builds or reads pdfium-render values.
 #[cfg(feature = "pdfium")]
 fn sized_config(
     sizing: PageSizing,
@@ -2177,6 +2229,8 @@ fn sized_config(
 /// Render a page at the given pixel dimensions and return a Raster.
 /// `width` and `height` are the render target from
 /// [`PageSizing::render_target_dims`].
+///
+/// The caller holds [`pdfium_lock`].
 #[cfg(feature = "pdfium")]
 pub(crate) fn render_at_size(
     pdf_page: &pdfium_render::prelude::PdfPage<'_>,
@@ -2206,6 +2260,8 @@ pub(crate) fn render_at_size(
 /// `0..=255`. Narrowing to pdfium's `u8` channels can therefore never wrap.
 /// This stays total (the public entry point validates the channel count up
 /// front), so a short slice can never panic here.
+///
+/// The caller holds [`pdfium_lock`]; this only builds or reads pdfium-render values.
 #[cfg(feature = "pdfium")]
 fn background_to_pdf_color(background: &[f64]) -> pdfium_render::prelude::PdfColor {
     let channel = |index: usize, default: f64| -> u8 {
@@ -2233,6 +2289,8 @@ fn background_to_pdf_color(background: &[f64]) -> pdfium_render::prelude::PdfCol
 /// the page leaves transparent then shows `background` instead of the default
 /// white. `background` is read as `[r, g, b]` or `[r, g, b, a]`; see
 /// [`background_to_pdf_color`] for the per-channel handling.
+///
+/// The caller holds [`pdfium_lock`].
 #[cfg(feature = "pdfium")]
 pub(crate) fn render_at_size_with_background(
     pdf_page: &pdfium_render::prelude::PdfPage<'_>,
@@ -2499,6 +2557,8 @@ pub(crate) fn exact_strip_scales(w_pt: f32, h_pt: f32, width: u32, height: u32) 
 ///
 /// `dpi`, `y_offset`, `strip_height` semantics match the device matrix
 /// documented at [`strip_matrix`].
+///
+/// The caller holds [`pdfium_lock`].
 #[cfg(feature = "pdfium")]
 pub(crate) fn render_page_strip_with_page(
     pdf_page: &pdfium_render::prelude::PdfPage<'_>,

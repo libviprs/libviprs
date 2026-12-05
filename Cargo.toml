@@ -104,6 +104,20 @@ gif = { version = "0.14", default-features = false, features = ["std"] }
 hayro-jpeg2000 = { version = "0.4.1", default-features = false, features = [
     "std",
 ] }
+# Pure-Rust JBIG2 decoder (Apache-2.0 OR MIT), for the `JBIG2Decode` filter of PDF image
+# streams (issue #1365). `#![forbid(unsafe_code)]`; its only route to `unsafe` is the optional
+# `simd` feature (`fearless_simd`), which `default-features = false` drops along with `image`.
+# It depends on `hayro-ccitt` (0 dependencies, `forbid(unsafe_code)`) for the MMR coded regions.
+# The crate is a few months old and its README says it is under development, which is why the
+# `jbig2` feature below is not in `default`.
+hayro-jbig2 = { version = "0.4.0", default-features = false, features = ["std"] }
+# CCITT Group 3 and Group 4 for `CCITTFaxDecode` image streams in a PDF (issue #1363),
+# unconditional because it is the scanned-sheet case: in the corpus it is the one codec whose
+# refusal empties a whole file. Same author and repository as `hayro-jpeg2000` above.
+# `#![forbid(unsafe_code)]`, `no_std` + alloc, no dependencies at all, no `links` key and no
+# build script, licence `Apache-2.0 OR MIT`. Chosen on API grounds: byte alignment,
+# end-of-block and the K modes are explicit settings, which is what `/DecodeParms` names.
+hayro-ccitt = "0.5"
 # Pure-Rust codec facade. The feature list is the crate's decodable
 # format set, and it is edited here once for the whole format wave
 # (issue #563) rather than once per lane: every feature added recompiles
@@ -308,6 +322,57 @@ pdfium-render = { version = "0.9.4", default-features = false, features = [
 	"image_025",
 ] }
 proptest = "1"
+# The DWG provider (issue #1030), optional and off by default. It is a git
+# dependency because `acadsharp-rs` is not on crates.io yet, which means this
+# crate cannot be published to crates.io while the line below stands: swap it
+# for a registry version in the same change that publishes `acadsharp-rs`.
+acadsharp-rs = { git = "https://github.com/libviprs/acadsharp-rs", rev = "f23f37bd453e02e660ef655faa381c45509d8ac1", version = "0.1.0" }
+# The pure-Rust DWG reader the first `pvec` provider uses (issue #1072), optional, and on
+# by default through the `dwg-acadrust` feature. It is libviprs' own fork of hakanaktt/acadrust (MPL-2.0, a crate
+# dependency and never vendored, so the MPL stays file-level on the fork). It is a git
+# dependency pinned by a full revision for the same reason as `acadsharp-rs` above, and
+# the same consequence follows: this crate cannot be published to crates.io while the
+# line below stands. The revision is the fork's `main` as Gate 0 ran against it
+# (`docs/spikes/acadrust-gate0.md`); moving it means rerunning that gate.
+acadrust = { git = "https://github.com/libviprs/acadrust", rev = "61bfc1c6ed6b9284f64df1b682ac29dab4082c80", version = "0.6.8" }
+# PVec's numeric policy (issue #1074): the structural rules and limits for a B-spline
+# (NP-14 knots, NP-15 weights, MAX_DEGREE, MAX_CONTROL_POINTS, MAX_KNOTS) that
+# `pvec::dwg_spline` applies, so the numbers are PVec's and are not copied here. Optional
+# and off by default. Git dependency pinned by a full revision, same consequence as the
+# two above: this crate cannot be published to crates.io while the line below stands.
+pvec-numeric = { git = "https://github.com/libviprs/pvec", rev = "544afaf8ee07e75bcb4575c861ced01a3a700fc0" }
+# PVec's source-neutral curve model and the numeric policy under it (issue #1095),
+# optional and off by default. Both crates (`pvec-numeric` is the entry just above) live in
+# libviprs/pvec, are pure Rust with no dependency besides each other, and are `publish = false` at version 0.0.0 there.
+# Git dependencies pinned by a full revision, for the same reason as `acadrust`
+# above and with the same consequence: this crate cannot be published to crates.io
+# while the lines below stand. Swap them for registry versions in the change that
+# publishes PVec. Moving the revision means re-reading the citations in
+# `docs/adr/pvec-normalized-geometry.md` (the ADR pins fdf87de, so a move is also a
+# change to that pin).
+pvec-geometry = { git = "https://github.com/libviprs/pvec", rev = "544afaf8ee07e75bcb4575c861ced01a3a700fc0", version = "0.0.0" }
+# PVec's file-local `EntityId` (issue #1091), the id type the bounds inputs carry. Same pin and
+# same publishing consequence as `pvec-geometry` above.
+pvec-entity = { git = "https://github.com/libviprs/pvec", rev = "544afaf8ee07e75bcb4575c861ced01a3a700fc0", version = "0.0.0" }
+# PVec's capability registry (issue #1311). `tests/pvec_1311_registry.rs` checks the ids in
+# `src/pvec/mapping.rs` against it, and since #1093 `pvec::components` (behind `pvec-write`) asks it
+# for the version a component stream is written at. Same pin as the crates above.
+pvec-capabilities = { git = "https://github.com/libviprs/pvec", rev = "544afaf8ee07e75bcb4575c861ced01a3a700fc0", version = "0.0.0" }
+# PVec's facade (the semantic reader and writer), for the raster stream (issue #1328): the
+# adapter in `raster_pvec::container` hands the tiles of a pyramid to its writer untouched and
+# reads them back through its reader. Renamed because `pvec` is this crate's own module, and the
+# fence in `tests/pvec_api_surface.rs` names the facade by this root. `unstable-stream` is the
+# feature that carries `PvecWriter::rasters`. Pure Rust like the crates above, optional and off
+# by default, and pinned by a full revision with the same consequence for publishing.
+pvec-facade = { package = "pvec", git = "https://github.com/libviprs/pvec", rev = "544afaf8ee07e75bcb4575c861ced01a3a700fc0", version = "0.0.0", features = ["unstable-stream"] }
+# The container writer `pvec::pdf_page_to_pvec` drives directly (issue #1578): the facade has no
+# polyline entry point for it, and the server's mapping, which this one is byte-identical to, has
+# always written through it. Same pin as the facade, which depends on it, so one copy builds.
+pvec-container = { git = "https://github.com/libviprs/pvec", rev = "544afaf8ee07e75bcb4575c861ced01a3a700fc0", version = "0.0.0" }
+# The component payload types `pvec::pdf_page_to_pvec` writes (text records, raster placements,
+# issue #1578): the facade re-exports the streams but not `TextRecord` or the raster encoder.
+# Same pin, so one copy builds.
+pvec-components = { git = "https://github.com/libviprs/pvec", rev = "544afaf8ee07e75bcb4575c861ced01a3a700fc0", version = "0.0.0" }
 # Pure-Rust FFT (MIT OR Apache-2.0) used by the frequency-domain filter
 # operations in `src/freqfilt.rs` (`fwfft`, `invfft`, `freqmult`, `spectrum`,
 # `phasecor`). Chosen over an FFTW binding to keep the crate pure Rust; its
@@ -366,8 +431,14 @@ rav1d = { version = "1.1", default-features = false, features = [
 ] }
 resvg = { version = "0.48.1", default-features = false, features = ["text"] }
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.149"
-sha2 = "0.11.0"
+# `float_roundtrip` makes a parsed f64 the correctly rounded one. The PMTiles metadata carries the
+# GeoTransform as JSON numbers and promises the reader gets the same bits back (issue #1328).
+serde_json = { version = "1.0.149", features = ["float_roundtrip"] }
+# 0.11.1 is the floor on purpose: 0.11.0 loaded sixteen bytes through a four
+# byte retag in its aarch64 backends, which Miri under Stacked Borrows aborts on
+# (#707), and 0.11.1 fixed it (#1248). `tests/dependency_policy.rs` holds a
+# fresh resolve to this floor.
+sha2 = "0.11.1"
 tar = "0.4.45"
 tempfile = "3"
 thiserror = "2"
@@ -380,7 +451,9 @@ thiserror = "2"
 # `lzw` and `deflate` features are declared, the exact codecs the encoder
 # drives; feature unification with `image` (which pulls the crate's full
 # default set) keeps the decoder able to read fax/jpeg pages at runtime.
-tiff = { version = "0.10.3", default-features = false, features = [
+# The pin follows `image`'s own `tiff` minor (0.11 for `image` 0.25.10), so
+# one copy resolves; at 0.10.3 the graph carried two (#1367).
+tiff = { version = "0.11.3", default-features = false, features = [
 	"lzw",
 	"deflate",
 ] }
@@ -398,7 +471,10 @@ tracing = "0.1"
 # dev-dependency only, so it never links into the library or its consumers;
 # the default build stays byte-identical.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
-zip = "7.2.0"
+zip = "9.0.3"
+# The LZW decoder lopdf already brings, used by the PDF load guard (issue #1742) to bound
+# an LZW object stream the way lopdf would read it.
+weezl = "0.1"
 # Pure-Rust JPEG XL encoder (MIT OR Apache-2.0 OR Zlib), the save half of
 # issue #500, optional behind the `jxl` feature. It is
 # `#![forbid(unsafe_code)]` from its crate root down and brings exactly one
@@ -437,12 +513,12 @@ zune-core = { version = "0.5.1", default-features = false }
 
 [package]
 name = "libviprs"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 authors = ["Roman Goldmann <roman@devshell.org>"]
 rust-version = "1.99"
 description = "Pure-Rust tile pyramid engine for blueprint PDFs and large rasters: monolithic, streaming, and parallel MapReduce engines behind a fluent EngineBuilder API. DeepZoom, XYZ, and Google layouts; bounded-memory rendering; resume, retry, and dedupe."
-license = "MIT"
+license = "MIT AND OFL-1.1"
 repository = "https://github.com/libviprs/libviprs"
 homepage = "https://libviprs.org"
 keywords = ["image", "pyramid", "tiles", "deepzoom", "pdf"]
@@ -473,7 +549,11 @@ deprecated_in_future = "deny"
 incompatible_msrv = "warn"
 
 [features]
-default = []
+# acadrust is the default DWG provider (Rom's decision, 2026-11-03), so `dwg-acadrust` is the
+# one default feature. It is pure Rust and needs nothing installed. acadsharp-rs is an
+# experiment and `dwg-acadsharp` is never reachable from `default`
+# (`tests/pvec_1079_provider_default.rs` holds both).
+default = ["dwg-acadrust"]
 pdfium = ["dep:pdfium-render"]
 pdfium-static = ["pdfium", "pdfium-render/static"]
 # `object-store-sink` gates both halves of the injected-backend seam. Writing:
@@ -486,6 +566,52 @@ pdfium-static = ["pdfium", "pdfium-render/static"]
 # The name reflects that this is a generic object-store seam requiring an
 # injected backend, not a ready-to-use S3 client.
 object-store-sink = []
+# EXPERIMENTAL. The `acadsharp-rs` DWG provider behind `cad::CadDecoder` (issue #1030). It is
+# opt-in, kept and not removed, and acadrust is the default provider instead. The
+# CAD-neutral core (`cad`) is not behind a feature and builds without this one;
+# this feature only adds `cad::acadsharp::AcadSharpDecoder`. It needs no .NET at
+# run time: `acadsharp-rs` links a NativeAOT archive that its own build script
+# resolves, and a build with no archive still compiles and reports `Unlinked`
+# from `AcadSharpDecoder::new` instead of failing.
+dwg-acadsharp = ["dep:acadsharp-rs"]
+# The acadrust DWG provider behind `pvec::DwgProvider` (issue #1072), the first one
+# Epic N's analytic path reads through (the decision on #1239), and a default feature. Pure Rust: no `links`
+# key, no native archive, no runtime loader, so unlike `dwg-acadsharp` it needs nothing
+# installed. `pvec` itself is not behind a feature and builds without this one; this
+# only adds `pvec::dwg_acadrust::AcadrustProvider`. The existing `cad::CadDecoder` path,
+# and `dwg-acadsharp` with it, is untouched. It also enables `pvec-normalized` and
+# `pvec-spline` (no crate beyond the PVec ones those two already name), because the PVec
+# conformance suites in `tests/` (issue #1050) open corpus drawings through this provider and
+# compare them through those two, and CI runs each feature on its own: a suite gated on all
+# three would be compiled out of every cell.
+dwg-acadrust = ["dep:acadrust", "pvec-normalized", "pvec-spline"]
+# Exact B-spline extraction from a provider's `RawGeometry::Spline` (issue #1074),
+# validated against PVec's numeric policy. Needs no reader: it works on the boundary
+# types, so any provider's output goes through it.
+pvec-spline = ["dep:pvec-numeric", "dep:pvec-geometry"]
+# `raster_pvec::container`: a raster pyramid written into a PVec's raster stream through the PVec
+# facade and read back (issue #1328). Pure Rust; the facade is a git dependency pinned by revision.
+# `pvec-geometry` comes with it only so the tests can build the sheet's outline entity: an artifact
+# needs one (WRT-01), and the facade does not re-export the curve constructors.
+pvec-raster = ["dep:pvec-facade", "dep:pvec-geometry"]
+# `pvec::Normalized2DGeometry`, the thin semantic adapter over PVec's public curve
+# model (issue #1095, ADR `docs/adr/pvec-normalized-geometry.md`). Pure Rust, and the
+# two PVec crates it needs are the whole of what it adds to the graph. They are git
+# dependencies (PVec is not on crates.io yet), which is why this is a feature and not
+# part of the default build: see the comment on `pvec-geometry` below.
+pvec-normalized = ["dep:pvec-geometry", "dep:pvec-numeric", "dep:pvec-entity"]
+# `pvec::writer` and `pvec::publish`: the one funnel that writes normalized geometry into a PVec
+# artifact through the facade's `PvecWriter`, and the atomic publish of the artifact and its report
+# (issue #1314). Pure Rust, the same git dependencies as `pvec-normalized` and `pvec-raster`.
+pvec-write = ["pvec-normalized", "pvec-raster", "dep:pvec-facade", "dep:pvec-capabilities", "dep:pvec-container", "dep:pvec-components"]
+# `pvec_convert`: the conversion API (issue #1048). One call takes a DWG and a view profile and
+# publishes a `.pvec` artifact with its conversion report. Acadrust is the default provider
+# (`tests/pvec_1079_provider_default.rs`), so the feature pulls it in; `acadsharp-rs` stays opt-in.
+# Pure Rust, no new dependency beyond the two features it joins.
+pvec-convert = ["pvec-write", "dwg-acadrust"]
+# `pvec::thumbnail` and `PvecConversion::thumbnail` (issue #1629): a PNG of a sheet at a width the caller picks,
+# strokes only, drawn through resvg (already an optional dependency, so nothing new in the tree).
+pvec-raster-thumbnail = ["pvec-convert", "svg"]
 # Documentation-only deprecated alias for `object-store-sink`. Cargo has no
 # mechanism to mark a feature deprecated, so enabling `s3` emits NO build-time
 # warning: consumers pinned to `features = ["s3"]` get zero automated signal
@@ -608,14 +734,47 @@ test-util = []
 # `[workspace.dependencies]` comments above for why these two crates and not
 # the six other JPEG 2000 crates on crates.io.
 jp2k = ["dep:hayro-jpeg2000", "dep:openjpeg2-pure"]
+# Gates `JBIG2Decode` for PDF image streams (`crate::pvec::pdf_filters::jbig2`, issue #1365).
+# With the feature off the filter is refused as `filter-not-enabled:JBIG2Decode`.
+#
+# Not in `default`, and it stays out until 24 hours of `fuzz_pvec_pdf_image --features jbig2`
+# are on record. The record today is NOT clean: a first run (about 25 minutes, 4 workers) and a
+# second (3.9 hours wall, 4 workers, 2026-10-31, MARS) found four memory blow-ups and two
+# long-running inputs in `hayro-jbig2` 0.3.1 (0.4.0 fixes none of them), which bounds each bitmap
+# side and the symbol count but not their product, and keeps decoding past the end of its data. The
+# module refuses regions larger than the page and symbol dictionaries with more symbols than bits,
+# which closed the first four; the symbol size inside a dictionary is still the decoder's, and the
+# later run died on it (three more OOMs over 1 GB and a 1600 second input). Those are reported
+# upstream: LaurenzV/hayro #1700 (export_symbols never ends), #1701 (symbol size unbounded), and
+# comments on #1598 and #1550. The streams are `#[ignore]`d tests in tests/pvec_1365_pdf_jbig2.rs.
+# All of them sit in arithmetic coded data, which a pre-scan of the segment headers cannot read. So
+# the clean hours recorded are 0.
+#
+# It implies `pvec-raster` because the only reader of a PDF image stream is the raster bake that
+# feature belongs to, and so that the one cell `cargo test --features jbig2` runs the decoding
+# tests. Lock delta of `jbig2` itself: +1 entry (`hayro-jbig2` 0.4.0; `hayro-ccitt` 0.5 is
+# already in every build since #1363; neither has a `links` key or a build script); everything else
+# `cargo tree` adds is `pvec-raster`'s. Release binary delta: not measured.
+jbig2 = ["pvec-raster", "dep:hayro-jbig2"]
 
 [dependencies]
+acadrust = { workspace = true, optional = true }
+pvec-numeric = { workspace = true, optional = true }
+pvec-facade = { workspace = true, optional = true }
+pvec-capabilities = { workspace = true, optional = true }
+acadsharp-rs = { workspace = true, optional = true }
+pvec-geometry = { workspace = true, optional = true }
+pvec-container = { workspace = true, optional = true }
+pvec-components = { workspace = true, optional = true }
+pvec-entity = { workspace = true, optional = true }
 ab_glyph = { workspace = true }
 blake3 = { workspace = true }
 exr = { workspace = true }
 flate2 = { workspace = true }
 gif = { workspace = true }
+hayro-ccitt = { workspace = true }
 hayro-jpeg2000 = { workspace = true, optional = true }
+hayro-jbig2 = { workspace = true, optional = true }
 image = { workspace = true }
 image-webp = { workspace = true }
 jxl-grid = { workspace = true, optional = true }
@@ -634,13 +793,150 @@ tar = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tiff = { workspace = true }
 tracing = { workspace = true, optional = true }
+weezl = { workspace = true }
 zip = { workspace = true, optional = true }
 zune-core = { workspace = true, optional = true }
 zune-jpegxl = { workspace = true, optional = true }
 
+# Gate 0 for the acadrust provider (issue #1072): one drawing in, one TSV row out.
+# Run by docs/spikes/acadrust-gate0/run.sh.
+[[example]]
+name = "dwg_gate0"
+required-features = ["dwg-acadrust"]
+
+[[example]]
+name = "pvec_writer_memory"
+required-features = ["pvec-write"]
+
+[[example]]
+name = "pvec_drift"
+required-features = ["pvec-write"]
+
+[[test]]
+name = "pvec_1314_writer_funnel"
+required-features = ["pvec-write"]
+
+[[test]]
+name = "pvec_1314_spool"
+required-features = ["pvec-write"]
+
+[[test]]
+name = "pvec_1314_publish"
+required-features = ["pvec-write"]
+
+[[test]]
+name = "pvec_1413_convert"
+required-features = ["pvec-convert"]
+
+[[test]]
+name = "pvec_1414_capability"
+required-features = ["pvec-convert"]
+
+[[test]]
+name = "pvec_1554_sidecar_retired"
+required-features = ["pvec-convert"]
+
+[[test]]
+name = "pvec_1416_diagnostics"
+required-features = ["pvec-convert"]
+
+[[test]]
+name = "pvec_1417_convert_spool"
+required-features = ["pvec-convert"]
+
+[[test]]
+name = "pvec_1417_progress"
+required-features = ["pvec-convert"]
+
+[[test]]
+name = "pvec_302_scene_gate"
+required-features = ["pvec-write"]
+
 [dev-dependencies]
+# The paint driver's `SUPPORTED` list and `features_used`, which `tests/pvec_302_scene_gate.rs` holds the writer to
+# (libviprs/pvec#302). Same pin as the pvec crates above, so one copy of each builds.
+pvec-scene = { git = "https://github.com/libviprs/pvec", rev = "544afaf8ee07e75bcb4575c861ced01a3a700fc0", version = "0.0.0" }
+# Runs the fuzz targets' bodies on their seed corpus in the ordinary suite (tests/pvec_1437_fuzz_seeds.rs).
+arbitrary = { workspace = true }
 loom = { workspace = true }
+pvec-capabilities = { workspace = true }
 proptest = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
 tracing-subscriber = { workspace = true }
+
+[[test]]
+name = "pvec_dwg_spline_structural"
+required-features = ["pvec-spline"]
+
+[[test]]
+name = "pvec_1091_bounds"
+required-features = ["pvec-normalized"]
+
+[[test]]
+name = "pvec_1567_curve_clip"
+required-features = ["pvec-normalized"]
+
+[[test]]
+name = "pvec_1328_raster_container"
+required-features = ["pvec-raster"]
+
+[[test]]
+name = "pvec_1330_seed_sniffers"
+required-features = ["pvec-raster"]
+
+[[test]]
+name = "pvec_1331_sink"
+required-features = ["pvec-raster"]
+
+[[test]]
+name = "pvec_1347_opacity_layer"
+required-features = ["pvec-raster"]
+
+[[test]]
+name = "pvec_1331_bounded_memory"
+required-features = ["pvec-raster"]
+
+[[test]]
+name = "pvec_1332_pdf_images"
+required-features = ["pvec-raster"]
+
+[[test]]
+name = "pvec_1363_pdf_ccitt"
+required-features = ["pvec-raster"]
+
+[[test]]
+name = "pvec_1734_ccitt_rows_height"
+required-features = ["pvec-write"]
+
+[[test]]
+name = "pvec_1364_pdf_jpx"
+required-features = ["pvec-raster"]
+
+[[test]]
+name = "pvec_1093_components"
+required-features = ["pvec-write"]
+
+[[test]]
+name = "pvec_1606_provenance_per_entity"
+required-features = ["pvec-write"]
+
+[[test]]
+name = "pvec_1093_dwg_style"
+required-features = ["dwg-acadrust"]
+
+[[test]]
+name = "pvec_1093_regions"
+required-features = ["pvec-write"]
+
+[[example]]
+name = "pvec_components_cost"
+required-features = ["pvec-write"]
+
+[[test]]
+name = "pvec_1633_effective_layer"
+required-features = ["pvec-convert"]
+
+[[test]]
+name = "pvec_1633_invisible_flag"
+required-features = ["pvec-convert"]

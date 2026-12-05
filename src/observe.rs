@@ -257,6 +257,69 @@ pub enum EngineEvent {
     /// Emitted by the engine at the end of pyramid generation.
     Finished { total_tiles: u64, levels: u32 },
 
+    /// A conversion opened its source (issue #1417). `provider` is the provider's name.
+    ConversionSourceOpened { provider: String },
+
+    /// A conversion applied its view profile: `included` leaves are drawn, `excluded` were not.
+    ConversionViewResolved { included: u64, excluded: u64 },
+
+    /// A conversion has classified `entities` entities so far, reported every 256.
+    ConversionBatchNormalized { entities: u64 },
+
+    /// A conversion wrote its artifact (`entities` of them, `bytes` long); it is not published yet.
+    ConversionArtifactWritten { entities: u64, bytes: u64 },
+
+    /// A conversion wrote chunk number `chunk` (from 1) of its artifact: a batch of 1024 pushed entities
+    /// (`bytes` is 0) or a write the flush made (`bytes` so far). `entities` is the count pushed so far.
+    /// Emitted before `ConversionArtifactWritten` (issue #1463).
+    ConversionChunkWritten {
+        chunk: u64,
+        entities: u64,
+        bytes: u64,
+    },
+
+    /// A conversion streamed its artifact through the spill writer: `bytes` long. Emitted before
+    /// `ConversionArtifactWritten`, and only when a spill root was given (issue #1048).
+    ConversionSpoolSpilled { bytes: u64 },
+
+    /// A conversion published its artifact and report. The last event of a successful run.
+    ConversionPublished,
+
+    /// A set of sheets (a layout set or a PDF plot) started sheet `index` of `total` (#1674). `index`
+    /// counts from 1 over the sheets the run was asked for, so "sheet 12 of 64" is `index: 12, total: 64`.
+    ConversionSheetStarted {
+        index: u32,
+        total: u32,
+        layout: String,
+    },
+
+    /// Sheet `index` of `total` is done (#1674). `status` is `written`, `empty`, `empty-after-view`,
+    /// `failed`, `cancelled` or `deadline`; `code` is the stable error code of a failed, cancelled or
+    /// timed out sheet and `None` otherwise.
+    ConversionSheetFinished {
+        index: u32,
+        total: u32,
+        layout: String,
+        status: String,
+        code: Option<String>,
+    },
+
+    /// A conversion made a diagnostic about one entity or about the run (issue #1416).
+    ///
+    /// Emitted by `pvec_convert` for each entity that did not become geometry, as it is
+    /// classified. `code` is the stable `DiagnosticCode` name, `severity` is `info`, `warning` or
+    /// `error`, and `message_id` is the stable identifier under it. The durable copy is the
+    /// `diagnostics` section of the conversion report.
+    ConversionDiagnostic {
+        code: String,
+        severity: String,
+        message_id: String,
+        handle: Option<u64>,
+        class: Option<String>,
+        block_path: Option<String>,
+        layer: Option<String>,
+    },
+
     /// The entire pipeline is complete, control is returning to the caller.
     ///
     /// Callers emit this as the last event after all post-processing
@@ -328,6 +391,16 @@ impl EngineEvent {
             Self::MemorySnapshot { .. } => "memory_snapshot",
             Self::CheckpointFlushed { .. } => "checkpoint_flushed",
             Self::Finished { .. } => "finished",
+            Self::ConversionSourceOpened { .. } => "conversion_source_opened",
+            Self::ConversionViewResolved { .. } => "conversion_view_resolved",
+            Self::ConversionBatchNormalized { .. } => "conversion_batch_normalized",
+            Self::ConversionArtifactWritten { .. } => "conversion_artifact_written",
+            Self::ConversionChunkWritten { .. } => "conversion_chunk_written",
+            Self::ConversionSpoolSpilled { .. } => "conversion_spool_spilled",
+            Self::ConversionPublished => "conversion_published",
+            Self::ConversionSheetStarted { .. } => "conversion_sheet_started",
+            Self::ConversionSheetFinished { .. } => "conversion_sheet_finished",
+            Self::ConversionDiagnostic { .. } => "conversion_diagnostic",
             Self::PipelineComplete => "pipeline_complete",
         }
     }

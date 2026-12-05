@@ -491,6 +491,29 @@ pub struct Polygon {
     normal: Vector3,
     vertices: Vec<Point3>,
     bulges: Vec<f64>,
+    fill: Fill,
+}
+
+/// How a [`Polygon`] is drawn: as an outline, or as part of a solid fill.
+///
+/// A solid hatch is one fill made of several loops (an outer loop and its
+/// islands), and the loops are filled together by even-odd: a loop inside one
+/// other loop is a hole. A decoder says which loops belong together by
+/// emitting them one after another, the first with `opens` set. A polygon that
+/// is a whole fill by itself (a 2D SOLID) is `Solid { opens: true }` and the
+/// next polygon opens its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Fill {
+    /// Only the boundary is drawn. This is what every hatch loop was before
+    /// fills, and what a patterned hatch stays.
+    #[default]
+    Outline,
+    /// The inside is drawn.
+    Solid {
+        /// True for the first loop of a fill, false for each loop that joins the
+        /// fill before it.
+        opens: bool,
+    },
 }
 
 impl Polygon {
@@ -512,7 +535,21 @@ impl Polygon {
             normal: vector("normal", normal)?,
             vertices,
             bulges,
+            fill: Fill::Outline,
         })
+    }
+
+    /// The same polygon, drawn as `fill` says.
+    #[must_use]
+    pub const fn with_fill(mut self, fill: Fill) -> Self {
+        self.fill = fill;
+        self
+    }
+
+    /// How this is drawn.
+    #[must_use]
+    pub const fn fill(&self) -> Fill {
+        self.fill
     }
 
     /// A ring of straight spans in the XY plane.
@@ -859,6 +896,41 @@ impl Ellipse {
     pub const fn normal(&self) -> Vector3 {
         self.normal
     }
+
+    /// The counter-clockwise parameter sweep in radians, in `(0, 2π]`.
+    ///
+    /// Each parameter is reduced before the subtraction, as
+    /// [`Arc::sweep`] does: the difference of two raw finite parameters can
+    /// overflow to infinity, and `inf.rem_euclid` is `NaN`, which a tessellator
+    /// would then take for a segment count. A full turn comes back as `2π`.
+    ///
+    /// ```
+    /// use libviprs::cad::Ellipse;
+    /// use std::f64::consts::{PI, TAU};
+    ///
+    /// let e = |a: f64, b: f64| {
+    ///     Ellipse::new([0.0; 3], [2.0, 0.0, 0.0], 0.5, a, b, [0.0, 0.0, 1.0]).unwrap()
+    /// };
+    /// assert!((e(0.0, PI).sweep() - PI).abs() < 1e-12);
+    /// assert!((e(PI, 0.0).sweep() - PI).abs() < 1e-12);
+    /// assert!((e(0.0, TAU).sweep() - TAU).abs() < 1e-12);
+    ///
+    /// // Parameters whose raw difference overflows still give a finite sweep.
+    /// let extreme = e(-1e308, 1e308).sweep();
+    /// assert!(extreme.is_finite() && extreme > 0.0 && extreme <= TAU);
+    /// assert!((extreme - 5.158531667598616).abs() < 1e-9);
+    /// ```
+    #[must_use]
+    pub fn sweep(&self) -> f64 {
+        let start = self.start_param.rem_euclid(std::f64::consts::TAU);
+        let end = self.end_param.rem_euclid(std::f64::consts::TAU);
+        let span = (end - start).rem_euclid(std::f64::consts::TAU);
+        if span == 0.0 {
+            std::f64::consts::TAU
+        } else {
+            span
+        }
+    }
 }
 
 /// Degree, knots, control points and weights, untessellated.
@@ -895,6 +967,9 @@ impl Spline {
     /// [`CadError::SplineControlCount`] below `degree + 1` control points,
     /// [`CadError::SplineKnotCount`] below `controls + 1` knots,
     /// [`CadError::KnotsDecrease`] for a knot vector that turns around,
+    /// [`CadError::EmptySweep`] for one whose first and last knot are equal, so
+    /// it spans no parameter interval at all (the same refusal `Arc` and
+    /// `Ellipse` give an empty range),
     /// [`CadError::CountMismatch`] for a non-empty weight run of the wrong
     /// length, [`CadError::NonPositive`] for a weight at or below zero, and
     /// [`CadError::NonFinite`] for any non-finite number.
@@ -950,6 +1025,17 @@ impl Spline {
                 });
             }
             previous = knot;
+        }
+        // `previous` is the last knot now. A first knot equal to it leaves a
+        // single-point parameter domain, which is the empty range `Arc` and
+        // `Ellipse` refuse as well. It takes no tolerance to say so; whether a
+        // narrower domain (the degree-th knot against the last) is usable is the
+        // evaluator's question.
+        if knots[0] == previous {
+            return Err(CadError::EmptySweep {
+                field: "knot vector",
+                value: previous,
+            });
         }
         for weight in weights {
             positive("spline weight", *weight)?;
@@ -1042,6 +1128,71 @@ pub struct Text {
     height: f64,
     rotation: f64,
     content: String,
+    anchor: TextAnchor,
+}
+
+/// Which point of a label's box sits on its [`Text::position`].
+///
+/// TEXT and a bare string sit on their bottom-left corner, which is the
+/// default. MTEXT carries a nine-way attachment point, and a label attached at
+/// its top-left hangs below its insertion point, so the anchor has to cross.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextAnchor {
+    /// Top left.
+    TopLeft,
+    /// Top centre.
+    TopCenter,
+    /// Top right.
+    TopRight,
+    /// Middle left.
+    MiddleLeft,
+    /// Middle centre.
+    MiddleCenter,
+    /// Middle right.
+    MiddleRight,
+    /// Bottom left.
+    #[default]
+    BottomLeft,
+    /// Bottom centre.
+    BottomCenter,
+    /// Bottom right.
+    BottomRight,
+}
+
+impl TextAnchor {
+    /// The anchor of a DXF attachment point (code 71), 1 to 9 reading across the
+    /// top row first, or [`None`] for any other number.
+    #[must_use]
+    pub const fn from_attachment(code: u8) -> Option<Self> {
+        Some(match code {
+            1 => Self::TopLeft,
+            2 => Self::TopCenter,
+            3 => Self::TopRight,
+            4 => Self::MiddleLeft,
+            5 => Self::MiddleCenter,
+            6 => Self::MiddleRight,
+            7 => Self::BottomLeft,
+            8 => Self::BottomCenter,
+            9 => Self::BottomRight,
+            _ => return None,
+        })
+    }
+
+    /// The name a style's `text-anchor` takes for this anchor.
+    #[must_use]
+    pub const fn style_name(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top-left",
+            Self::TopCenter => "top",
+            Self::TopRight => "top-right",
+            Self::MiddleLeft => "left",
+            Self::MiddleCenter => "center",
+            Self::MiddleRight => "right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomCenter => "bottom",
+            Self::BottomRight => "bottom-right",
+        }
+    }
 }
 
 impl Text {
@@ -1101,7 +1252,21 @@ impl Text {
             height: positive("height", height)?,
             rotation: scalar("rotation", rotation)?,
             content,
+            anchor: TextAnchor::BottomLeft,
         })
+    }
+
+    /// The same text, attached at `anchor` instead of its bottom-left corner.
+    #[must_use]
+    pub const fn with_anchor(mut self, anchor: TextAnchor) -> Self {
+        self.anchor = anchor;
+        self
+    }
+
+    /// Which point of the label sits on [`Text::position`].
+    #[must_use]
+    pub const fn anchor(&self) -> TextAnchor {
+        self.anchor
     }
 
     /// The same text, attributed to the entity it came from.
@@ -1281,7 +1446,19 @@ pub enum PrimitiveKind {
 impl PrimitiveKind {
     /// Every kind, in the order [`PrimitiveCounts`](crate::cad::PrimitiveCounts)
     /// reports them.
-    pub const ALL: [Self; 8] = [
+    ///
+    /// A slice and not an array, on purpose. The enum is `#[non_exhaustive]`
+    /// so that a ninth shape is not a breaking change, and an `[Self; 8]` here
+    /// would put the count back in the public type, where the ninth shape
+    /// breaks anyone who annotated it or passed it to a `[T; 8]` parameter.
+    /// `for kind in PrimitiveKind::ALL` yields `&PrimitiveKind`.
+    pub const ALL: &'static [Self] = &Self::KINDS;
+
+    /// How many kinds there are, for the one fixed-size array that holds a
+    /// count per kind. Private so the number never reaches a public type.
+    pub(crate) const COUNT: usize = Self::KINDS.len();
+
+    const KINDS: [Self; 8] = [
         Self::Line,
         Self::Polyline,
         Self::Arc,
@@ -1892,14 +2069,54 @@ mod tests {
         assert!(Text::new([0.0; 3], f64::MIN_POSITIVE, 0.0, "A").is_ok());
     }
 
+    /// A knot vector that spans nothing is refused, as `Arc` and `Ellipse` refuse
+    /// the same empty parameter range.
+    ///
+    /// The control is the same shapes with a knot vector that does span, so the
+    /// refusal cannot be passing against a constructor that refuses everything.
+    /// The harm downstream is not measured here (there is no evaluator yet);
+    /// what is established is the inconsistency with the other two curves.
+    #[test]
+    fn a_constant_knot_vector_is_refused_as_an_empty_sweep() {
+        let two = [[0.0; 3], [1.0, 1.0, 0.0]];
+        let three = [[0.0; 3], [1.0, 1.0, 0.0], [2.0, 0.0, 0.0]];
+
+        for refused in [
+            Spline::new(1, 0, &[7.0, 7.0, 7.0, 7.0], &two, &[]),
+            Spline::new(2, 0, &[0.0; 6], &three, &[]),
+            Spline::new(1, 0, &[-3.5, -3.5, -3.5], &two, &[]),
+        ] {
+            assert!(
+                matches!(
+                    refused,
+                    Err(CadError::EmptySweep {
+                        field: "knot vector",
+                        ..
+                    })
+                ),
+                "{refused:?}"
+            );
+        }
+        match Spline::new(1, 0, &[7.0, 7.0, 7.0, 7.0], &two, &[]) {
+            Err(CadError::EmptySweep { value, .. }) => assert_eq!(value, 7.0),
+            other => panic!("expected the empty sweep, got {other:?}"),
+        }
+
+        // Controls: the same degree and control counts, spanning knots.
+        assert!(Spline::new(1, 0, &[7.0, 7.0, 8.0, 8.0], &two, &[]).is_ok());
+        assert!(Spline::new(2, 0, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], &three, &[]).is_ok());
+        // Repeated interior knots are legitimate and are not a constant vector.
+        assert!(Spline::new(1, 0, &[0.0, 0.0, 1.0, 1.0], &two, &[]).is_ok());
+    }
+
     /// Every kind has a slot, and no two kinds share one.
     ///
     /// `index` feeds a fixed-size counts array, so a duplicate would make two
     /// shapes count as one and the report would still look plausible.
     #[test]
     fn every_primitive_kind_has_its_own_counts_slot() {
-        let mut seen = [false; PrimitiveKind::ALL.len()];
-        for kind in PrimitiveKind::ALL {
+        let mut seen = [false; PrimitiveKind::COUNT];
+        for &kind in PrimitiveKind::ALL {
             let slot = kind.index();
             assert!(
                 !seen[slot],
@@ -1941,6 +2158,93 @@ mod tests {
         );
     }
 
+    /// A polygon's bulges, normal and ring survive construction, and the lens
+    /// the type exists for is accepted: two vertices with a bulge on both
+    /// spans is a real boundary.
+    ///
+    /// The mutation this holds is `Polygon::new` discarding the caller's
+    /// bulges, which no other test noticed because everything else builds
+    /// `Polygon::straight`.
+    #[test]
+    fn a_polygon_keeps_its_bulges_and_a_lens_is_a_polygon() {
+        let ring = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
+        let lens = Polygon::new(&ring, [0.0, 0.0, 1.0], &[0.5, -0.25]).unwrap();
+
+        assert_eq!(lens.bulges(), [0.5, -0.25]);
+        assert_eq!(lens.bulge(0), 0.5);
+        assert_eq!(lens.bulge(1), -0.25);
+        assert_eq!(
+            lens.bulge(2),
+            0.0,
+            "past the last span there is no bulge, and zero is how that reads"
+        );
+        assert_eq!(
+            lens.vertices().len(),
+            2,
+            "the first vertex is not repeated at the end"
+        );
+        assert_eq!(lens.vertices()[1].x(), 2.0);
+        assert_eq!(lens.normal().into_array(), [0.0, 0.0, 1.0]);
+
+        // The straight constructor is the same thing with no bulges at all.
+        let straight = Polygon::straight(&[[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]).unwrap();
+        assert!(straight.bulges().is_empty());
+        assert_eq!(straight.bulge(0), 0.0);
+
+        // And an origin goes on after the fact.
+        let tagged = lens.with_origin(Origin::from_handle(ItemHandle::new(0x2A)));
+        assert_eq!(tagged.origin().item_handle(), Some(ItemHandle::new(0x2A)));
+    }
+
+    /// One bulge against two vertices is a count mismatch, named as such.
+    #[test]
+    fn a_polygon_with_one_bulge_for_two_vertices_is_a_count_mismatch() {
+        let ring = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
+        let err =
+            Polygon::new(&ring, [0.0, 0.0, 1.0], &[0.5]).expect_err("a bulge per span or none");
+        assert!(
+            matches!(
+                err,
+                CadError::CountMismatch {
+                    field: "bulges",
+                    got: 1,
+                    expected: 2,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
+    /// `Vector3::length` is what makes the documented "never zero" true: the
+    /// chained `hypot` does not underflow where the squares do.
+    ///
+    /// `[1e-200; 3]` is finite and non-zero, and `x*x + y*y + z*z` is exactly
+    /// zero for it, so a consumer normalising by the squared length divides by
+    /// zero. A refactor of `length` to `(x*x + y*y + z*z).sqrt()` would read as
+    /// a simplification and pass everything else in the module.
+    #[test]
+    fn a_vector_whose_squares_underflow_still_has_a_length() {
+        let tiny = Vector3::from_array([1e-200, 1e-200, 1e-200]).expect("finite and not zero");
+        let [x, y, z] = tiny.into_array();
+        assert_eq!(
+            x * x + y * y + z * z,
+            0.0,
+            "the premise: the naive squared length underflows to zero"
+        );
+        assert!(tiny.length() > 0.0, "and the length must not");
+        assert!((tiny.length() / 1e-200 - 3f64.sqrt()).abs() < 1e-12);
+
+        let subnormal = Vector3::from_array([5e-324, 0.0, 0.0]).expect("the smallest subnormal");
+        assert_eq!(subnormal.length(), 5e-324);
+
+        assert_eq!(Vector3::Z.length(), 1.0);
+        assert_eq!(
+            Vector3::from_array([3.0, 4.0, 12.0]).unwrap().length(),
+            13.0
+        );
+    }
+
     /// An origin survives the conversion into a `Primitive`, which is the only
     /// way a diagnostic can name the entity a person has to go and look at.
     #[test]
@@ -1957,5 +2261,13 @@ mod tests {
         );
         assert!(primitive.origin().is_expanded_insert());
         assert_eq!(Origin::UNKNOWN.item_handle(), None);
+
+        // `with_handle` is the builder `from_handle` is the shorthand for, and
+        // it must keep what was already on the origin.
+        let later = Origin::UNKNOWN
+            .with_expanded_insert(true)
+            .with_handle(ItemHandle::new(0x1F));
+        assert_eq!(later.item_handle(), Some(ItemHandle::new(0x1F)));
+        assert!(later.is_expanded_insert());
     }
 }

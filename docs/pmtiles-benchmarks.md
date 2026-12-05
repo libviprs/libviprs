@@ -876,9 +876,26 @@ cannot quietly start paying for it again. The run:
 4 GiB profile: tile_data_length=4563402752 peak_heap_bytes=410369 bound=4425728
 ```
 
+## The PVec sink (issue #1331)
+
+`sink_pvec::PvecSink` streams a raster pyramid into a PVec artifact (`tests/pvec_1331_bounded_memory.rs`, ignored by default, run with `--release --ignored`). The numbers below are one run on MARS (native x86_64, rust 1.99.1, in a container) on the same synthetic A0 sheet for both sinks: 18,720 x 13,240 Gray8 (a 400 dpi A0 scan, a third of it photographic texture so the pyramid has a real size), 512 px tiles, the streaming engine with a 512 MiB budget. Peak is live heap above the baseline that holds the source, from a counting allocator. They are single runs, not a distribution, and the arm64 run has not been done.
+
+| sink | live heap peak | artifact | tiles | wall |
+|---|---|---|---|---|
+| PMTiles (staged temp file, atomic rename) | 360 MiB | 104 MiB | 1,308 (padding included) | 9.7 s |
+| PVec (`PvecSink`, then `finish_to`) | 560 MiB | 106 MiB | 1,308 | 9.3 s, 141 tiles/s |
+
+The PVec sink is **not** inside the engine's budget on this input, and that is the accepted shape for now: the peak is the working set plus about two artifacts. On the A0 sheet above the working set is the 360 MiB the PMTiles sink also pays, and PVec's writer then keeps the encoded tiles until `finish` and builds the artifact in memory, which is about twice the 106 MiB artifact (200 MiB) on top, 560 MiB in all against a 512 MiB budget. The test pins that shape (the PVec peak is within the PMTiles peak plus three times the artifact plus 24 bytes a tile, and is never below the artifact) and does not pretend it is flat.
+
+Future item, not an issue yet: a flat peak needs an incremental writer in pvec, one that emits each chunk of tiles to its destination as the chunk fills instead of returning the artifact as one `Vec<u8>`. Until then, size the memory for a PVec run as the PMTiles run's plus two artifacts.
+
+The `libviprs-bench` `storage` family carries the same comparison as a repeated, attested, archived sweep (`pvec-sink`): the PVec sink, the PMTiles sink, GDAL and libvips on one scan, in fresh processes, x86_64 only. The arm64 run was not done (no arm64 host with a usable docker was available), and the row says so in its provenance rather than leaving the architecture out.
+
+A C reference on the same pixels, one run of three on a warm file: GDAL 3.9.3 (`ghcr.io/osgeo/gdal:ubuntu-small-3.9.3`), `gdal_translate -of COG -co BLOCKSIZE=512 -co COMPRESS=DEFLATE -co PREDICTOR=2 -co OVERVIEWS=AUTO -co NUM_THREADS=1`, 2.1 to 2.5 s wall (27 s with a cold read), 404 MiB peak RSS, a 5 MiB file. It is faster and far smaller on this input, and it is not the same experiment: it writes DEFLATE strips with a horizontal predictor and not a PNG per tile, and the texture is a hash that the predictor flattens, so the sizes are not comparable and the 104 MiB of PNG is the cost of independently decodable tiles on this synthetic input.
+
 ## Release readiness
 
-`cargo test --test pmtiles_release_readiness` keeps the four claims honest:
+`cargo test --test pmtiles_release_readiness` keeps the three claims honest:
 
 1. **PMTiles is in every build.** The `pmtiles`, `sink_pmtiles` and
    `pyramid_reader` modules are not behind a Cargo feature, so "PMTiles is the
@@ -889,9 +906,11 @@ cannot quietly start paying for it again. The run:
 3. **A publish can be rehearsed.** `publish.yml` offers a `dry_run` input, a
    step honours it with `cargo publish --dry-run --locked`, and the real upload
    stays behind the published-contract gate.
-4. **This document is runnable.** Every `--test` command above names a test
-   file that exists, and the column table above is checked against the field
-   list the harness actually emits.
+
+This document is not checked by that test and no release depends on it. The
+benchmarks are an optional, on-demand tool: the plumbing tests in
+`tests/pmtiles_benchmarks.rs` are `#[ignore]`d and run with
+`cargo test --release --test pmtiles_benchmarks -- --ignored --nocapture`.
 
 The feature matrix, the doctests and the intra-doc link gate are not repeated
 here. They are `tests/ci_feature_coverage.rs`, `make doc` and

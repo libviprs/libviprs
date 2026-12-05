@@ -720,3 +720,69 @@ You only need to do something if you relied on `pdf_info` returning the full
 MediaBox of a cropped page. `/UserUnit` is still not applied, since the render
 ignores it. The MediaBox itself is no longer lost when it sits on the `/Pages`
 node: that case used to report 0x0.
+
+# Migrating from libviprs 0.6 to 0.7.0
+
+0.7.0 was cut once on 2026-11-25 and never tagged or published, so the breaking changes that landed after that cut go out in the same release. The types these sections change (`Annotation`, `PvecConversionOutput`, the PDF page reader's records and `WriteConfig`) are all new since 0.6.1, so code written against the 0.6.1 crate does not hit any of them; the notes are for code that built against `main` by git revision in between. What a 0.6.1 build does pick up is `dwg-acadrust` as a default feature, and `default-features = false` turns it off again.
+
+## `Annotation::Fill` gains `pattern_lines`, so struct literals and exhaustive patterns stop compiling
+
+This one is for a crate that implements `DwgProvider::annotation` or matches `Annotation::Fill` (issue #1670). `Annotation` is `#[non_exhaustive]` but its variants are not, on purpose, for the reason `TileFormat` gives above: the compile error is the feature. A struct literal now needs the new field, and a pattern that names every field needs it or `..`:
+
+```rust
+Annotation::Fill {
+    rings,
+    elevation,
+    normal,
+    pattern,
+    rgba,
+    unread_loops,
+    pattern_lines: Vec::new(), // add this; a pattern fill puts its `PatternLine`s here
+}
+```
+
+`pattern_lines` is empty for a solid fill and for a provider that does not read a hatch's pattern; a plot then draws a pattern hatch as nothing, as before. `PvecConversionOutput` also gains `hatch_patterns`, which only matters to code that builds one with a struct literal. `PdfPlot` gained builder options and the new face of its text, none of which changes a call that compiled.
+
+## `Annotation::Text` gains `oblique`, so struct literals and exhaustive patterns stop compiling
+
+Same shape as the `pattern_lines` change above, for a crate that implements `DwgProvider::annotation` or matches `Annotation::Text` (issue #1790). A struct literal needs the new field, and a pattern that names every field needs it or `..`:
+
+```rust
+Annotation::Text {
+    position,
+    height,
+    rotation,
+    content,
+    normal,
+    width_factor,
+    oblique: 0.0, // add this; a TEXT or ATTDEF puts its oblique angle here, in radians
+    anchor,
+    fit,
+    block_width,
+    line_spacing,
+}
+```
+
+`oblique` is 0.0 for upright text and for MTEXT. A plot clamps it to 85 degrees either way, as AutoCAD does, and only an SHX run uses it; the embedded TrueType face draws upright as before.
+
+## The PDF page reader's records gain fields
+
+This one is for a crate that builds or destructures what `pvec::pdf_vector` and `pvec::pdf_text` hand back (issue #1742). These types aren't `#[non_exhaustive]`, so a struct literal, or a pattern without `..`, has to name the new fields:
+
+- `PdfPathEntity::pattern_unread` (`false` for a fill whose pattern is read, or that has none)
+- `PdfTextRun::paint_order` and `PdfImagePlacement::paint_order` (one counter over runs and pictures)
+- `PdfFormClip::first_paint_order` and `end_paint_order` (the runs and pictures inside the form's box)
+
+## `WriteConfig` gains `producer_version`, so struct literals stop compiling
+
+This one is for a crate that writes PVEC through `pvec::writer::write_geometry` and builds its `WriteConfig` with a struct literal (issue #1805). `WriteConfig` is not `#[non_exhaustive]`, so the literal needs the new field:
+
+```rust
+WriteConfig {
+    unit,
+    leaves,
+    producer_version: None, // add this; None records this crate's version, as before
+}
+```
+
+The field is `#[doc(hidden)]`. It is there so the determinism gate can write a fixed version and survive a version bump, and `None` is the only value a caller needs.

@@ -1,0 +1,3300 @@
+{
+ "rows": {
+  "bounded_memory/direct/block_heavy/x0.5/aarch64-linux-mercury": {
+   "allocated_bytes": 83566062,
+   "artifact_bytes": 355928,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "block_heavy",
+   "entities": 11220,
+   "peak_rss_bytes": 35618816,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1571.412834224599,
+   "tracked_peak": 17631252,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.106484338,
+    "median": 0.104160896,
+    "min": 0.100556338
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/block_heavy/x0.5/x86_64-linux-mars": {
+   "allocated_bytes": 106938851,
+   "artifact_bytes": 355936,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "block_heavy",
+   "entities": 11220,
+   "peak_rss_bytes": 50012160,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 2624.827183600713,
+   "tracked_peak": 29450561,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.148945299,
+    "median": 0.135048417,
+    "min": 0.1207801
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/block_heavy/x0.5/x86_64-linux-nas": {
+   "allocated_bytes": 83572000,
+   "artifact_bytes": 355928,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "block_heavy",
+   "entities": 11220,
+   "peak_rss_bytes": 37310464,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1571.4185383244208,
+   "tracked_peak": 17631316,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.250250715,
+    "median": 0.209445688,
+    "min": 0.1780307
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/block_heavy/x1.0/aarch64-linux-mercury": {
+   "allocated_bytes": 165732271,
+   "artifact_bytes": 706824,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "block_heavy",
+   "entities": 22440,
+   "peak_rss_bytes": 63107072,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1560.3519607843136,
+   "tracked_peak": 35014298,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.195496465,
+    "median": 0.194903428,
+    "min": 0.188251975
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/block_heavy/x1.0/x86_64-linux-mars": {
+   "allocated_bytes": 211995380,
+   "artifact_bytes": 706824,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "block_heavy",
+   "entities": 22440,
+   "peak_rss_bytes": 87785472,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 2593.7132352941176,
+   "tracked_peak": 58202925,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.250249079,
+    "median": 0.249099954,
+    "min": 0.246883635
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/block_heavy/x1.0/x86_64-linux-nas": {
+   "allocated_bytes": 165732554,
+   "artifact_bytes": 706824,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "block_heavy",
+   "entities": 22440,
+   "peak_rss_bytes": 64991232,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1560.355882352941,
+   "tracked_peak": 35014386,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.494890258,
+    "median": 0.427476949,
+    "min": 0.327637309
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/block_heavy/x2.0/aarch64-linux-mercury": {
+   "allocated_bytes": 330000105,
+   "artifact_bytes": 1399120,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "block_heavy",
+   "entities": 44880,
+   "peak_rss_bytes": 118181888,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1554.8352495543672,
+   "tracked_peak": 69781006,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.397668926,
+    "median": 0.39753401,
+    "min": 0.368206715
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/block_heavy/x2.0/x86_64-linux-mars": {
+   "allocated_bytes": 420263822,
+   "artifact_bytes": 1399112,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "block_heavy",
+   "entities": 44880,
+   "peak_rss_bytes": 164274176,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 2584.149754901961,
+   "tracked_peak": 115976641,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.503602005,
+    "median": 0.501224239,
+    "min": 0.48565438
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/block_heavy/x2.0/x86_64-linux-nas": {
+   "allocated_bytes": 330012111,
+   "artifact_bytes": 1399120,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "block_heavy",
+   "entities": 44880,
+   "peak_rss_bytes": 119775232,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1554.837210338681,
+   "tracked_peak": 69781094,
+   "unstable": false,
+   "wall_secs": {
+    "max": 1.043551529,
+    "median": 0.960677423,
+    "min": 0.890138538
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/large_industrial/x0.5/aarch64-linux-mercury": {
+   "allocated_bytes": 2012195152,
+   "artifact_bytes": 11123312,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "large_industrial",
+   "entities": 512500,
+   "peak_rss_bytes": 898838528,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1353.483767804878,
+   "tracked_peak": 693660431,
+   "unstable": false,
+   "wall_secs": {
+    "max": 3.517801644,
+    "median": 3.3001584680000002,
+    "min": 3.273676869
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/large_industrial/x0.5/x86_64-linux-mars": {
+   "allocated_bytes": 3578866683,
+   "artifact_bytes": 11096408,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "large_industrial",
+   "entities": 512500,
+   "peak_rss_bytes": 1680773120,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 2855.2686848780486,
+   "tracked_peak": 1463325201,
+   "unstable": false,
+   "wall_secs": {
+    "max": 4.054677376,
+    "median": 3.968054235,
+    "min": 3.947849549
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/direct/large_industrial/x0.5/x86_64-linux-nas": {
+   "allocated_bytes": 2012258245,
+   "artifact_bytes": 11123312,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "large_industrial",
+   "entities": 512500,
+   "peak_rss_bytes": 899776512,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1353.4838985365855,
+   "tracked_peak": 693660498,
+   "unstable": false,
+   "wall_secs": {
+    "max": 7.758462505,
+    "median": 7.204295952,
+    "min": 6.317657659
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/large_industrial/x1.0/aarch64-linux-mercury": {
+   "allocated_bytes": 4023925010,
+   "artifact_bytes": 22225400,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1788096512,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1353.2386390243903,
+   "tracked_peak": 1387069605,
+   "unstable": false,
+   "wall_secs": {
+    "max": 6.926259137,
+    "median": 6.701381162,
+    "min": 6.523870737
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/large_industrial/x1.0/x86_64-linux-mars": {
+   "allocated_bytes": 7180287125,
+   "artifact_bytes": 22172760,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 3302039552,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 2787.665328780488,
+   "tracked_peak": 2857356962,
+   "unstable": false,
+   "wall_secs": {
+    "max": 8.208905141,
+    "median": 8.160119227,
+    "min": 8.113144571
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/direct/large_industrial/x1.0/x86_64-linux-nas": {
+   "allocated_bytes": 4024045474,
+   "artifact_bytes": 22225400,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1768919040,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1353.2387502439024,
+   "tracked_peak": 1387069719,
+   "unstable": false,
+   "wall_secs": {
+    "max": 15.091623077,
+    "median": 14.54138751,
+    "min": 13.412833938
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/large_industrial/x2.0/aarch64-linux-mercury": {
+   "allocated_bytes": 8038484609,
+   "artifact_bytes": 44004416,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "large_industrial",
+   "entities": 2050000,
+   "peak_rss_bytes": 3487875072,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1353.1141341463415,
+   "tracked_peak": 2773883975,
+   "unstable": false,
+   "wall_secs": {
+    "max": 14.984114711,
+    "median": 14.144531962,
+    "min": 14.075669635
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/direct/large_industrial/x2.0/x86_64-linux-mars": {
+   "allocated_bytes": 14393812196,
+   "artifact_bytes": 43901552,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "large_industrial",
+   "entities": 2050000,
+   "peak_rss_bytes": 6513029120,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 2753.861231707317,
+   "tracked_peak": 5645415525,
+   "unstable": false,
+   "wall_secs": {
+    "max": 16.889514402,
+    "median": 16.843911899,
+    "min": 16.798085836
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/direct/large_industrial/x2.0/x86_64-linux-nas": {
+   "allocated_bytes": 8038797612,
+   "artifact_bytes": 44004416,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "large_industrial",
+   "entities": 2050000,
+   "peak_rss_bytes": 3545374720,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 1353.1141770731708,
+   "tracked_peak": 2773884063,
+   "unstable": true,
+   "wall_secs": {
+    "max": 33.199450498,
+    "median": 30.549528385,
+    "min": 26.589325463
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/direct/spline_heavy/x0.5/aarch64-linux-mercury": {
+   "allocated_bytes": 66705551,
+   "artifact_bytes": 938416,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "spline_heavy",
+   "entities": 5000,
+   "peak_rss_bytes": 32731136,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 4106.135,
+   "tracked_peak": 20530675,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.061477945,
+    "median": 0.051232975,
+    "min": 0.051164893
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/spline_heavy/x0.5/x86_64-linux-mars": {
+   "allocated_bytes": 100702680,
+   "artifact_bytes": 938416,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "spline_heavy",
+   "entities": 5000,
+   "peak_rss_bytes": 59699200,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 10575.7032,
+   "tracked_peak": 52878516,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.087537454,
+    "median": 0.076068992,
+    "min": 0.05398791
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/spline_heavy/x0.5/x86_64-linux-nas": {
+   "allocated_bytes": 66704072,
+   "artifact_bytes": 938416,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "spline_heavy",
+   "entities": 5000,
+   "peak_rss_bytes": 33914880,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 4106.1494,
+   "tracked_peak": 20530747,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.190377142,
+    "median": 0.183157335,
+    "min": 0.127016435
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/spline_heavy/x1.0/aarch64-linux-mercury": {
+   "allocated_bytes": 132303614,
+   "artifact_bytes": 1872248,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "spline_heavy",
+   "entities": 10000,
+   "peak_rss_bytes": 55951360,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 3984.2679,
+   "tracked_peak": 39842679,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.124128674,
+    "median": 0.111807426,
+    "min": 0.10192137
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/spline_heavy/x1.0/x86_64-linux-mars": {
+   "allocated_bytes": 199896613,
+   "artifact_bytes": 1872248,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "spline_heavy",
+   "entities": 10000,
+   "peak_rss_bytes": 108179456,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 10542.0294,
+   "tracked_peak": 105420294,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.112838226,
+    "median": 0.108585911,
+    "min": 0.098269871
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/spline_heavy/x1.0/x86_64-linux-nas": {
+   "allocated_bytes": 132295219,
+   "artifact_bytes": 1872248,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "spline_heavy",
+   "entities": 10000,
+   "peak_rss_bytes": 57552896,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 3984.2775,
+   "tracked_peak": 39842775,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.246120849,
+    "median": 0.222274975,
+    "min": 0.204814759
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/spline_heavy/x2.0/aarch64-linux-mercury": {
+   "allocated_bytes": 263765607,
+   "artifact_bytes": 3740048,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "spline_heavy",
+   "entities": 20000,
+   "peak_rss_bytes": 101711872,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 3947.8269,
+   "tracked_peak": 78956538,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.221930322,
+    "median": 0.214709873,
+    "min": 0.192787735
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/spline_heavy/x2.0/x86_64-linux-mars": {
+   "allocated_bytes": 398650152,
+   "artifact_bytes": 3740048,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "spline_heavy",
+   "entities": 20000,
+   "peak_rss_bytes": 190337024,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 10524.4083,
+   "tracked_peak": 210488166,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.254459902,
+    "median": 0.211557522,
+    "min": 0.206993475
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/direct/spline_heavy/x2.0/x86_64-linux-nas": {
+   "allocated_bytes": 263761618,
+   "artifact_bytes": 3740048,
+   "bench": "bounded_memory",
+   "bytes_reread": 0,
+   "bytes_spilled": 0,
+   "cell": "spline_heavy",
+   "entities": 20000,
+   "peak_rss_bytes": 103321600,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": null,
+   "spill_count": 0,
+   "strategy": "direct",
+   "tracked_bytes_per_entity": 3947.8313,
+   "tracked_peak": 78956626,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.438671165,
+    "median": 0.372853271,
+    "min": 0.358186214
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/block_heavy/x0.5/aarch64-linux-mercury": {
+   "allocated_bytes": 104883200,
+   "artifact_bytes": 366720,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 1290951,
+   "cell": "block_heavy",
+   "entities": 11220,
+   "peak_rss_bytes": 35438592,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1571.4106951871659,
+   "tracked_peak": 17631228,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.100367334,
+    "median": 0.096960233,
+    "min": 0.096556028
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/block_heavy/x0.5/x86_64-linux-mars": {
+   "allocated_bytes": 128267470,
+   "artifact_bytes": 366728,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 1316806,
+   "cell": "block_heavy",
+   "entities": 11220,
+   "peak_rss_bytes": 47951872,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 2624.8145276292335,
+   "tracked_peak": 29450419,
+   "unstable": true,
+   "wall_secs": {
+    "max": 1.164809104,
+    "median": 1.070213763,
+    "min": 0.887059186
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/block_heavy/x0.5/x86_64-linux-nas": {
+   "allocated_bytes": 104888191,
+   "artifact_bytes": 366720,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 1316806,
+   "cell": "block_heavy",
+   "entities": 11220,
+   "peak_rss_bytes": 37580800,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1571.4185383244208,
+   "tracked_peak": 17631316,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.224036328,
+    "median": 0.222328332,
+    "min": 0.175674686
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/block_heavy/x1.0/aarch64-linux-mercury": {
+   "allocated_bytes": 208473168,
+   "artifact_bytes": 729368,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 2595056,
+   "cell": "block_heavy",
+   "entities": 22440,
+   "peak_rss_bytes": 63062016,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1560.3519607843136,
+   "tracked_peak": 35014298,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.1935077,
+    "median": 0.191946797,
+    "min": 0.189438515
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/block_heavy/x1.0/x86_64-linux-mars": {
+   "allocated_bytes": 254764637,
+   "artifact_bytes": 729328,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 2629820,
+   "cell": "block_heavy",
+   "entities": 22440,
+   "peak_rss_bytes": 83972096,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 2593.7079768270946,
+   "tracked_peak": 58202807,
+   "unstable": true,
+   "wall_secs": {
+    "max": 1.527260955,
+    "median": 1.414490211,
+    "min": 0.772858596
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/block_heavy/x1.0/x86_64-linux-nas": {
+   "allocated_bytes": 208486428,
+   "artifact_bytes": 729368,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 2629818,
+   "cell": "block_heavy",
+   "entities": 22440,
+   "peak_rss_bytes": 64745472,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1560.355882352941,
+   "tracked_peak": 35014386,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.557241667,
+    "median": 0.466830664,
+    "min": 0.460938763
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/block_heavy/x2.0/aarch64-linux-mercury": {
+   "allocated_bytes": 415604624,
+   "artifact_bytes": 1449640,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 5250854,
+   "cell": "block_heavy",
+   "entities": 44880,
+   "peak_rss_bytes": 118202368,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1554.8352495543672,
+   "tracked_peak": 69781006,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.425878043,
+    "median": 0.387321021,
+    "min": 0.387155099
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/block_heavy/x2.0/x86_64-linux-mars": {
+   "allocated_bytes": 505897557,
+   "artifact_bytes": 1449616,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 5250842,
+   "cell": "block_heavy",
+   "entities": 44880,
+   "peak_rss_bytes": 158089216,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 2584.1474376114083,
+   "tracked_peak": 115976537,
+   "unstable": true,
+   "wall_secs": {
+    "max": 2.11358339,
+    "median": 1.48267301,
+    "min": 1.034476117
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/block_heavy/x2.0/x86_64-linux-nas": {
+   "allocated_bytes": 415618541,
+   "artifact_bytes": 1449640,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 5250854,
+   "cell": "block_heavy",
+   "entities": 44880,
+   "peak_rss_bytes": 120037376,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1554.837210338681,
+   "tracked_peak": 69781094,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.781255192,
+    "median": 0.776126246,
+    "min": 0.775757974
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/large_industrial/x0.5/aarch64-linux-mercury": {
+   "allocated_bytes": 4038305740,
+   "artifact_bytes": 13677400,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 136902320,
+   "cell": "large_industrial",
+   "entities": 512500,
+   "peak_rss_bytes": 899567616,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": 67108864,
+   "spill_count": 11,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1353.483367804878,
+   "tracked_peak": 693660226,
+   "unstable": false,
+   "wall_secs": {
+    "max": 3.494990831,
+    "median": 3.470633242,
+    "min": 3.4222417800000002
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/large_industrial/x0.5/x86_64-linux-mars": {
+   "allocated_bytes": 5601024175,
+   "artifact_bytes": 13604488,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 136829379,
+   "cell": "large_industrial",
+   "entities": 512500,
+   "peak_rss_bytes": 1647120384,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": 67108864,
+   "spill_count": 11,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 2855.268476097561,
+   "tracked_peak": 1463325094,
+   "unstable": false,
+   "wall_secs": {
+    "max": 9.990761567,
+    "median": 8.875374661,
+    "min": 8.773241602
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/spill/large_industrial/x0.5/x86_64-linux-nas": {
+   "allocated_bytes": 4038393653,
+   "artifact_bytes": 13677400,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 136902320,
+   "cell": "large_industrial",
+   "entities": 512500,
+   "peak_rss_bytes": 899076096,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": 67108864,
+   "spill_count": 11,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1353.4839453658537,
+   "tracked_peak": 693660522,
+   "unstable": false,
+   "wall_secs": {
+    "max": 5.694522087,
+    "median": 5.582005525,
+    "min": 5.386817055
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/large_industrial/x1.0/aarch64-linux-mercury": {
+   "allocated_bytes": 8462662532,
+   "artifact_bytes": 28478920,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 274821612,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1787908096,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 16,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1353.238664390244,
+   "tracked_peak": 1387069631,
+   "unstable": false,
+   "wall_secs": {
+    "max": 7.221126021,
+    "median": 7.090582366,
+    "min": 7.08489415
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/large_industrial/x1.0/x86_64-linux-mars": {
+   "allocated_bytes": 11610521414,
+   "artifact_bytes": 28340040,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 274682826,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 3268161536,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 16,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 2787.665227317073,
+   "tracked_peak": 2857356858,
+   "unstable": true,
+   "wall_secs": {
+    "max": 23.280388672,
+    "median": 17.47706791,
+    "min": 17.286156864
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/spill/large_industrial/x1.0/x86_64-linux-nas": {
+   "allocated_bytes": 8462925760,
+   "artifact_bytes": 28478920,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 274821612,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1769340928,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 16,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1353.2387502439024,
+   "tracked_peak": 1387069719,
+   "unstable": false,
+   "wall_secs": {
+    "max": 12.363796472,
+    "median": 11.686343244,
+    "min": 11.564855309
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/large_industrial/x2.0/aarch64-linux-mercury": {
+   "allocated_bytes": 16173928137,
+   "artifact_bytes": 54310312,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 547200329,
+   "cell": "large_industrial",
+   "entities": 2050000,
+   "peak_rss_bytes": 3545972736,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": 67108864,
+   "spill_count": 26,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1353.1141009756097,
+   "tracked_peak": 2773883907,
+   "unstable": false,
+   "wall_secs": {
+    "max": 15.185637571000001,
+    "median": 14.570467833,
+    "min": 14.462262002
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/spill/large_industrial/x2.0/x86_64-linux-mars": {
+   "allocated_bytes": 22514657364,
+   "artifact_bytes": 54017400,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 546907387,
+   "cell": "large_industrial",
+   "entities": 2050000,
+   "peak_rss_bytes": 6481010688,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": 67108864,
+   "spill_count": 26,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 2753.86116,
+   "tracked_peak": 5645415378,
+   "unstable": true,
+   "wall_secs": {
+    "max": 30.025152495,
+    "median": 28.111592452,
+    "min": 21.324087499
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/spill/large_industrial/x2.0/x86_64-linux-nas": {
+   "allocated_bytes": 16174408120,
+   "artifact_bytes": 54310312,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 547200329,
+   "cell": "large_industrial",
+   "entities": 2050000,
+   "peak_rss_bytes": 3545526272,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": 67108864,
+   "spill_count": 26,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 1353.1141980487805,
+   "tracked_peak": 2773884106,
+   "unstable": false,
+   "wall_secs": {
+    "max": 24.665829995,
+    "median": 22.507393547,
+    "min": 22.25401041
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/spill/spline_heavy/x0.5/aarch64-linux-mercury": {
+   "allocated_bytes": 160274188,
+   "artifact_bytes": 938416,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 3048868,
+   "cell": "spline_heavy",
+   "entities": 5000,
+   "peak_rss_bytes": 31449088,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 3918.2814,
+   "tracked_peak": 19591407,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.070287546,
+    "median": 0.062693016,
+    "min": 0.06129836
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/spline_heavy/x0.5/x86_64-linux-mars": {
+   "allocated_bytes": 193364149,
+   "artifact_bytes": 938416,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 3048868,
+   "cell": "spline_heavy",
+   "entities": 5000,
+   "peak_rss_bytes": 46231552,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 10575.6892,
+   "tracked_peak": 52878446,
+   "unstable": true,
+   "wall_secs": {
+    "max": 2.038119927,
+    "median": 1.266400999,
+    "min": 0.445559192
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/spline_heavy/x0.5/x86_64-linux-nas": {
+   "allocated_bytes": 160282178,
+   "artifact_bytes": 938416,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 3048868,
+   "cell": "spline_heavy",
+   "entities": 5000,
+   "peak_rss_bytes": 33087488,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 0.5,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 3918.3194,
+   "tracked_peak": 19591597,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.202865958,
+    "median": 0.183655433,
+    "min": 0.157770368
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/spline_heavy/x1.0/aarch64-linux-mercury": {
+   "allocated_bytes": 319302186,
+   "artifact_bytes": 1872248,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 6095356,
+   "cell": "spline_heavy",
+   "entities": 10000,
+   "peak_rss_bytes": 55078912,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 3894.1013,
+   "tracked_peak": 38941013,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.123902293,
+    "median": 0.121388145,
+    "min": 0.119581282
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/spline_heavy/x1.0/x86_64-linux-mars": {
+   "allocated_bytes": 385197520,
+   "artifact_bytes": 1872248,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 6095356,
+   "cell": "spline_heavy",
+   "entities": 10000,
+   "peak_rss_bytes": 85602304,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 10542.019,
+   "tracked_peak": 105420190,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.665141671,
+    "median": 0.402247043,
+    "min": 0.375349683
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/spline_heavy/x1.0/x86_64-linux-nas": {
+   "allocated_bytes": 319302748,
+   "artifact_bytes": 1872248,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 6095356,
+   "cell": "spline_heavy",
+   "entities": 10000,
+   "peak_rss_bytes": 56774656,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 3894.1203,
+   "tracked_peak": 38941203,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.278476333,
+    "median": 0.260221772,
+    "min": 0.226058722
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/spline_heavy/x2.0/aarch64-linux-mercury": {
+   "allocated_bytes": 637640286,
+   "artifact_bytes": 3740048,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 12186498,
+   "cell": "spline_heavy",
+   "entities": 20000,
+   "peak_rss_bytes": 101715968,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 3881.51545,
+   "tracked_peak": 77630309,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.283860208,
+    "median": 0.24531627,
+    "min": 0.237622659
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/spline_heavy/x2.0/x86_64-linux-mars": {
+   "allocated_bytes": 769046182,
+   "artifact_bytes": 3740048,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 12186498,
+   "cell": "spline_heavy",
+   "entities": 20000,
+   "peak_rss_bytes": 158945280,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 10524.4031,
+   "tracked_peak": 210488062,
+   "unstable": true,
+   "wall_secs": {
+    "max": 1.951250836,
+    "median": 1.218951325,
+    "min": 1.161218898
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill/spline_heavy/x2.0/x86_64-linux-nas": {
+   "allocated_bytes": 637641101,
+   "artifact_bytes": 3740048,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 12186498,
+   "cell": "spline_heavy",
+   "entities": 20000,
+   "peak_rss_bytes": 103309312,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 2.0,
+   "spill_budget": 67108864,
+   "spill_count": 5,
+   "strategy": "spill",
+   "tracked_bytes_per_entity": 3881.52665,
+   "tracked_peak": 77630533,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.55848048,
+    "median": 0.440367618,
+    "min": 0.432550319
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill_budget/large_industrial/b128MiB/aarch64-linux-mercury": {
+   "allocated_bytes": 8447013364,
+   "artifact_bytes": 28478920,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 274821612,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1788137472,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 134217728,
+   "spill_count": 11,
+   "strategy": "spill_budget",
+   "tracked_bytes_per_entity": 1353.2385980487804,
+   "tracked_peak": 1387069563,
+   "unstable": false,
+   "wall_secs": {
+    "max": 7.157826363,
+    "median": 7.12290154,
+    "min": 7.11649269
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill_budget/large_industrial/b128MiB/x86_64-linux-mars": {
+   "allocated_bytes": 11594363678,
+   "artifact_bytes": 28340040,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 274682826,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 3267440640,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 134217728,
+   "spill_count": 11,
+   "strategy": "spill_budget",
+   "tracked_bytes_per_entity": 2787.6652302439024,
+   "tracked_peak": 2857356861,
+   "unstable": true,
+   "wall_secs": {
+    "max": 20.720082267,
+    "median": 20.008791566,
+    "min": 13.002305909
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/spill_budget/large_industrial/b128MiB/x86_64-linux-nas": {
+   "allocated_bytes": 8447187874,
+   "artifact_bytes": 28478920,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 274821612,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1768996864,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 134217728,
+   "spill_count": 11,
+   "strategy": "spill_budget",
+   "tracked_bytes_per_entity": 1353.2387502439024,
+   "tracked_peak": 1387069719,
+   "unstable": false,
+   "wall_secs": {
+    "max": 12.481096559,
+    "median": 11.788778195999999,
+    "min": 11.469524962
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill_budget/large_industrial/b256MiB/aarch64-linux-mercury": {
+   "allocated_bytes": 8099734591,
+   "artifact_bytes": 28478920,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 122496612,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1788350464,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 268435456,
+   "spill_count": 5,
+   "strategy": "spill_budget",
+   "tracked_bytes_per_entity": 1353.2387063414635,
+   "tracked_peak": 1387069674,
+   "unstable": false,
+   "wall_secs": {
+    "max": 7.21876874,
+    "median": 6.922894104,
+    "min": 6.817046516
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill_budget/large_industrial/b256MiB/x86_64-linux-mars": {
+   "allocated_bytes": 11247163872,
+   "artifact_bytes": 28340040,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 122357826,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 3267813376,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 268435456,
+   "spill_count": 5,
+   "strategy": "spill_budget",
+   "tracked_bytes_per_entity": 2787.66576097561,
+   "tracked_peak": 2857357405,
+   "unstable": true,
+   "wall_secs": {
+    "max": 23.279932371,
+    "median": 19.448278321,
+    "min": 13.276902329
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/spill_budget/large_industrial/b256MiB/x86_64-linux-nas": {
+   "allocated_bytes": 8099865303,
+   "artifact_bytes": 28478920,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 122496612,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1769369600,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 268435456,
+   "spill_count": 5,
+   "strategy": "spill_budget",
+   "tracked_bytes_per_entity": 1353.238792195122,
+   "tracked_peak": 1387069762,
+   "unstable": false,
+   "wall_secs": {
+    "max": 12.166705613,
+    "median": 11.294565891,
+    "min": 11.017676491
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill_budget/large_industrial/b64MiB/aarch64-linux-mercury": {
+   "allocated_bytes": 8462662532,
+   "artifact_bytes": 28478920,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 274821612,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1787908096,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 16,
+   "strategy": "spill_budget",
+   "tracked_bytes_per_entity": 1353.238664390244,
+   "tracked_peak": 1387069631,
+   "unstable": false,
+   "wall_secs": {
+    "max": 7.221126021,
+    "median": 7.090582366,
+    "min": 7.08489415
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory/spill_budget/large_industrial/b64MiB/x86_64-linux-mars": {
+   "allocated_bytes": 11610521414,
+   "artifact_bytes": 28340040,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 274682826,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 3268161536,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 16,
+   "strategy": "spill_budget",
+   "tracked_bytes_per_entity": 2787.665227317073,
+   "tracked_peak": 2857356858,
+   "unstable": true,
+   "wall_secs": {
+    "max": 23.280388672,
+    "median": 17.47706791,
+    "min": 17.286156864
+   },
+   "within_rss_ceiling": false,
+   "within_tracked_ceiling": false
+  },
+  "bounded_memory/spill_budget/large_industrial/b64MiB/x86_64-linux-nas": {
+   "allocated_bytes": 8462925760,
+   "artifact_bytes": 28478920,
+   "bench": "bounded_memory",
+   "bytes_reread": "not exposed by the facade",
+   "bytes_spilled": 274821612,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "peak_rss_bytes": 1769340928,
+   "platform": "x86_64-linux-nas",
+   "rss_is_per_run": true,
+   "scale": 1.0,
+   "spill_budget": 67108864,
+   "spill_count": 16,
+   "strategy": "spill_budget",
+   "tracked_bytes_per_entity": 1353.2387502439024,
+   "tracked_peak": 1387069719,
+   "unstable": false,
+   "wall_secs": {
+    "max": 12.363796472,
+    "median": 11.686343244,
+    "min": 11.564855309
+   },
+   "within_rss_ceiling": true,
+   "within_tracked_ceiling": true
+  },
+  "bounded_memory_stages/direct/large_industrial/x0.5/x86_64-linux-mars": {
+   "bench": "bounded_memory_stages",
+   "cell": "large_industrial",
+   "entities": 512500,
+   "platform": "x86_64-linux-mars",
+   "scale": 0.5,
+   "stages": {
+    "classify": {
+     "held": 536065963,
+     "peak": 1055921746
+    },
+    "flatten": {
+     "held": 570083494,
+     "peak": 570085667
+    },
+    "open": {
+     "held": 217653056,
+     "peak": 279284499
+    },
+    "report": {
+     "held": 498183452,
+     "peak": 805053559
+    },
+    "view": {
+     "held": 387167477,
+     "peak": 452181761
+    },
+    "write": {
+     "held": 534347537,
+     "peak": 664070987
+    }
+   },
+   "strategy": "direct",
+   "tracked_peak": 1055921746
+  },
+  "bounded_memory_stages/direct/large_industrial/x0.5/x86_64-linux-nas": {
+   "bench": "bounded_memory_stages",
+   "cell": "large_industrial",
+   "entities": 512500,
+   "platform": "x86_64-linux-nas",
+   "scale": 0.5,
+   "stages": {
+    "classify": {
+     "held": 536065963,
+     "peak": 693615366
+    },
+    "flatten": {
+     "held": 569925638,
+     "peak": 569927811
+    },
+    "open": {
+     "held": 217495200,
+     "peak": 278212635
+    },
+    "report": {
+     "held": 360714460,
+     "peak": 439956262
+    },
+    "view": {
+     "held": 387009621,
+     "peak": 452023905
+    },
+    "write": {
+     "held": 396905617,
+     "peak": 664070987
+    }
+   },
+   "strategy": "direct",
+   "tracked_peak": 693615366
+  },
+  "bounded_memory_stages/direct/large_industrial/x1.0/x86_64-linux-mars": {
+   "bench": "bounded_memory_stages",
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "platform": "x86_64-linux-mars",
+   "scale": 1.0,
+   "stages": {
+    "classify": {
+     "held": 1071819935,
+     "peak": 2112262374
+    },
+    "flatten": {
+     "held": 1139788418,
+     "peak": 1139790591
+    },
+    "open": {
+     "held": 434929484,
+     "peak": 556389027
+    },
+    "report": {
+     "held": 996188688,
+     "peak": 1610113252
+    },
+    "view": {
+     "held": 773957045,
+     "peak": 903983041
+    },
+    "write": {
+     "held": 1068500645,
+     "peak": 1327966735
+    }
+   },
+   "strategy": "direct",
+   "tracked_peak": 2112262374
+  },
+  "bounded_memory_stages/direct/large_industrial/x1.0/x86_64-linux-nas": {
+   "bench": "bounded_memory_stages",
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "platform": "x86_64-linux-nas",
+   "scale": 1.0,
+   "stages": {
+    "classify": {
+     "held": 1071819935,
+     "peak": 1387024523
+    },
+    "flatten": {
+     "held": 1139630562,
+     "peak": 1139632735
+    },
+    "open": {
+     "held": 434771628,
+     "peak": 556231171
+    },
+    "report": {
+     "held": 721250704,
+     "peak": 879716114
+    },
+    "view": {
+     "held": 773799189,
+     "peak": 903825185
+    },
+    "write": {
+     "held": 793615469,
+     "peak": 1327966735
+    }
+   },
+   "strategy": "direct",
+   "tracked_peak": 1387024523
+  },
+  "bounded_memory_stages/direct/large_industrial/x2.0/x86_64-linux-mars": {
+   "bench": "bounded_memory_stages",
+   "cell": "large_industrial",
+   "entities": 2050000,
+   "platform": "x86_64-linux-mars",
+   "scale": 2.0,
+   "stages": {
+    "classify": {
+     "held": 2143323823,
+     "peak": 4224938662
+    },
+    "flatten": {
+     "held": 2279194210,
+     "peak": 2279196383
+    },
+    "open": {
+     "held": 869478284,
+     "peak": 1112417987
+    },
+    "report": {
+     "held": 1992195104,
+     "peak": 3220355819
+    },
+    "view": {
+     "held": 1547532125,
+     "peak": 1807581545
+    },
+    "write": {
+     "held": 2136378893,
+     "peak": 2655754175
+    }
+   },
+   "strategy": "direct",
+   "tracked_peak": 4224938662
+  },
+  "bounded_memory_stages/direct/large_industrial/x2.0/x86_64-linux-nas": {
+   "bench": "bounded_memory_stages",
+   "cell": "large_industrial",
+   "entities": 2050000,
+   "platform": "x86_64-linux-nas",
+   "scale": 2.0,
+   "stages": {
+    "classify": {
+     "held": 2143323823,
+     "peak": 2773838867
+    },
+    "flatten": {
+     "held": 2279036354,
+     "peak": 2279038527
+    },
+    "open": {
+     "held": 869320428,
+     "peak": 1112260131
+    },
+    "report": {
+     "held": 1442319136,
+     "peak": 1758806602
+    },
+    "view": {
+     "held": 1547374269,
+     "peak": 1807423689
+    },
+    "write": {
+     "held": 1586605957,
+     "peak": 2655754175
+    }
+   },
+   "strategy": "direct",
+   "tracked_peak": 2773838867
+  },
+  "generation/block_heavy/aarch64-linux-mercury": {
+   "artifact_bytes": 104744,
+   "artifact_pct_of_source": 448.0260062449206,
+   "bench": "generation",
+   "bytes_per_entity": 4.667736185383244,
+   "cell": "block_heavy",
+   "deterministic": true,
+   "entities": 22440,
+   "indexed_wall_secs": {
+    "max": 0.018443622357142857,
+    "median": 0.0179022935,
+    "min": 0.016720241214285714
+   },
+   "plain_wall_secs": {
+    "max": 0.013696042684210527,
+    "median": 0.013672804,
+    "min": 0.013074737578947369
+   },
+   "platform": "aarch64-linux-mercury",
+   "split": {
+    "components": 0,
+    "geometry": 38056,
+    "provenance": 0,
+    "spatial_index": 19712,
+    "tier0": 46976
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.4484839227067899,
+   "tier0_wall_secs": {
+    "max": 0.02398336090909091,
+    "median": 0.023725527363636364,
+    "min": 0.023563620454545454
+   },
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.02398336090909091,
+    "median": 0.023725527363636364,
+    "min": 0.023563620454545454
+   }
+  },
+  "generation/block_heavy/x86_64-linux-mars": {
+   "artifact_bytes": 104752,
+   "artifact_pct_of_source": 451.7898731993444,
+   "bench": "generation",
+   "bytes_per_entity": 4.668092691622103,
+   "cell": "block_heavy",
+   "deterministic": true,
+   "entities": 22440,
+   "indexed_wall_secs": {
+    "max": 0.00960729904347826,
+    "median": 0.00939248352173913,
+    "min": 0.009366805217391303
+   },
+   "plain_wall_secs": {
+    "max": 0.008956436136363637,
+    "median": 0.008938838772727274,
+    "min": 0.00891562259090909
+   },
+   "platform": "x86_64-linux-mars",
+   "split": {
+    "components": 0,
+    "geometry": 38056,
+    "provenance": 0,
+    "spatial_index": 19720,
+    "tier0": 46976
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.4484496716053154,
+   "tier0_wall_secs": {
+    "max": 0.015240363705882354,
+    "median": 0.01489749111764706,
+    "min": 0.014862081999999999
+   },
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.015240363705882354,
+    "median": 0.01489749111764706,
+    "min": 0.014862081999999999
+   }
+  },
+  "generation/large_industrial/aarch64-linux-mercury": {
+   "artifact_bytes": 13565120,
+   "artifact_pct_of_source": 68.43516570799424,
+   "bench": "generation",
+   "bytes_per_entity": 13.234263414634146,
+   "cell": "large_industrial",
+   "deterministic": true,
+   "entities": 1025000,
+   "indexed_wall_secs": {
+    "max": 1.864595545,
+    "median": 1.783512489,
+    "min": 1.654415632
+   },
+   "plain_wall_secs": {
+    "max": 1.083002041,
+    "median": 1.058001301,
+    "min": 1.023915851
+   },
+   "platform": "aarch64-linux-mercury",
+   "split": {
+    "components": 0,
+    "geometry": 9277464,
+    "provenance": 0,
+    "spatial_index": 2842992,
+    "tier0": 1444664
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.1064984312707886,
+   "tier0_wall_secs": {
+    "max": 1.936831931,
+    "median": 1.8531600350000001,
+    "min": 1.472696413
+   },
+   "unstable": true,
+   "wall_secs": {
+    "max": 1.936831931,
+    "median": 1.8531600350000001,
+    "min": 1.472696413
+   }
+  },
+  "generation/large_industrial/x86_64-linux-mars": {
+   "artifact_bytes": 13565128,
+   "artifact_pct_of_source": 69.29498825469972,
+   "bench": "generation",
+   "bytes_per_entity": 13.234271219512195,
+   "cell": "large_industrial",
+   "deterministic": true,
+   "entities": 1025000,
+   "indexed_wall_secs": {
+    "max": 0.827199389,
+    "median": 0.819664851,
+    "min": 0.818050257
+   },
+   "plain_wall_secs": {
+    "max": 0.811619374,
+    "median": 0.810898292,
+    "min": 0.810201071
+   },
+   "platform": "x86_64-linux-mars",
+   "split": {
+    "components": 0,
+    "geometry": 9277464,
+    "provenance": 0,
+    "spatial_index": 2843000,
+    "tier0": 1444664
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.10649836846360757,
+   "tier0_wall_secs": {
+    "max": 1.023176592,
+    "median": 1.002061558,
+    "min": 0.99628769
+   },
+   "unstable": false,
+   "wall_secs": {
+    "max": 1.023176592,
+    "median": 1.002061558,
+    "min": 0.99628769
+   }
+  },
+  "generation/paper_space/aarch64-linux-mercury": {
+   "artifact_bytes": 70440,
+   "artifact_pct_of_source": 63.13921282145514,
+   "bench": "generation",
+   "bytes_per_entity": 35.22,
+   "cell": "paper_space",
+   "deterministic": true,
+   "entities": 2000,
+   "indexed_wall_secs": {
+    "max": 0.002074267049586777,
+    "median": 0.0020683328925619835,
+    "min": 0.0020676314628099175
+   },
+   "plain_wall_secs": {
+    "max": 0.0024057254615384616,
+    "median": 0.0024011393846153847,
+    "min": 0.002394085798076923
+   },
+   "platform": "aarch64-linux-mercury",
+   "split": {
+    "components": 0,
+    "geometry": 64568,
+    "provenance": 0,
+    "spatial_index": 1456,
+    "tier0": 4416
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.06269165247018739,
+   "tier0_wall_secs": {
+    "max": 0.002759259426666667,
+    "median": 0.0025593571733333333,
+    "min": 0.0025146477866666668
+   },
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.002759259426666667,
+    "median": 0.0025593571733333333,
+    "min": 0.0025146477866666668
+   }
+  },
+  "generation/paper_space/x86_64-linux-mars": {
+   "artifact_bytes": 70440,
+   "artifact_pct_of_source": 63.21173778435859,
+   "bench": "generation",
+   "bytes_per_entity": 35.22,
+   "cell": "paper_space",
+   "deterministic": true,
+   "entities": 2000,
+   "indexed_wall_secs": {
+    "max": 0.0014775360429447853,
+    "median": 0.0014749364662576688,
+    "min": 0.0014729396871165643
+   },
+   "plain_wall_secs": {
+    "max": 0.0018830633139534883,
+    "median": 0.00183987811627907,
+    "min": 0.0018391782441860465
+   },
+   "platform": "x86_64-linux-mars",
+   "split": {
+    "components": 0,
+    "geometry": 64568,
+    "provenance": 0,
+    "spatial_index": 1456,
+    "tier0": 4416
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.06269165247018739,
+   "tier0_wall_secs": {
+    "max": 0.001972839534883721,
+    "median": 0.001952557015503876,
+    "min": 0.0019474760387596898
+   },
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.001972839534883721,
+    "median": 0.001952557015503876,
+    "min": 0.0019474760387596898
+   }
+  },
+  "generation/simple/aarch64-linux-mercury": {
+   "artifact_bytes": 37040,
+   "artifact_pct_of_source": 55.1494126230216,
+   "bench": "generation",
+   "bytes_per_entity": 37.04,
+   "cell": "simple",
+   "deterministic": true,
+   "entities": 1000,
+   "indexed_wall_secs": {
+    "max": 0.001293173111111111,
+    "median": 0.0012838165555555555,
+    "min": 0.00128101184057971
+   },
+   "plain_wall_secs": {
+    "max": 0.0012957150555555554,
+    "median": 0.001291122523809524,
+    "min": 0.0012676784047619047
+   },
+   "platform": "aarch64-linux-mercury",
+   "split": {
+    "components": 0,
+    "geometry": 33520,
+    "provenance": 0,
+    "spatial_index": 1440,
+    "tier0": 2080
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.056155507559395246,
+   "tier0_wall_secs": {
+    "max": 0.0017104913548387096,
+    "median": 0.0016921101612903228,
+    "min": 0.0016658231548387096
+   },
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.0017104913548387096,
+    "median": 0.0016921101612903228,
+    "min": 0.0016658231548387096
+   }
+  },
+  "generation/simple/x86_64-linux-mars": {
+   "artifact_bytes": 37040,
+   "artifact_pct_of_source": 55.20119225037258,
+   "bench": "generation",
+   "bytes_per_entity": 37.04,
+   "cell": "simple",
+   "deterministic": true,
+   "entities": 1000,
+   "indexed_wall_secs": {
+    "max": 0.0008468477204301075,
+    "median": 0.0008459937132616487,
+    "min": 0.000844338577060932
+   },
+   "plain_wall_secs": {
+    "max": 0.0008428712717391305,
+    "median": 0.0008411854565217391,
+    "min": 0.0008396115289855073
+   },
+   "platform": "x86_64-linux-mars",
+   "split": {
+    "components": 0,
+    "geometry": 33520,
+    "provenance": 0,
+    "spatial_index": 1440,
+    "tier0": 2080
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.056155507559395246,
+   "tier0_wall_secs": {
+    "max": 0.0011205321838565021,
+    "median": 0.001119072995515695,
+    "min": 0.0011168719910313902
+   },
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.0011205321838565021,
+    "median": 0.001119072995515695,
+    "min": 0.0011168719910313902
+   }
+  },
+  "generation/spline_heavy/aarch64-linux-mercury": {
+   "artifact_bytes": 1872248,
+   "artifact_pct_of_source": 85.49163507578615,
+   "bench": "generation",
+   "bytes_per_entity": 187.2248,
+   "cell": "spline_heavy",
+   "deterministic": true,
+   "entities": 10000,
+   "indexed_wall_secs": {
+    "max": 0.03521510566666666,
+    "median": 0.02854875722222222,
+    "min": 0.02840260166666667
+   },
+   "plain_wall_secs": {
+    "max": 0.026885373400000002,
+    "median": 0.0266803346,
+    "min": 0.026586615
+   },
+   "platform": "aarch64-linux-mercury",
+   "split": {
+    "components": 0,
+    "geometry": 1872248,
+    "provenance": 0,
+    "spatial_index": 0,
+    "tier0": 0
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.0,
+   "tier0_wall_secs": {
+    "max": 0.028034828499999997,
+    "median": 0.0277703321,
+    "min": 0.027748445
+   },
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.028034828499999997,
+    "median": 0.0277703321,
+    "min": 0.027748445
+   }
+  },
+  "generation/spline_heavy/x86_64-linux-mars": {
+   "artifact_bytes": 1872248,
+   "artifact_pct_of_source": 85.4941335595827,
+   "bench": "generation",
+   "bytes_per_entity": 187.2248,
+   "cell": "spline_heavy",
+   "deterministic": true,
+   "entities": 10000,
+   "indexed_wall_secs": {
+    "max": 0.016081353375,
+    "median": 0.01577872925,
+    "min": 0.0157776783125
+   },
+   "plain_wall_secs": {
+    "max": 0.015736025823529412,
+    "median": 0.014918694294117645,
+    "min": 0.014809391529411764
+   },
+   "platform": "x86_64-linux-mars",
+   "split": {
+    "components": 0,
+    "geometry": 1872248,
+    "provenance": 0,
+    "spatial_index": 0,
+    "tier0": 0
+   },
+   "tier0_refused": null,
+   "tier0_share": 0.0,
+   "tier0_wall_secs": {
+    "max": 0.015928337,
+    "median": 0.015824312625,
+    "min": 0.01577658975
+   },
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.015928337,
+    "median": 0.015824312625,
+    "min": 0.01577658975
+   }
+  },
+  "normalization/block_heavy/mix0/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "block_heavy",
+   "kept": 22440,
+   "leaves": 22440,
+   "mix": 0,
+   "pass_secs": {
+    "max": 0.026194276500000002,
+    "median": 0.025957831875,
+    "min": 0.025890228749999997
+   },
+   "platform": "aarch64-linux-mercury",
+   "promoted": 22440,
+   "stage_ns": {
+    "bounds": 28.210962566844923,
+    "records": 119.64751559714796,
+    "transform": 180.53962789661318,
+    "visibility": 828.2345699643494
+   },
+   "stage_share": {
+    "bounds": 0.024387784120356165,
+    "records": 0.10343276214011614,
+    "transform": 0.1560727132184648,
+    "visibility": 0.7159913755316284
+   },
+   "unattributed": 0.00011536498943451764,
+   "unstable": false
+  },
+  "normalization/block_heavy/mix0/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "block_heavy",
+   "kept": 22440,
+   "leaves": 22440,
+   "mix": 0,
+   "pass_secs": {
+    "max": 0.021469109599999998,
+    "median": 0.0213341396,
+    "min": 0.020867616
+   },
+   "platform": "x86_64-linux-mars",
+   "promoted": 22440,
+   "stage_ns": {
+    "bounds": 23.457450980392156,
+    "records": 103.31484402852048,
+    "transform": 172.54206327985736,
+    "visibility": 650.9741934046345
+   },
+   "stage_share": {
+    "bounds": 0.024673373750680815,
+    "records": 0.10867019450833629,
+    "transform": 0.18148582378264738,
+    "visibility": 0.684717601641643
+   },
+   "unattributed": 0.0004530063166926457,
+   "unstable": false
+  },
+  "normalization/block_heavy/mix50/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "block_heavy",
+   "kept": 11220,
+   "leaves": 22440,
+   "mix": 50,
+   "pass_secs": {
+    "max": 0.025477921900000006,
+    "median": 0.025423118600000006,
+    "min": 0.025403593800000002
+   },
+   "platform": "aarch64-linux-mercury",
+   "promoted": 11220,
+   "stage_ns": {
+    "bounds": 28.355249554367198,
+    "records": 123.91913547237077,
+    "transform": 180.98460784313727,
+    "visibility": 967.5062477718361
+   },
+   "stage_share": {
+    "bounds": 0.012514039091962538,
+    "records": 0.05468930550479356,
+    "transform": 0.07987404424884363,
+    "visibility": 0.8539802115386425
+   },
+   "unattributed": -0.0010576003842422386,
+   "unstable": false
+  },
+  "normalization/block_heavy/mix50/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "block_heavy",
+   "kept": 11220,
+   "leaves": 22440,
+   "mix": 50,
+   "pass_secs": {
+    "max": 0.019840295692307695,
+    "median": 0.019706365000000003,
+    "min": 0.019691652923076928
+   },
+   "platform": "x86_64-linux-mars",
+   "promoted": 11220,
+   "stage_ns": {
+    "bounds": 21.202742355683533,
+    "records": 97.90218702865762,
+    "transform": 162.59482380364733,
+    "visibility": 737.3280851501439
+   },
+   "stage_share": {
+    "bounds": 0.012071976198084691,
+    "records": 0.055741509835098374,
+    "transform": 0.09257485706150895,
+    "visibility": 0.8396090415847483
+   },
+   "unattributed": 2.6153205599863774e-06,
+   "unstable": false
+  },
+  "normalization/block_heavy/mix90/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "block_heavy",
+   "kept": 2244,
+   "leaves": 22440,
+   "mix": 90,
+   "pass_secs": {
+    "max": 0.024802137636363634,
+    "median": 0.024759721545454548,
+    "min": 0.02475270245454545
+   },
+   "platform": "aarch64-linux-mercury",
+   "promoted": 2244,
+   "stage_ns": {
+    "bounds": 29.484078755469127,
+    "records": 138.26401717711877,
+    "transform": 182.98719818505919,
+    "visibility": 1068.5250445632798
+   },
+   "stage_share": {
+    "bounds": 0.0026721735382124667,
+    "records": 0.012531015503379667,
+    "transform": 0.01658432514975743,
+    "visibility": 0.9684156566939214
+   },
+   "unattributed": -0.00020317088527098084,
+   "unstable": false
+  },
+  "normalization/block_heavy/mix90/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "block_heavy",
+   "kept": 2244,
+   "leaves": 22440,
+   "mix": 90,
+   "pass_secs": {
+    "max": 0.019188857142857146,
+    "median": 0.019163044714285715,
+    "min": 0.01914268114285714
+   },
+   "platform": "x86_64-linux-mars",
+   "promoted": 2244,
+   "stage_ns": {
+    "bounds": 22.658167812579574,
+    "records": 111.56547619047618,
+    "transform": 167.68089508530684,
+    "visibility": 823.7742010440543
+   },
+   "stage_share": {
+    "bounds": 0.002653280276151762,
+    "records": 0.013064360716373782,
+    "transform": 0.01963549812577129,
+    "visibility": 0.964642798002134
+   },
+   "unattributed": 4.0628795692515955e-06,
+   "unstable": false
+  },
+  "normalization/large_industrial/mix0/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "kept": 1025000,
+   "leaves": 1025000,
+   "mix": 0,
+   "pass_secs": {
+    "max": 1.012090346,
+    "median": 1.004568033,
+    "min": 0.997457212
+   },
+   "platform": "aarch64-linux-mercury",
+   "promoted": 1025000,
+   "stage_ns": {
+    "bounds": 69.51225951219513,
+    "records": 173.0177931707317,
+    "transform": 248.22155902439027,
+    "visibility": 487.1478390243903
+   },
+   "stage_share": {
+    "bounds": 0.07092607335634779,
+    "records": 0.1765368120169916,
+    "transform": 0.2532701515896236,
+    "visibility": 0.4970559669401704
+   },
+   "unattributed": 0.00221099609686662,
+   "unstable": false
+  },
+  "normalization/large_industrial/mix0/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "kept": 1025000,
+   "leaves": 1025000,
+   "mix": 0,
+   "pass_secs": {
+    "max": 0.772904193,
+    "median": 0.772014974,
+    "min": 0.767231168
+   },
+   "platform": "x86_64-linux-mars",
+   "promoted": 1025000,
+   "stage_ns": {
+    "bounds": 49.419374634146344,
+    "records": 134.57247512195121,
+    "transform": 197.42016682926828,
+    "visibility": 371.14573951219506
+   },
+   "stage_share": {
+    "bounds": 0.06561382966128841,
+    "records": 0.17867112898771315,
+    "transform": 0.2621136607643053,
+    "visibility": 0.4927681402718492
+   },
+   "unattributed": 0.0008332403148440519,
+   "unstable": false
+  },
+  "normalization/large_industrial/mix50/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "kept": 462536,
+   "leaves": 1025000,
+   "mix": 50,
+   "pass_secs": {
+    "max": 0.786545477,
+    "median": 0.785458366,
+    "min": 0.783077233
+   },
+   "platform": "aarch64-linux-mercury",
+   "promoted": 462536,
+   "stage_ns": {
+    "bounds": 59.48428446650639,
+    "records": 184.74200710863587,
+    "transform": 247.1019747652075,
+    "visibility": 544.840952195122
+   },
+   "stage_share": {
+    "bounds": 0.03502874778725064,
+    "records": 0.10878976238442664,
+    "transform": 0.14551192519859163,
+    "visibility": 0.7110013721592979
+   },
+   "unattributed": -0.00033180752956691716,
+   "unstable": false
+  },
+  "normalization/large_industrial/mix50/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "kept": 462536,
+   "leaves": 1025000,
+   "mix": 50,
+   "pass_secs": {
+    "max": 0.622700343,
+    "median": 0.621347987,
+    "min": 0.620700824
+   },
+   "platform": "x86_64-linux-mars",
+   "promoted": 462536,
+   "stage_ns": {
+    "bounds": 52.0977934690489,
+    "records": 154.2448998564436,
+    "transform": 202.27477428783922,
+    "visibility": 421.17103317073173
+   },
+   "stage_share": {
+    "bounds": 0.038781979670274525,
+    "records": 0.11482103506034212,
+    "transform": 0.1505748259549765,
+    "visibility": 0.6947802488012245
+   },
+   "unattributed": 0.001041910513182631,
+   "unstable": false
+  },
+  "normalization/large_industrial/mix90/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "kept": 92516,
+   "leaves": 1025000,
+   "mix": 90,
+   "pass_secs": {
+    "max": 0.595919171,
+    "median": 0.594904727,
+    "min": 0.593512704
+   },
+   "platform": "aarch64-linux-mercury",
+   "promoted": 92516,
+   "stage_ns": {
+    "bounds": 56.114293743784856,
+    "records": 182.76947771196333,
+    "transform": 213.8452159626443,
+    "visibility": 539.4302136585366
+   },
+   "stage_share": {
+    "bounds": 0.008726556983636138,
+    "records": 0.028423208343409247,
+    "transform": 0.033255919985318926,
+    "visibility": 0.9294193572612174
+   },
+   "unattributed": 0.0001749574264184458,
+   "unstable": false
+  },
+  "normalization/large_industrial/mix90/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "kept": 92516,
+   "leaves": 1025000,
+   "mix": 90,
+   "pass_secs": {
+    "max": 0.419221317,
+    "median": 0.41902507,
+    "min": 0.415982492
+   },
+   "platform": "x86_64-linux-mars",
+   "promoted": 92516,
+   "stage_ns": {
+    "bounds": 49.034588611699604,
+    "records": 165.96860002594147,
+    "transform": 180.97681482122013,
+    "visibility": 372.563876097561
+   },
+   "stage_share": {
+    "bounds": 0.010826283019295243,
+    "records": 0.0366439912533157,
+    "transform": 0.03995763547035503,
+    "visibility": 0.9113487481787187
+   },
+   "unattributed": 0.0012233420783152571,
+   "unstable": false
+  },
+  "normalization/paper_space/mix0/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "paper_space",
+   "kept": 2000,
+   "leaves": 2000,
+   "mix": 0,
+   "pass_secs": {
+    "max": 0.0010674752695652176,
+    "median": 0.001065473656521739,
+    "min": 0.0010642145695652174
+   },
+   "platform": "aarch64-linux-mercury",
+   "promoted": 2000,
+   "stage_ns": {
+    "bounds": 28.006043478260867,
+    "records": 109.92069565217399,
+    "transform": 178.8851282608697,
+    "visibility": 215.86046739130433
+   },
+   "stage_share": {
+    "bounds": 0.05257012842473681,
+    "records": 0.20633207584129745,
+    "transform": 0.33578517341262837,
+    "visibility": 0.40519156164965225
+   },
+   "unattributed": 0.00012106067168514347,
+   "unstable": false
+  },
+  "normalization/paper_space/mix0/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "paper_space",
+   "kept": 2000,
+   "leaves": 2000,
+   "mix": 0,
+   "pass_secs": {
+    "max": 0.0008213291245674736,
+    "median": 0.0008212907266435979,
+    "min": 0.0008210347543252597
+   },
+   "platform": "x86_64-linux-mars",
+   "promoted": 2000,
+   "stage_ns": {
+    "bounds": 21.94578719723182,
+    "records": 94.09136678200696,
+    "transform": 160.98310726643598,
+    "visibility": 133.5812474048443
+   },
+   "stage_share": {
+    "bounds": 0.05344218919144152,
+    "records": 0.2291304740929779,
+    "transform": 0.3920246559323327,
+    "visibility": 0.32529588627100714
+   },
+   "unattributed": 0.000106794512240809,
+   "unstable": false
+  },
+  "normalization/paper_space/mix50/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "paper_space",
+   "kept": 990,
+   "leaves": 2000,
+   "mix": 50,
+   "pass_secs": {
+    "max": 0.0008967423505535053,
+    "median": 0.0008785564022140222,
+    "min": 0.0008780529077490777
+   },
+   "platform": "aarch64-linux-mercury",
+   "promoted": 990,
+   "stage_ns": {
+    "bounds": 28.116687166871735,
+    "records": 110.55811249021583,
+    "transform": 180.009038726751,
+    "visibility": 281.48915498154986
+   },
+   "stage_share": {
+    "bounds": 0.031683247911068205,
+    "records": 0.12458224775266084,
+    "transform": 0.2028429226517327,
+    "visibility": 0.6407992799828853
+   },
+   "unattributed": 9.230170165298503e-05,
+   "unstable": false
+  },
+  "normalization/paper_space/mix50/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "paper_space",
+   "kept": 990,
+   "leaves": 2000,
+   "mix": 50,
+   "pass_secs": {
+    "max": 0.0006465645396419429,
+    "median": 0.0006416900230179027,
+    "min": 0.0006276097493606141
+   },
+   "platform": "x86_64-linux-mars",
+   "promoted": 990,
+   "stage_ns": {
+    "bounds": 22.920605027254656,
+    "records": 100.13520369939808,
+    "transform": 167.45302901134087,
+    "visibility": 176.94570460358057
+   },
+   "stage_share": {
+    "bounds": 0.03536193202796459,
+    "records": 0.1544886909666637,
+    "transform": 0.2583466982103949,
+    "visibility": 0.5514990049912118
+   },
+   "unattributed": 0.00030367380376487726,
+   "unstable": false
+  },
+  "normalization/paper_space/mix90/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "paper_space",
+   "kept": 196,
+   "leaves": 2000,
+   "mix": 90,
+   "pass_secs": {
+    "max": 0.0006971890945558744,
+    "median": 0.0006932162550143267,
+    "min": 0.000693127702005731
+   },
+   "platform": "aarch64-linux-mercury",
+   "promoted": 196,
+   "stage_ns": {
+    "bounds": 29.63794514940639,
+    "records": 116.06235015496165,
+    "transform": 184.9305742354249,
+    "visibility": 314.17632808022915
+   },
+   "stage_share": {
+    "bounds": 0.008379834153144024,
+    "records": 0.03281547491973099,
+    "transform": 0.05228728017838269,
+    "visibility": 0.9064309320725207
+   },
+   "unattributed": 8.64786762216128e-05,
+   "unstable": false
+  },
+  "normalization/paper_space/mix90/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "paper_space",
+   "kept": 196,
+   "leaves": 2000,
+   "mix": 90,
+   "pass_secs": {
+    "max": 0.0004251916373626375,
+    "median": 0.00042393089890109856,
+    "min": 0.00041557950769230764
+   },
+   "platform": "x86_64-linux-mars",
+   "promoted": 196,
+   "stage_ns": {
+    "bounds": 23.809845256784033,
+    "records": 102.40030275846598,
+    "transform": 170.45733348284378,
+    "visibility": 182.85999450549465
+   },
+   "stage_share": {
+    "bounds": 0.01100823196050732,
+    "records": 0.04734370481766108,
+    "transform": 0.07880915840114716,
+    "visibility": 0.8626877398156116
+   },
+   "unattributed": 0.00015116500507287334,
+   "unstable": false
+  },
+  "normalization/pdf_clip/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "pdf_clip",
+   "clips": 200,
+   "entities": 20200,
+   "ns_per_entity": {
+    "max": 78.59059,
+    "median": 61.9704,
+    "min": 61.872899999999994
+   },
+   "platform": "aarch64-linux-mercury",
+   "stage_ns": {
+    "clip": 61.9704
+   },
+   "unstable": true
+  },
+  "normalization/pdf_clip/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "pdf_clip",
+   "clips": 200,
+   "entities": 20200,
+   "ns_per_entity": {
+    "max": 55.96201000000001,
+    "median": 52.149680000000004,
+    "min": 51.743919999999996
+   },
+   "platform": "x86_64-linux-mars",
+   "stage_ns": {
+    "clip": 52.149680000000004
+   },
+   "unstable": false
+  },
+  "normalization/transform/identity/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "identity",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": 59,
+   "identity_max_ulps": 4,
+   "ns_per_entity": {
+    "max": 216.637035,
+    "median": 216.09183,
+    "min": 215.876835
+   },
+   "platform": "aarch64-linux-mercury",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 216.09183
+   },
+   "unstable": false
+  },
+  "normalization/transform/identity/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "identity",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": 9948,
+   "identity_max_ulps": 4,
+   "ns_per_entity": {
+    "max": 166.7406,
+    "median": 166.501675,
+    "min": 165.990175
+   },
+   "platform": "x86_64-linux-mars",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 166.501675
+   },
+   "unstable": false
+  },
+  "normalization/transform/non_uniform_scale/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "non_uniform_scale",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 217.751185,
+    "median": 217.43223,
+    "min": 217.29098
+   },
+   "platform": "aarch64-linux-mercury",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 217.43223
+   },
+   "unstable": false
+  },
+  "normalization/transform/non_uniform_scale/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "non_uniform_scale",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 164.81580499999998,
+    "median": 164.37877,
+    "min": 164.25767000000002
+   },
+   "platform": "x86_64-linux-mars",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 164.37877
+   },
+   "unstable": false
+  },
+  "normalization/transform/reflection/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "reflection",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 217.54452,
+    "median": 217.37223,
+    "min": 217.082235
+   },
+   "platform": "aarch64-linux-mercury",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 217.37223
+   },
+   "unstable": false
+  },
+  "normalization/transform/reflection/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "reflection",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 165.498315,
+    "median": 165.15547500000002,
+    "min": 164.83445
+   },
+   "platform": "x86_64-linux-mars",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 165.15547500000002
+   },
+   "unstable": false
+  },
+  "normalization/transform/rotation/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "rotation",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 258.18645999999995,
+    "median": 251.05739499999999,
+    "min": 250.93968500000003
+   },
+   "platform": "aarch64-linux-mercury",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 251.05739499999999
+   },
+   "unstable": false
+  },
+  "normalization/transform/rotation/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "rotation",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 204.93332,
+    "median": 204.14545999999999,
+    "min": 203.54214
+   },
+   "platform": "x86_64-linux-mars",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 204.14545999999999
+   },
+   "unstable": false
+  },
+  "normalization/transform/shear/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "shear",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 270.56609,
+    "median": 270.20005,
+    "min": 270.17484
+   },
+   "platform": "aarch64-linux-mercury",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 270.20005
+   },
+   "unstable": false
+  },
+  "normalization/transform/shear/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "shear",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 219.53782000000004,
+    "median": 218.89673,
+    "min": 218.81247
+   },
+   "platform": "x86_64-linux-mars",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 218.89673
+   },
+   "unstable": false
+  },
+  "normalization/transform/singular/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "singular",
+   "entities": 200000,
+   "geometry": 0,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 55.66548999999999,
+    "median": 54.652165000000004,
+    "min": 54.494045
+   },
+   "platform": "aarch64-linux-mercury",
+   "refused": 200000,
+   "stage_ns": {
+    "transform": 54.652165000000004
+   },
+   "unstable": false
+  },
+  "normalization/transform/singular/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "singular",
+   "entities": 200000,
+   "geometry": 0,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 25.245990000000003,
+    "median": 24.84054,
+    "min": 24.630039999999997
+   },
+   "platform": "x86_64-linux-mars",
+   "refused": 200000,
+   "stage_ns": {
+    "transform": 24.84054
+   },
+   "unstable": false
+  },
+  "normalization/transform/translation/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "translation",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 223.82505999999998,
+    "median": 221.303845,
+    "min": 218.931795
+   },
+   "platform": "aarch64-linux-mercury",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 221.303845
+   },
+   "unstable": false
+  },
+  "normalization/transform/translation/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "translation",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 166.98027,
+    "median": 166.545855,
+    "min": 165.68281000000002
+   },
+   "platform": "x86_64-linux-mars",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 166.545855
+   },
+   "unstable": false
+  },
+  "normalization/transform/uniform_scale/aarch64-linux-mercury": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "uniform_scale",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 216.67995,
+    "median": 216.02704500000002,
+    "min": 215.857875
+   },
+   "platform": "aarch64-linux-mercury",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 216.02704500000002
+   },
+   "unstable": false
+  },
+  "normalization/transform/uniform_scale/x86_64-linux-mars": {
+   "bench": "normalization",
+   "cell": "large_industrial",
+   "class": "uniform_scale",
+   "entities": 200000,
+   "geometry": 200000,
+   "identity_bounds_moved": null,
+   "identity_max_ulps": null,
+   "ns_per_entity": {
+    "max": 166.821915,
+    "median": 166.564995,
+    "min": 166.303495
+   },
+   "platform": "x86_64-linux-mars",
+   "refused": 0,
+   "stage_ns": {
+    "transform": 166.564995
+   },
+   "unstable": false
+  },
+  "provider/block_heavy/aarch64-linux-mercury": {
+   "advanced_curve_share": 0.0,
+   "allocated_bytes": 69626753,
+   "bench": "provider",
+   "block_frames": 11220,
+   "cell": "block_heavy",
+   "entities": 22440,
+   "entities_per_s": {
+    "max": 497223.62646781467,
+    "median": 497094.3946546173,
+    "min": 495272.5331798277
+   },
+   "open_only_held": 234705,
+   "open_only_tracked_peak": 397599,
+   "peak_rss_bytes": 31064064,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_cell": true,
+   "tracked_peak": 15958815,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.0453083878,
+    "median": 0.045142331599999995,
+    "min": 0.04513059879999999
+   }
+  },
+  "provider/block_heavy/x86_64-linux-mars": {
+   "advanced_curve_share": 0.0,
+   "allocated_bytes": 68651353,
+   "bench": "provider",
+   "block_frames": 11220,
+   "cell": "block_heavy",
+   "entities": 22440,
+   "entities_per_s": {
+    "max": 397471.9945111739,
+    "median": 389585.38136203954,
+    "min": 384610.11356357456
+   },
+   "open_only_held": 234793,
+   "open_only_tracked_peak": 397791,
+   "peak_rss_bytes": 74412032,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_cell": true,
+   "tracked_peak": 15244354,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.0583447996,
+    "median": 0.0575996972,
+    "min": 0.056456807799999995
+   }
+  },
+  "provider/large_industrial/aarch64-linux-mercury": {
+   "advanced_curve_share": 0.0,
+   "allocated_bytes": 1536819959,
+   "bench": "provider",
+   "block_frames": 75000,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "entities_per_s": {
+    "max": 788150.1318566712,
+    "median": 754139.1621353958,
+    "min": 735916.3755922354
+   },
+   "open_only_held": 434724236,
+   "open_only_tracked_peak": 556183659,
+   "peak_rss_bytes": 1237401600,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_cell": true,
+   "tracked_peak": 800557138,
+   "unstable": false,
+   "wall_secs": {
+    "max": 1.392821296,
+    "median": 1.359165591,
+    "min": 1.300513644
+   }
+  },
+  "provider/large_industrial/x86_64-linux-mars": {
+   "advanced_curve_share": 0.0,
+   "allocated_bytes": 2367328094,
+   "bench": "provider",
+   "block_frames": 75000,
+   "cell": "large_industrial",
+   "entities": 1025000,
+   "entities_per_s": {
+    "max": 988682.4974360256,
+    "median": 980902.222265469,
+    "min": 937820.6242880306
+   },
+   "open_only_held": 434724324,
+   "open_only_tracked_peak": 556183867,
+   "peak_rss_bytes": 3450322944,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_cell": true,
+   "tracked_peak": 1683836880,
+   "unstable": false,
+   "wall_secs": {
+    "max": 1.092959542,
+    "median": 1.044956344,
+    "min": 1.036733231
+   }
+  },
+  "provider/simple/aarch64-linux-mercury": {
+   "advanced_curve_share": 0.0,
+   "allocated_bytes": 3190142,
+   "bench": "provider",
+   "block_frames": 0,
+   "cell": "simple",
+   "entities": 1000,
+   "entities_per_s": {
+    "max": 493536.0283974049,
+    "median": 491965.7147453507,
+    "min": 337148.5089827273
+   },
+   "open_only_held": 987337,
+   "open_only_tracked_peak": 1779131,
+   "peak_rss_bytes": 12632064,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_cell": true,
+   "tracked_peak": 1779139,
+   "unstable": true,
+   "wall_secs": {
+    "max": 0.0029660519722222224,
+    "median": 0.0020326619722222227,
+    "min": 0.0020261945277777783
+   }
+  },
+  "provider/simple/x86_64-linux-mars": {
+   "advanced_curve_share": 0.0,
+   "allocated_bytes": 9258183,
+   "bench": "provider",
+   "block_frames": 0,
+   "cell": "simple",
+   "entities": 1000,
+   "entities_per_s": {
+    "max": 431266.74805163074,
+    "median": 395376.967820822,
+    "min": 374551.7131002797
+   },
+   "open_only_held": 987425,
+   "open_only_tracked_peak": 1779339,
+   "peak_rss_bytes": 58736640,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_cell": true,
+   "tracked_peak": 7718017,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.002669858299999999,
+    "median": 0.0025292318000000005,
+    "min": 0.002318750528571429
+   }
+  },
+  "provider/spline_heavy/aarch64-linux-mercury": {
+   "advanced_curve_share": 1.0,
+   "allocated_bytes": 50269926,
+   "bench": "provider",
+   "block_frames": 0,
+   "cell": "spline_heavy",
+   "entities": 10000,
+   "entities_per_s": {
+    "max": 352117.3282481123,
+    "median": 349896.8787806601,
+    "min": 348479.3831078569
+   },
+   "open_only_held": 17840172,
+   "open_only_tracked_peak": 27810425,
+   "peak_rss_bytes": 59084800,
+   "platform": "aarch64-linux-mercury",
+   "rss_is_per_cell": true,
+   "tracked_peak": 27810425,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.028696102222222217,
+    "median": 0.02857984911111111,
+    "min": 0.028399624777777775
+   }
+  },
+  "provider/spline_heavy/x86_64-linux-mars": {
+   "advanced_curve_share": 1.0,
+   "allocated_bytes": 101479338,
+   "bench": "provider",
+   "block_frames": 0,
+   "cell": "spline_heavy",
+   "entities": 10000,
+   "entities_per_s": {
+    "max": 406904.2040487863,
+    "median": 389985.82102551445,
+    "min": 357994.4563444674
+   },
+   "open_only_held": 17840260,
+   "open_only_tracked_peak": 27810769,
+   "peak_rss_bytes": 139296768,
+   "platform": "x86_64-linux-mars",
+   "rss_is_per_cell": true,
+   "tracked_peak": 79148295,
+   "unstable": false,
+   "wall_secs": {
+    "max": 0.027933393444444447,
+    "median": 0.025641957888888886,
+    "min": 0.024575809
+   }
+  }
+ },
+ "schema": 1
+}

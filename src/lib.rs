@@ -55,8 +55,47 @@
 //!   [`Raster::encode_jxl`], [`Raster::save_jxl`], the `.jxl` row in
 //!   [`Raster::save`]'s extension route and the `"jxl"` row in
 //!   [`Raster::encode_to_buffer`]'s format route.
+//! - **`jbig2`** — decodes `JBIG2Decode` image streams of a PDF page in
+//!   `pvec::pdf_image` through `hayro-jbig2`; implies `pvec-raster`. Do not enable it on
+//!   untrusted PDFs yet: `hayro-jbig2` can still allocate several GB (6.4 GB
+//!   in #1550) or never return (#1700) (measured on 0.3.1, and 0.4.0 fixes none; `LaurenzV/hayro`
+//!   #1700, #1701, #1598, #1550 are open).
 //! - **`jp2k`** — gates the JPEG 2000 loader and encoder: [`decode_jp2k`],
 //!   [`Raster::encode_jp2k`] and [`Raster::save_jp2k`].
+//! - **`dwg-acadsharp`** — experimental, off by default; acadrust is the default
+//!   DWG provider. Gates [`cad::acadsharp`], the `acadsharp-rs` DWG
+//!   provider behind [`cad::CadDecoder`] (`AcadSharpDecoder`). It needs no .NET
+//!   at run time, since `acadsharp-rs` links a NativeAOT archive its own build
+//!   script resolves; a build with no archive still compiles and
+//!   `AcadSharpDecoder::new` answers a `Provider` error carrying `Unlinked`.
+//!   The CAD-neutral [`cad`] core is not behind a feature.
+//! - **`dwg-acadrust`** — gates `pvec::dwg_acadrust::AcadrustProvider`, the first
+//!   DWG provider behind the replaceable `pvec::DwgProvider` traits, and
+//!   `cad::acadrust::AcadrustDecoder`, the [`cad::CadDecoder`] over it that
+//!   `vector::convert::default_decoder` returns. Pure Rust,
+//!   nothing to install; `acadrust` is a git dependency pinned by revision, on our fork.
+//!   On by default.
+//! - **`pvec-normalized`** — gates `pvec::normalized`, `Normalized2DGeometry`, the thin
+//!   adapter over PVec's public curve model (`pvec-geometry`, with the numeric policy
+//!   under it). Pure Rust; both PVec crates are git dependencies pinned by revision.
+//! - **`pvec-spline`** — gates `pvec::dwg_spline`, exact B-spline extraction from a
+//!   provider's `RawGeometry::Spline`, validated against PVec's numeric policy
+//!   (`pvec-numeric`). Needs no reader. Pure Rust; the PVec crate is a git dependency
+//!   pinned by revision.
+//! - **`pvec-raster`** — gates `raster_pvec::container`, which hands a raster pyramid's
+//!   tiles (untouched) and placement to PVec's writer and reads them back through its
+//!   reader (issue #1328). Pure Rust; the PVec facade is a git dependency pinned by
+//!   revision.
+//! - **`pvec-write`** — gates `pvec::writer`, the one funnel that writes normalized geometry into a
+//!   PVec artifact through the facade's `PvecWriter`, and `pvec::publish`, the atomic publish of
+//!   the artifact and its report (issue #1314). Pure Rust; the PVec facade is a git dependency
+//!   pinned by revision.
+//! - **`pvec-convert`** — gates `pvec_convert`, the conversion API: a DWG, a view profile and
+//!   resource limits in, a published `.pvec` artifact and its conversion report out (issue
+//!   #1048). Joins `pvec-write` and `dwg-acadrust`; acadrust is the default provider.
+//! - **`pvec-raster-thumbnail`** — gates `pvec::thumbnail` and `PvecConversion::thumbnail`, which
+//!   draw the converted sheet as an 8-bit RGB PNG into `PvecConversionOutput::thumbnail` (issue
+//!   #1629). Joins `pvec-convert` and `svg`.
 //! - **`serde`** — adds public `Serialize` / `Deserialize` derives to the wire
 //!   and config types ([`PyramidPlan`], [`EngineConfig`], [`TileCoord`],
 //!   [`Layout`], and the rest) so an out-of-process caller can rebuild a job
@@ -177,15 +216,21 @@ pub mod mosaicing;
 pub mod nifti;
 pub mod observe;
 pub mod pdf;
+pub(crate) mod pdf_guard;
 pub mod pixel;
 pub mod planner;
 pub mod pmtiles;
 pub(crate) mod poison;
+pub mod pvec;
+#[cfg(feature = "pvec-convert")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pvec-convert")))]
+pub mod pvec_convert;
 pub mod pyramid_migrate;
 pub mod pyramid_reader;
 pub mod radiance;
 pub mod raster;
 pub(crate) mod raster_ops;
+pub mod raster_pvec;
 pub mod resample;
 pub mod resize;
 pub mod resume;
@@ -198,6 +243,9 @@ pub mod sink_object_store;
 #[cfg_attr(docsrs, doc(cfg(feature = "packfile")))]
 pub mod sink_packfile;
 pub mod sink_pmtiles;
+#[cfg(feature = "pvec-raster")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pvec-raster")))]
+pub mod sink_pvec;
 pub mod source;
 pub mod storage;
 pub mod stream_verify;
@@ -207,6 +255,7 @@ pub mod svg;
 pub(crate) mod sync_queue;
 pub mod textio;
 pub mod uhdr;
+pub mod vector;
 pub mod verify;
 pub mod webp;
 
@@ -216,12 +265,26 @@ pub mod webp;
 // flood callers with implementation detail.
 pub use arithmetic::{ArithmeticError, Comparand};
 pub use bands::BandError;
-// The decoder contract and the primitive IR (issue #1029). Types and entry
-// points only: the eight primitive structs stay behind `libviprs::cad::`
+// The decoder contract and the primitive IR (issues #1029, #1108). The rule
+// for this set is that it is closed under the signatures of its own members:
+// a name is here if a root name's method takes it, returns it or yields it,
+// because otherwise `PrimitiveSink` can be named from the root and not
+// implemented, and `DecodeReport` can be named and not read. That is why
+// `Primitive`, `PrimitiveKind`, `PrimitiveCounts`, `Diagnostic`,
+// `DiagnosticCode`, `Severity`, `ViewKind`, `Extents` and `ItemHandle` are here.
+//
+// Closed upward rather than downward on purpose: the seven original names have
+// shipped, so removing two of them would be a break, and none of the nine added
+// collides with anything at the root. What stays behind `libviprs::cad::` is the
+// eight primitive structs and their helpers (`Origin`, `Point3`, `Vector3`),
 // because `Line`, `Text` and `Arc` are names a crate root has no business
-// claiming — `draw::DrawOp::Line` and `std::sync::Arc` are both one glob
-// import away.
-pub use cad::{CadDecoder, CadDrawing, CadError, CadSource, CadView, DecodeReport, PrimitiveSink};
+// claiming: `draw::DrawOp::Line` and `std::sync::Arc` are both one glob import
+// away. `tests/cad_1108_root_set_is_closed.rs` holds the rule.
+pub use cad::{
+    CadDecoder, CadDrawing, CadError, CadSource, CadView, DecodeReport, Diagnostic, DiagnosticCode,
+    Extents, ItemHandle, Primitive, PrimitiveCounts, PrimitiveKind, PrimitiveSink, Severity,
+    ViewKind,
+};
 pub use cancel::CancelToken;
 pub use checksum::{ChecksumMode, VerifyError, VerifyReport};
 pub use codec::{DecodeError, EncodeError, JpegSubsample, TiffCompression};
@@ -235,6 +298,8 @@ pub use convolution::{Combine, ConvolutionError, Kernel, Precision};
 pub use create::{CreateError, SdfParams};
 pub use dedupe::{DedupeDecision, DedupeIndex, DedupeStrategy, LinkResult};
 pub use draw::{Circle, DrawError, DrawOp, Flood, Line, Mask, Paste, Rectangle, Smudge};
+#[cfg(feature = "pvec-normalized")]
+pub use pvec::{FidelityClass, NormalizeError, Normalized2DGeometry, ProvenanceHandle};
 // The TIFF free functions are re-exported at the root (not just behind the
 // module path) because the ported foreign cells call them unqualified
 // (`tiff_page_count(...)`, `decode_tiff_page(...)`). The `_with_limits` twins
@@ -267,7 +332,7 @@ pub use foreign_stubs::{
 };
 pub use frames::{FrameDelay, LoopCount, PageLayout};
 pub use freqfilt::FreqfiltError;
-pub use geo::{GeoBounds, GeoCoord, GeoTransform, PixelCoord};
+pub use geo::{GeoBounds, GeoCoord, GeoTransform, PixelCoord, PixelOrigin};
 pub use histogram::HistogramError;
 // The imageio free functions are re-exported at the root (not just behind
 // the module path) because the ported tests import them from the crate

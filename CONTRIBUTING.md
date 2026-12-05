@@ -203,9 +203,10 @@ PDFium through `js-sys` instead. It is the only mechanical trace either pdfium
 feature leaves anywhere.
 
 **Dev-dependencies** get the same rule applied one notch looser, since they
-never reach a consumer. The only thing they add today is `generator` 0.8.9,
-which `loom` pulls and which assembles 10 `.s` stack-switching files through
-`cc`. Vendored, so clause 3 covers it.
+never reach a consumer. They add nothing to that table today. `generator`, which `loom` pulls, assembled
+10 `.s` stack-switching files through `cc` in 0.8.9 (vendored, so clause 3 would
+cover it), but 0.8.13 ships no native source, and `Cargo.lock` is not committed,
+so a fresh resolve gets the newer one (#1764).
 
 ### `packfile` is a carve-out, on purpose
 
@@ -253,6 +254,40 @@ stays opt-in.
 
 Its `bindings` feature would pull `bindgen` and run libclang over the PDFium
 headers at build time. Nothing here enables it, and nothing should.
+
+### `dwg-acadsharp` is an external native library, and it is opt-in and experimental
+
+`--features dwg-acadsharp` pulls `acadsharp-rs`, which links a NativeAOT build
+of ACadSharp. That library does not come down with the crate: `acadsharp-rs`'s
+build script resolves an archive from `ACADSHARP_NATIVE_DIR` (or the cargo
+cache) and reads nothing off the network. It declares `links =
+"acadsharp_native"`, which the `links` allowlist in `tests/dependency_policy.rs`
+names for this feature only. With no archive the build still succeeds and
+`AcadSharpDecoder::new` returns an error naming the unlinked state, so the
+feature never makes a build fail for want of a library. No .NET runtime is
+needed at run time. The CAD-neutral core, `libviprs::cad`, is not behind a
+feature and does not depend on any of this.
+
+`acadsharp-rs` is a git dependency, and so is `acadrust`. This crate is not published to
+crates.io: `dwg-acadrust` is a default feature, and acadrust is never taken from a registry. The
+acadsharp-rs tile-path decoder stays experimental (it is also kept in the CLI's `full` feature so
+the native lane keeps compiling), chosen with `decoder_for(ProviderKind::AcadSharp, ..)`.
+
+### `dwg-acadrust` is a pinned git dependency, and it is a default feature
+
+The default `dwg-acadrust` feature pulls `acadrust` (`--no-default-features` leaves it out), libviprs' fork of a pure-Rust DWG and
+DXF reader, for the first provider behind `pvec::DwgProvider` (issue #1072) and for the tile-path decoder `cad::acadrust::AcadrustDecoder` (issue #1485). It
+declares no `links` key, has no native archive and loads nothing at run time, so
+`tests/dependency_policy.rs` has a host cell for it that adds no `links` entry and no
+vendored C beyond what the default cell already has. Being a default feature, it is in
+the default wasm32 cell too, and that cell now picks up `wasm-bindgen`, which is the
+one `links` key the wasm32 cells carry. It is a git dependency pinned by a full 40 digit
+`rev` and never a registry version (`tests/acadrust_from_fork_1486.rs` scans the
+manifests and holds that).
+Moving the `rev` means rerunning Gate 0
+(`docs/spikes/acadrust-gate0/run.sh`), and a test checks the table records the
+revision `Cargo.toml` names. acadrust is MPL-2.0: keep it a crate dependency on
+the fork and never copy its files into this tree.
 
 ### Adding a dependency
 
@@ -401,6 +436,21 @@ matches several sites is the ordinal again, and the ordinal is what #696
 removed. `src/arithmetic.rs`'s `try_scratch` is the one copy left, held open on
 #696 because that file belonged to another lane when the rest landed.
 
+## Benchmarks are optional
+
+Benchmarks and profiling are on-demand tools. No hook, CI job, release step or
+issue template requires a benchmark run, a profile or a baseline capture. The
+benchmark corpus and harness tests are `#[ignore]`d (the manifest and malformed-input refusal checks in `pvec_1429_bench_corpus` stay in the default suite, they guard the limits) so the default suite never
+depends on them; run one when you want the numbers:
+
+```text
+cargo test --release --test pmtiles_benchmarks -- --ignored --nocapture
+cargo test --release --features pvec-convert --test pvec_1429_bench_corpus -- --ignored
+cargo test --release --features pvec-convert,dwg-acadrust --test pvec_1433_bench_harness -- --ignored
+cargo test --release --features pvec-convert,dwg-acadrust --test pvec_1436_normalization_mix -- --ignored
+cargo test --release --test pvec_1064_memory_decision -- --ignored
+```
+
 ## Before you push
 
 `make ci` is the gate, and it is the real job list rather than a copy of one:
@@ -421,3 +471,64 @@ still run on this machine, and they are spot checks for iterating rather than
 the gate: each covers part of one job, on this host's architecture and
 filesystem. `tools/local-ci.py --worktree` is the same trade for a whole run.
 The README has the longer version.
+
+## The native DWG lane
+
+Some tests need the pinned `acadsharp-linux-x64.tgz` from libviprs-dep and are skipped without it.
+Hosted CI cannot run them (it is off), and `make ci` stays off the network, so they run as their own
+job: `.github/workflows/native-dwg.yml`, one step, `tools/native-dwg-cell.sh`. That script downloads
+the archive named in `tools/acadsharp-native.pin`, checks its SHA-256, and runs every test file that
+insists on it with `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1`, so a missing archive fails instead of
+skipping. `tests/local_gate_native_dwg_1295.rs` fails if a new test file requires the archive and the
+script does not run it.
+
+- By hand: `make native-dwg` (the runner reads the workflow, same as `make ci`).
+- Every night, on MARS: `tools/scheduled-native-dwg.sh` clones `main` inside a container, runs the
+  script, keeps the log and appends a line to `/work/nas-work/native-dwg-sched/results.tsv`. The host
+  runs only docker. It then runs `tools/cgroup-worker-lane.sh`, the cgroup form of the worker test
+  (the unbudgeted child under `docker run --memory=256m` has to exit 137, OOM-killed, with no destination).
+- Installing the schedule is a deliberate step, because MARS is shared. The entry is in
+  `tools/native-dwg.cron`. Copy this repo's `tools/` to
+  `/work/nas-work/native-dwg-sched/src/tools/` (or edit the path in the entry), then add the line to
+  devshell's crontab with `crontab -e`. Nothing in this repo installs it.
+- Bumping the archive means changing the URL and the digest in `tools/acadsharp-native.pin` together.
+
+## The git hooks run on MARS
+
+The pre-commit and pre-push hooks don't run cargo, clippy or docker on this machine. They ship the
+staged tree (pre-commit) or the pushed trees (pre-push) to MARS and run the same checks there in a
+container, so the Mac and MARS give the same answer. The scripts live in libviprs-tests
+(`tools/install-hooks.sh` installs them, `tools/mars-run.sh` does the shipping).
+
+- pre-commit is the lint half of the `check` job: `cargo fmt` and the clippy cells. It runs no tests.
+- pre-push runs the suite (`tools/run-tests.sh`) on MARS.
+- If MARS is down the hook fails and says so. `LIBVIPRS_HOOKS_SKIP_MARS=1 git commit ...` (or `git push`)
+  skips it with a loud banner and runs nothing anywhere. `--no-verify` isn't the answer for that.
+- A test-first commit that is meant to be red passes pre-commit as long as it compiles, since pre-commit
+  runs no tests. To push it, put a `Red-tests: #N` trailer on the tip commit and pre-push runs only the
+  compile and lint half. Only the tip counts, so the fix commit on top gets the full suite again.
+
+## Merging: hosted CI is off, the local gate decides
+
+I disabled GitHub Actions on every repo in the org on 2026-10-24. The required checks never
+report, so a PR sits at BLOCKED, and that is expected rather than a fault. A merge is decided by a
+gate I ran myself, and the evidence goes on the PR first.
+
+The fleet runner lives in the workspace `tools/` directory beside the clones, not in this repo:
+
+```
+tools/gate-fleet.sh hosts                    # read-only: which hosts answer, docker, slots
+tools/gate-fleet.sh local-ci libviprs REF    # REF is a rev or pr/N, runs on every enabled host
+gh pr comment N -F .gate-fleet/runs/RUN/pr-comment.md
+gh pr merge N --merge --admin
+```
+
+It runs the job list on mars and the NAS (native x86_64) and on mercury (native arm64), each job in
+a throw-away container with `--platform` pinned, over `git archive` of the exact sha. It prints a
+pass/fail table and a comment body with repo, sha, stage, toolchain, arch, host, result and seconds.
+Red means no merge. Green means I post that comment and merge with a merge commit and `--admin`
+(branch protection leaves admins out), never a squash. A docs-only PR still gets the run, and the
+comment says which stages ran.
+
+`make ci` above is still the quick check while iterating. The fleet run is the one that counts for
+the merge, because it covers both architectures on native hosts.

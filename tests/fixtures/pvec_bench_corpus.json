@@ -1,0 +1,181 @@
+{
+ "corpus_revision": "r3-open",
+ "generators": "tests/common/pvec_bench.rs",
+ "measure_command": "cargo test --release --features pvec-convert --test pvec_1429_bench_corpus -- --ignored --nocapture measure_cells",
+ "cells": {
+  "simple": {
+   "source": "synthetic",
+   "generator": "simple",
+   "params": {
+    "entities": 1000
+   },
+   "unit": "meters",
+   "provider": "acadrust",
+   "evidence_class": "SYNTHETIC_STAND_IN",
+   "corpus_revision": "r3-open",
+   "bytes": 67292,
+   "sha256": "cc7bb4d811f649d7a8bc36e46c726ed194c01c843fbf628feed8d7d2e0dc2f16",
+   "entities": {
+    "encountered": 1000,
+    "written": 1000,
+    "artifact_bytes": 33520
+   }
+  },
+  "block_heavy": {
+   "source": "synthetic",
+   "generator": "block_heavy",
+   "params": {
+    "depth": 8,
+    "fanout": 2,
+    "roots": 44
+   },
+   "unit": "meters",
+   "provider": "acadrust",
+   "evidence_class": "SYNTHETIC_STAND_IN",
+   "corpus_revision": "r3-open",
+   "bytes": 23540,
+   "sha256": "64005075c34901cf2ff873074c69fb7750e7f2828c73f44170c17576f2f7f5a3",
+   "entities": {
+    "encountered": 22440,
+    "written": 22440,
+    "artifact_bytes": 706824
+   }
+  },
+  "spline_heavy": {
+   "source": "synthetic",
+   "generator": "spline_heavy",
+   "params": {
+    "splines": 10000
+   },
+   "unit": "meters",
+   "provider": "acadrust",
+   "evidence_class": "SYNTHETIC_STAND_IN",
+   "corpus_revision": "r3-open",
+   "bytes": 2190106,
+   "sha256": "ff1acf7257a64ca7c2f59108d366f2b6310ef3546812fd7a02fa035a1630ee88",
+   "entities": {
+    "encountered": 10000,
+    "written": 10000,
+    "artifact_bytes": 1872248
+   }
+  },
+  "paper_space": {
+   "source": "synthetic",
+   "generator": "paper_space",
+   "params": {
+    "viewports": 20,
+    "model_lines": 2000
+   },
+   "unit": "meters",
+   "provider": "acadrust",
+   "evidence_class": "SYNTHETIC_STAND_IN",
+   "corpus_revision": "r3-open",
+   "bytes": 111692,
+   "sha256": "067eba8fdd34920af9666cf0c2a218fe68a5cc5aefe48dbe3e199d747787f5a8",
+   "entities": {
+    "encountered": 2000,
+    "written": 2000,
+    "artifact_bytes": 64568
+   }
+  },
+  "large_industrial": {
+   "source": "synthetic",
+   "generator": "large_industrial",
+   "params": {
+    "entities": 500000,
+    "parts": 8
+   },
+   "unit": "meters",
+   "provider": "acadrust",
+   "evidence_class": "SYNTHETIC_STAND_IN",
+   "corpus_revision": "r3-open",
+   "bytes": 19821986,
+   "sha256": "a86535713c20febe883d748b5cb3480a24bf9601b92c7d6ddc93662ea9aee134",
+   "entities": {
+    "encountered": 1025000,
+    "written": 1025000,
+    "artifact_bytes": 22172760
+   }
+  },
+  "malformed": {
+   "source": "synthetic",
+   "unit": "meters",
+   "provider": "acadrust",
+   "evidence_class": "SYNTHETIC_STAND_IN",
+   "corpus_revision": "r3-open",
+   "entities": null,
+   "inputs": [
+    {
+     "id": "recursion-70",
+     "kind": "block_recursion",
+     "params": {
+      "levels": 70
+     },
+     "limit": "max_block_depth",
+     "limits": {},
+     "sha256": "4ee88088948eaf381901637ce500009cef6e9f94e6139e45737a59f408a2a362"
+    },
+    {
+     "id": "entities-2000",
+     "kind": "entity_count",
+     "params": {
+      "entities": 2000
+     },
+     "limit": "max_entities",
+     "limits": {
+      "max_entities": 1000
+     },
+     "sha256": "3cbd33b5bfdbfa2efe9b7ef432840992dd05d698d6e22c0fc837f303f3715e80"
+    },
+    {
+     "id": "control-points-2000",
+     "kind": "control_points",
+     "params": {
+      "points": 2000
+     },
+     "limit": "max_spline_control_points",
+     "limits": {
+      "max_spline_control_points": 1024
+     },
+     "sha256": "60ada257953d74f87124f480f31b7aa67b0dd85bf7a8f58096159af471d67208"
+    },
+    {
+     "id": "knots-1000",
+     "kind": "knots",
+     "params": {
+      "points": 1000
+     },
+     "limit": "max_spline_knots",
+     "limits": {
+      "max_spline_control_points": 4096,
+      "max_spline_knots": 512
+     },
+     "sha256": "86fa4d9bd252f40a768f227e7191932ee27e8568a87eb4d9b77514cd39e586b6"
+    },
+    {
+     "id": "name-200",
+     "kind": "name_length",
+     "params": {
+      "bytes": 200
+     },
+     "limit": "max_name_bytes",
+     "limits": {
+      "max_name_bytes": 64
+     },
+     "sha256": "f5d51b43e93f33d814334cd80f71de0e3d6af552d177f6f8c9091505860517d6"
+    },
+    {
+     "id": "truncated-half",
+     "kind": "truncated",
+     "params": {
+      "entities": 1000,
+      "keep_percent": 50
+     },
+     "limit": "open",
+     "limits": {},
+     "sha256": "4c794308209402063b89261f553073db04572beada294ef6cb1bd5794aa9527b"
+    }
+   ]
+  }
+ }
+}

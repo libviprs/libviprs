@@ -80,7 +80,7 @@
 //!
 //! One `cargo metadata --all-features` plus one `cargo tree` per cell below.
 //! Measured warm: the metadata call 0.09 s, a single tree 0.05 to 0.09 s, the
-//! whole file 1.3 s over twenty-one cells, and 1.8 s with other cargo work
+//! whole file 1.3 s over twenty-one cells (twenty-two with `jbig2`), and 1.8 s with other cargo work
 //! running alongside it. The number worth knowing is not that one, though: the
 //! real cost is a *cold* multi-target resolve, where cargo has to fetch every
 //! manifest in four target graphs before it can answer at all.
@@ -177,6 +177,9 @@ struct Cell {
 const RAYON: (&str, &str) = ("rayon-core", "rayon-core");
 const ZSTD: (&str, &str) = ("zstd-sys", "zstd");
 const WASM_BINDGEN: (&str, &str) = ("wasm-bindgen-shared", "wasm_bindgen");
+/// `acadsharp-rs` owns the ACadSharp NativeAOT library through `links`, and
+/// only the `dwg-acadsharp` feature reaches it.
+const ACADSHARP: (&str, &str) = ("acadsharp-rs", "acadsharp_native");
 
 /// `blake3` is a direct dependency on every target and compiles its own C, so
 /// it is in every cell's clause-3 set; `zstd-sys` joins it wherever `packfile`
@@ -243,10 +246,68 @@ const CELLS: &[Cell] = &[
         runtime_loaders: &[],
         vendored_native: BLAKE3_RAV1D,
     },
+    // PVec's facade for the raster stream (issue #1328): pure Rust, no `links`, nothing compiled.
+    Cell {
+        label: "host / pvec-raster",
+        target: HOST,
+        features: &["--features", "pvec-raster"],
+        edges: "normal,build",
+        links: &[RAYON],
+        discovery: &[],
+        runtime_loaders: &[],
+        vendored_native: BLAKE3,
+    },
+    // The JBIG2 filter of PDF image streams (issue #1365): `hayro-jbig2` and `hayro-ccitt`, pure
+    // Rust. `jbig2` implies `pvec-raster`, so this cell carries that one too.
+    Cell {
+        label: "host / jbig2",
+        target: HOST,
+        features: &["--features", "jbig2"],
+        edges: "normal,build",
+        links: &[RAYON],
+        discovery: &[],
+        runtime_loaders: &[],
+        vendored_native: BLAKE3,
+    },
+    // The geometry writer funnel (issue #1314): the same graph as `pvec-raster`.
+    Cell {
+        label: "host / pvec-write",
+        target: HOST,
+        features: &["--features", "pvec-write"],
+        edges: "normal,build",
+        links: &[RAYON],
+        discovery: &[],
+        runtime_loaders: &[],
+        vendored_native: BLAKE3,
+    },
+    // The conversion API (issue #1048): `pvec-write` plus the acadrust provider, both pure Rust.
+    Cell {
+        label: "host / pvec-convert",
+        target: HOST,
+        features: &["--features", "pvec-convert"],
+        edges: "normal,build",
+        links: &[RAYON],
+        discovery: &[],
+        runtime_loaders: &[],
+        vendored_native: BLAKE3,
+    },
     Cell {
         label: "host / jxl",
         target: HOST,
         features: &["--features", "jxl"],
+        edges: "normal,build",
+        links: &[RAYON],
+        discovery: &[],
+        runtime_loaders: &[],
+        vendored_native: BLAKE3,
+    },
+    // `jp2k` carries the JPEG 2000 loader and encoder, and since #1364 the PDF image path's
+    // `JPXDecode` too. `the_jp2k_cell_adds_only_its_two_codec_crates` pins that the PDF side
+    // added nothing to it.
+    Cell {
+        label: "host / jp2k",
+        target: HOST,
+        features: &["--features", "jp2k"],
         edges: "normal,build",
         links: &[RAYON],
         discovery: &[],
@@ -277,6 +338,48 @@ const CELLS: &[Cell] = &[
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3,
     },
+    // The DWG provider. `acadsharp-rs` declares `links` for the NativeAOT
+    // library its own build script resolves from an archive the caller names,
+    // so it is the same shape as `pdfium`: opt-in, and absent from every other
+    // cell. It takes no runtime loader and compiles no vendored C.
+    Cell {
+        label: "host / dwg-acadsharp",
+        target: HOST,
+        features: &["--features", "dwg-acadsharp"],
+        edges: "normal,build",
+        links: &[ACADSHARP, RAYON],
+        discovery: &[],
+        runtime_loaders: &[],
+        vendored_native: BLAKE3,
+    },
+    // The acadrust DWG provider (N4.1, #1072). A pure-Rust reader: no `links`, no
+    // build script of its own beyond what the host cell already has, no runtime
+    // loader. It is a git dependency pinned by revision, so the only thing this cell
+    // adds to the graph is crates, and the claim the feature's Cargo.toml comment
+    // makes is that none of them is native.
+    Cell {
+        label: "host / dwg-acadrust",
+        target: HOST,
+        features: &["--features", "dwg-acadrust"],
+        edges: "normal,build",
+        links: &[RAYON],
+        discovery: &[],
+        runtime_loaders: &[],
+        vendored_native: BLAKE3,
+    },
+    // The PVec normalized-geometry adapter (N3.1, #1095). Pure Rust: the two PVec
+    // crates have no dependency besides each other, no `links`, no build script and
+    // no native source. They are git dependencies, so they stay opt-in.
+    Cell {
+        label: "host / pvec-normalized",
+        target: HOST,
+        features: &["--features", "pvec-normalized"],
+        edges: "normal,build",
+        links: &[RAYON],
+        discovery: &[],
+        runtime_loaders: &[],
+        vendored_native: BLAKE3,
+    },
     // Every remaining feature at once. These are the ones whose Cargo.toml
     // comments say they add no dependencies, so the cell is the check on that.
     Cell {
@@ -294,15 +397,28 @@ const CELLS: &[Cell] = &[
         target: HOST,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[RAYON, ZSTD],
+        links: &[ACADSHARP, RAYON, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3_RAV1D_ZSTD,
     },
     // Dev-dependencies never reach a consumer, but they do have to build on a
-    // contributor's machine. `generator` is loom's coroutine crate; it
-    // assembles its own vendored stack-switching `.s` files, so it lands under
-    // clause 3 the same way blake3 does.
+    // contributor's machine. `generator` is loom's coroutine crate; 0.8.9
+    // assembled its own vendored stack-switching `.s` files, but 0.8.13 (what
+    // a fresh resolve picks, since Cargo.lock is not committed) ships no native
+    // source, so the dev cell is blake3 alone (#1764).
+    // Opting out of the defaults drops acadrust, and with it the PVec git crates and
+    // everything they bring, which is the build for a caller that wants no DWG reader.
+    Cell {
+        label: "host / no default features",
+        target: HOST,
+        features: &["--no-default-features"],
+        edges: "normal,build",
+        links: &[RAYON],
+        discovery: &[],
+        runtime_loaders: &[],
+        vendored_native: BLAKE3,
+    },
     Cell {
         label: "host / default + dev-dependencies",
         target: HOST,
@@ -311,7 +427,7 @@ const CELLS: &[Cell] = &[
         links: &[RAYON],
         discovery: &[],
         runtime_loaders: &[],
-        vendored_native: &["blake3", "generator"],
+        vendored_native: BLAKE3,
     },
     // The four fixed triples. The host cells above already cover one of these
     // on any given machine; these are what make the answer the same whoever
@@ -341,7 +457,7 @@ const CELLS: &[Cell] = &[
         target: MACOS,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[RAYON, ZSTD],
+        links: &[ACADSHARP, RAYON, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3_RAV1D_ZSTD,
@@ -371,7 +487,7 @@ const CELLS: &[Cell] = &[
         target: LINUX,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[RAYON, ZSTD],
+        links: &[ACADSHARP, RAYON, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3_RAV1D_ZSTD,
@@ -401,12 +517,13 @@ const CELLS: &[Cell] = &[
         target: WINDOWS,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[RAYON, ZSTD],
+        links: &[ACADSHARP, RAYON, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3_RAV1D_ZSTD,
     },
-    // wasm32 is where the third `links` key lives. `packfile` is what puts it
+    // wasm32 is where the third `links` key lives. The default build has it too now, through
+    // acadrust (`dwg-acadrust` is a default feature). `packfile` also puts it
     // there: `zip` turns on `getrandom`'s `wasm_js` backend and pulls `time`'s
     // wasm clock through `js-sys`, and both reach `wasm-bindgen`. It is also
     // the one target where the pdfium features carry no `libloading`, since
@@ -417,7 +534,7 @@ const CELLS: &[Cell] = &[
         target: WASM,
         features: &[],
         edges: "normal,build",
-        links: &[RAYON],
+        links: &[RAYON, WASM_BINDGEN],
         discovery: &[],
         runtime_loaders: &[],
         vendored_native: BLAKE3,
@@ -437,7 +554,7 @@ const CELLS: &[Cell] = &[
         target: WASM,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[RAYON, WASM_BINDGEN, ZSTD],
+        links: &[ACADSHARP, RAYON, WASM_BINDGEN, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: &[],
         vendored_native: BLAKE3_RAV1D_ZSTD,
@@ -671,7 +788,15 @@ fn ships_native_source(manifest: &Manifest) -> bool {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                stack.push(path);
+                // A crate's own `test/` or `tests/` tree is scaffolding that
+                // `cargo build` never compiles (nix 0.31 ships a `.c` under
+                // `test/`, #1213), so it is not native code in our graph.
+                if !matches!(
+                    path.file_name().and_then(|n| n.to_str()),
+                    Some("test" | "tests")
+                ) {
+                    stack.push(path);
+                }
                 continue;
             }
             let matched = path
@@ -685,6 +810,34 @@ fn ships_native_source(manifest: &Manifest) -> bool {
         }
     }
     false
+}
+
+/// `jbig2` (issue #1365) adds the decoder and the CCITT crate it reads MMR regions with, and
+/// nothing that can run `unsafe`: `fearless_simd` is the `simd` feature of `hayro-jbig2`, which
+/// `default-features = false` leaves off. No other cell may carry any of the three.
+#[test]
+#[cfg_attr(miri, ignore)] // reads the resolved graph through a process, as the tests around it do
+fn jbig2_adds_the_decoder_and_its_ccitt_crate_and_never_the_simd_one() {
+    let mut seen = false;
+    for (cell, graph) in cells() {
+        let asked = cell.features.contains(&"jbig2") || cell.features.contains(&"--all-features");
+        assert_eq!(
+            contains(graph, "hayro-jbig2"),
+            asked,
+            "{}: hayro-jbig2 only where jbig2 is asked for",
+            cell.label
+        );
+        assert!(
+            !contains(graph, "fearless_simd"),
+            "{}: fearless_simd is the unsafe simd path of hayro-jbig2",
+            cell.label
+        );
+        if asked {
+            seen = true;
+            assert!(contains(graph, "hayro-ccitt"), "{}", cell.label);
+        }
+    }
+    assert!(seen, "a cell asks for jbig2");
 }
 
 /// Clause 2, the first mechanical proxy: the `links` keys in every resolved
@@ -825,6 +978,60 @@ fn the_external_library_features_stay_opt_in() {
             cell.label
         );
 
+        let asked_for_dwg = cell.features.iter().any(|f| f.contains("dwg-acadsharp"))
+            || cell.features.contains(&"--all-features");
+        assert_eq!(
+            contains(graph, "acadsharp-rs"),
+            asked_for_dwg,
+            "{} must reach acadsharp-rs only under `dwg-acadsharp`. It owns a native \
+             library through `links`, so it stays opt-in (CONTRIBUTING.md).",
+            cell.label
+        );
+
+        // acadrust is the default DWG provider, so `dwg-acadrust` is a default feature and
+        // every cell reaches acadrust unless it opts out of the defaults.
+        let no_defaults = cell.features.contains(&"--no-default-features");
+        assert_eq!(
+            contains(graph, "acadrust"),
+            !no_defaults,
+            "{} must reach acadrust through the default `dwg-acadrust` feature, and only \
+             there. It is pure Rust and ships no native code, but it is a git dependency \
+             (CONTRIBUTING.md).",
+            cell.label
+        );
+
+        // `pvec-raster` brings the PVec facade, and the facade depends on `pvec-geometry` and
+        // `pvec-numeric` itself, so it reaches both.
+        let asked_for_pvec = !no_defaults
+            || cell.features.iter().any(|f| {
+                f.contains("pvec-normalized")
+                    || f.contains("pvec-raster")
+                    || f.contains("pvec-write")
+                    || *f == "jbig2"
+                    || f.contains("dwg-acadrust")
+                    || f.contains("pvec-convert")
+            })
+            || cell.features.contains(&"--all-features");
+        assert_eq!(
+            contains(graph, "pvec-geometry"),
+            asked_for_pvec,
+            "{} must reach pvec-geometry only under `pvec-normalized`. It is pure Rust and \
+             ships no native code, but it is a git dependency, so it stays opt-in \
+             (CONTRIBUTING.md).",
+            cell.label
+        );
+        // `pvec-numeric` is reached by `pvec-spline` as well, so it is asserted only in
+        // the direction that holds: asking for either feature has to bring it in.
+        let asked_for_numeric =
+            asked_for_pvec || cell.features.iter().any(|f| f.contains("pvec-spline"));
+        if asked_for_numeric {
+            assert!(
+                contains(graph, "pvec-numeric"),
+                "{} must reach pvec-numeric",
+                cell.label
+            );
+        }
+
         let asked_for_packfile = cell.features.iter().any(|f| f.contains("packfile"))
             || cell.features.contains(&"--all-features");
         assert_eq!(
@@ -837,92 +1044,177 @@ fn the_external_library_features_stay_opt_in() {
     }
 }
 
-/// The exact `sha2` release the Miri backend pin is written against.
+/// The first `sha2` release whose aarch64 backends are clean under Stacked
+/// Borrows, as `(major, minor, patch)`.
 ///
-/// `--cfg sha2_backend="soft"` is set in the `Makefile`'s `miri` recipe and in
-/// the `miri` job of `.github/workflows/merge-gate.yml`, and it is there for
-/// one reason: sha2 0.11.0's aarch64 backends load sixteen bytes through four
-/// and eight bytes of provenance (`vld1q_u32(&K32[t])` in
-/// `sha256/aarch64_sha2.rs`, `vld1q_u64(&K64[t])` in `sha512/aarch64_sha3.rs`),
-/// which Stacked Borrows rejects, so an unpinned `make miri` aborts about
-/// thirty seconds in on any host whose baseline carries the `sha2` target
-/// feature (#707, #731).
-const SHA2_PINNED_VERSION: &str = "0.11.0";
+/// sha2 0.11.0 loaded sixteen bytes through a four byte retag
+/// (`vld1q_u32(&K32[t])` in `sha256/aarch64_sha2.rs`, `vld1q_u64(&K64[t])` in
+/// `sha512/aarch64_sha3.rs`), which Stacked Borrows rejects, so an unpinned
+/// `make miri` aborted about thirty seconds in on any host whose baseline
+/// carries the `sha2` target feature (#707, #731). 0.11.1 changed those loads
+/// to `&K32[i..][..4]`, and its changelog lists "Loading of round constants in
+/// AArch64 backends to satisfy the Stacked Borrows model" under Fixed. That is
+/// why the `--cfg sha2_backend="soft"` pin is gone from the `Makefile` and from
+/// `merge-gate.yml` (#1248), and why this floor replaced the old test that
+/// demanded exactly 0.11.0.
+const SHA2_FIXED_VERSION: (u64, u64, u64) = (0, 11, 1);
 
-/// The series [`SHA2_PINNED_VERSION`] belongs to, as `(major, minor)`.
+/// The series [`SHA2_FIXED_VERSION`] belongs to, as `(major, minor)`.
 ///
 /// The graph also carries sha2 0.10.9 transitively, through `lopdf` and
-/// `lzma-rust2`, and the pin has nothing to do with that copy. This floor is
-/// what keeps a 0.10 patch release from firing the tripwire below.
-const SHA2_PINNED_SERIES: (u64, u64) = (0, 11);
+/// `lzma-rust2`, and the floor has nothing to do with that copy. This is what
+/// keeps the 0.10 series out of the check below.
+const SHA2_FIXED_SERIES: (u64, u64) = (0, 11);
 
-/// `(major, minor)` out of a `cargo tree` version string.
+/// `(major, minor, patch)` out of a `cargo tree` version string.
 ///
 /// Pre-release and build suffixes split off along with the dots, so
-/// `0.12.0-rc.1` reads as `(0, 12)`. Anything that does not start with two
+/// `0.12.0-rc.1` reads as `(0, 12, 0)`. Anything that does not start with three
 /// numeric fields is a shape this file does not understand, and it panics
-/// rather than guessing: a version quietly read as `(0, 0)` would sit below
-/// [`SHA2_PINNED_SERIES`] and take the tripwire out of service without
+/// rather than guessing: a version quietly read as `(0, 0, 0)` would sit below
+/// the floor and fail the test for the wrong reason, or, worse, a parse that
+/// returned a large number would take the check out of service without
 /// changing a single test result.
-fn major_minor(version: &str) -> (u64, u64) {
+fn version_triple(version: &str) -> (u64, u64, u64) {
     let mut fields = version.split(['.', '-', '+']).map(str::parse::<u64>);
-    match (fields.next(), fields.next()) {
-        (Some(Ok(major)), Some(Ok(minor))) => (major, minor),
+    match (fields.next(), fields.next(), fields.next()) {
+        (Some(Ok(major)), Some(Ok(minor)), Some(Ok(patch))) => (major, minor, patch),
         _ => panic!(
-            "`{version}` does not start with two numeric fields, so this file cannot tell \
-             which release series it is in. `cargo tree`'s `{{p}}` format changed, or a \
-             version string arrived in a shape nobody here expected."
+            "`{version}` does not start with three numeric fields, so this file cannot tell \
+             which release it is. `cargo tree`'s `{{p}}` format changed, or a version string \
+             arrived in a shape nobody here expected."
         ),
     }
 }
 
-/// The Miri backend pin has a cause upstream, and this is what goes off when
-/// that cause might be gone.
+/// No cell resolves a `sha2` release that still has the aarch64 provenance
+/// defect.
 ///
-/// Nothing else in the tree notices a new `sha2` release. The pin sits in two
-/// invocations, `tests/miri_invocation_parity.rs` holds those two in step with
-/// each other, and between them they would keep the flag alive forever after
-/// the defect it works around was fixed. `Cargo.lock` is gitignored, so every
-/// CI run resolves fresh and sees a new release within a day of it landing,
-/// and that fresh resolve is the clock this test reads.
+/// `Cargo.lock` is gitignored, so every CI run resolves fresh, and what stops a
+/// fresh resolve landing on sha2 0.11.0 is the `sha2 = "0.11.1"` floor in
+/// `Cargo.toml`. The Miri backend pin that used to hide the defect is gone
+/// (#1248), so if the floor were lowered, or a resolve ever picked an older
+/// 0.11, `make miri` would be back to aborting on aarch64 (#707) with nothing
+/// here saying why. This is what says why.
 ///
-/// It lives in this file rather than next to the parity test because
-/// [`graphs`] is memoized here: all twenty-two `cargo tree` invocations have
-/// already run by the time this test asks anything, so the tripwire costs no
-/// new process.
+/// It lives in this file because [`graphs`] is memoized here: all the `cargo
+/// tree` invocations have already run by the time this test asks anything, so
+/// the check costs no new process.
 ///
-/// Every cell has to *carry* the pinned version, which is a stronger claim
-/// than "no cell carries a newer one" and deliberately so. A no-offenders
-/// assertion is satisfied by an empty set, so it passes precisely when the
-/// resolve or the parse has stopped working; comparing against a one-element
-/// expectation cannot, because an empty set fails it the same way a newer
-/// version does. `tests/changelog_preamble.rs` has the same argument written
-/// out at length.
+/// Every cell has to *carry* a sha2 in the 0.11 series, which is a stronger
+/// claim than "no cell carries an old one" and deliberately so. A
+/// no-offenders assertion is satisfied by an empty set, so it passes precisely
+/// when the resolve or the parse has stopped working; requiring a non-empty
+/// set of at-or-above-the-floor releases cannot. `tests/changelog_preamble.rs`
+/// has the same argument written out at length.
 #[test]
 #[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
-fn the_sha2_miri_backend_pin_has_not_outlived_its_cause() {
-    let expected: BTreeSet<&str> = [SHA2_PINNED_VERSION].into_iter().collect();
+fn sha2_resolves_to_a_release_with_the_aarch64_provenance_fix() {
     for (cell, graph) in cells() {
-        let found: BTreeSet<&str> = graph
+        let found: Vec<&str> = graph
             .iter()
             .filter_map(|(name, version)| {
-                (name == "sha2" && major_minor(version) >= SHA2_PINNED_SERIES)
-                    .then_some(version.as_str())
+                let (major, minor, _) = version_triple(version);
+                (name == "sha2" && (major, minor) >= SHA2_FIXED_SERIES).then_some(version.as_str())
             })
             .collect();
+        assert!(
+            !found.is_empty(),
+            "no sha2 in the 0.11 series or later resolved for {}, so this check has stopped \
+             looking at anything. 0.10.x comes in transitively and does not count; the \
+             crate's own dependency is on 0.11.",
+            cell.label
+        );
+        for version in found {
+            assert!(
+                version_triple(version) >= SHA2_FIXED_VERSION,
+                "sha2 {version} resolved for {}, below {}.{}.{}. 0.11.0's aarch64 backends \
+                 load sixteen bytes through a four byte retag, which Miri under Stacked \
+                 Borrows aborts on (#707), and nothing pins the portable backend any more \
+                 (#1248). Raise the `sha2` floor in `Cargo.toml` rather than lowering this one.",
+                cell.label,
+                SHA2_FIXED_VERSION.0,
+                SHA2_FIXED_VERSION.1,
+                SHA2_FIXED_VERSION.2
+            );
+        }
+    }
+}
+
+/// Exactly one `tiff` resolves in every cell (#1367).
+///
+/// `image` 0.25.10 depends on `tiff` 0.11 with its default features, which
+/// includes the `fax` decoder. The crate's own direct `tiff` pin used to sit at
+/// 0.10.3, so every graph carried two TIFF codecs and two copies of the
+/// decoder surface. The direct pin follows `image` now, so there is one copy,
+/// and this fails the day the two drift apart again.
+///
+/// Every cell has to carry a `tiff` at all, for the same reason the `sha2`
+/// check above does: an empty set satisfies "no duplicates" when the resolve
+/// has stopped working.
+#[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
+fn exactly_one_tiff_resolves_in_every_cell() {
+    for (cell, graph) in cells() {
+        let found: Vec<&str> = graph
+            .iter()
+            .filter(|(name, _)| name == "tiff")
+            .map(|(_, version)| version.as_str())
+            .collect();
         assert_eq!(
-            found, expected,
-            "the sha2 0.11 series resolved to something other than {SHA2_PINNED_VERSION} \
-             for {}. That is the whole trigger for revisiting the Miri backend pin, \
-             `--cfg sha2_backend=\"soft\"` in the `Makefile` and in \
-             `.github/workflows/merge-gate.yml`: read the new release's changelog and find \
-             out whether the aarch64 provenance defect (#707) is fixed. #731 carries the \
-             drop procedure and the upstream report, and its first step is not a code \
-             change. On an aarch64 host with a fresh resolve, run `make miri` without the \
-             pin at {SHA2_PINNED_VERSION} and watch it abort, then again at the new \
-             version. Skip that and a green run proves nothing, because a graph resolving \
-             `cpufeatures` below 0.3.1 never selects the NEON path at all. If the release \
-             does not fix it, move `SHA2_PINNED_VERSION` here and say so on #731.",
+            found.len(),
+            1,
+            "{} resolves tiff {found:?}; expected exactly one. `image`'s own `tiff` and the \
+             direct pin in `Cargo.toml` have drifted onto different minors (#1367).",
+            cell.label
+        );
+    }
+}
+
+/// `JPXDecode` in a PDF is decoded through the `jp2k` feature (issue #1364), so the feature's
+/// cell holds exactly the two codec crates it held before: no lock entry came with the PDF side.
+#[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
+fn the_jp2k_cell_adds_only_its_two_codec_crates() {
+    let by_label = |label: &str| {
+        cells()
+            .find(|(cell, _)| cell.label == label)
+            .unwrap_or_else(|| panic!("no cell {label}"))
+            .1
+    };
+    let (default, jp2k) = (by_label("host / default"), by_label("host / jp2k"));
+    let added: BTreeSet<&str> = jp2k
+        .difference(default)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        added,
+        BTreeSet::from(["hayro-jpeg2000", "openjpeg2-pure-rs"]),
+        "the jp2k feature pulls a different set of crates than #1364 measured"
+    );
+}
+
+/// `hayro-ccitt` decodes `CCITTFaxDecode` image streams unconditionally (issue #1363), so it is
+/// in every cell, and it is plain Rust: no `links` key, no build script, no native source, and no
+/// dependencies of its own. The last one is what keeps "+1 lock entry" true.
+#[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
+fn hayro_ccitt_is_in_every_cell_and_is_plain_rust() {
+    for (cell, graph) in cells() {
+        let found: Vec<&(String, String)> =
+            graph.iter().filter(|(n, _)| n == "hayro-ccitt").collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "hayro-ccitt must resolve exactly once for {}",
+            cell.label
+        );
+        let manifest = manifest_of(found[0]);
+        assert!(manifest.links.is_none(), "{}: a `links` key", cell.label);
+        assert!(!manifest.has_build_script, "{}: a build script", cell.label);
+        assert!(
+            !ships_native_source(manifest),
+            "{}: native source",
             cell.label
         );
     }

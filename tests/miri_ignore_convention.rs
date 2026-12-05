@@ -397,13 +397,15 @@ const ANCHOR_FILES: &[&str] = &[
 /// #1173 moves it 289 to 291: `the_probe_agrees_with_the_decode_on_every_container_it_reads` and `an_svg_is_probed_by_content_and_agrees_with_the_decode` in `src/source.rs`, which write fixtures to a temp file to probe them by path.
 /// #1188 moves it 291 to 301, all ten in `src/pdf.rs`: the cells that `pdf_info`, `extract_page_image` and `page_rotate` refuse the AES-256 fixture without its password and still read the owner-password-only one, and the two RC4 cells over a lopdf-encrypted temp file.
 /// #1166 moves it 301 to 302: `a_resumed_run_reports_its_checkpointed_tiles_as_skipped` in `src/engine_builder.rs`, which checkpoints a run into a temp dir and resumes it. Its retry partner runs over an in-memory sink and needs no annotation.
-const EXPECTED_SRC_ANNOTATIONS: usize = 302;
+/// #1742 moves it 302 to 303: `the_guard_sees_every_stream_lopdf_loads_from_the_pdf_fixtures_1742` in `src/pdf_guard.rs`, which reads the repo's PDF fixtures.
+const EXPECTED_SRC_ANNOTATIONS: usize = 303;
 /// Companion to [`EXPECTED_SRC_ANNOTATIONS`]: how many `src/` modules carry at
 /// least one annotation. #765 made it 25 by putting the first annotation in
 /// `src/analyze.rs`; `src/colour.rs` and `src/pdf.rs`, which took the other
 /// three, were already in the set. #1171 makes it 31 with the first
 /// annotation in `src/sink_object_store.rs`.
-const EXPECTED_SRC_MODULES: usize = 31;
+/// #1742 makes it 32 with the first annotation in `src/pdf_guard.rs`.
+const EXPECTED_SRC_MODULES: usize = 32;
 
 /// How many tests in the tree reach `std::process`.
 ///
@@ -418,7 +420,7 @@ const EXPECTED_SRC_MODULES: usize = 31;
 /// Nineteen today: six in `tests/dependency_policy.rs`, three in
 /// `tests/pdfium_source_audit.rs` and two in `tests/workspace_layout.rs`. Ten
 /// of those eleven are what #714 is about; the eleventh is the sha2 version
-/// ceiling #731 added, which spawns nothing at run time and is counted anyway,
+/// floor (#731, reworked in #1248), which spawns nothing at run time and is counted anyway,
 /// because this detector reads the call graph rather than the process table and
 /// cannot see that `graphs()` memoizes its `cargo tree` calls across the whole
 /// binary. Then six in `tests/icc_lut_alloc.rs`, which spawn a child on purpose
@@ -471,7 +473,21 @@ const EXPECTED_SRC_MODULES: usize = 31;
 /// #1181 adds 4: the cells in `tests/local_ci_docker_slot.rs` run
 /// `tools/local-ci.py` with a stub docker on PATH to see whether it waits for
 /// a Docker slot. It said 37 before this line moved.
-const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 41;
+///
+/// #1036 adds 4: the three `tests/vector_1036_worker.rs` cells, which run a
+/// conversion in a child under `ulimit -v` and a wall clock, and
+/// `tests/vector_1036_dwg_corpus.rs::mutated_drawings_never_take_the_process_down`,
+/// which decodes each mutated drawing in a child. It said 46 before this line moved.
+///
+/// #1368 adds 1: `tests/dependency_policy.rs::exactly_one_tiff_resolves_in_every_cell` (from #1367), which runs `cargo tree`. It said 50 before this line moved.
+/// #1363 adds 1: `tests/dependency_policy.rs::hayro_ccitt_is_in_every_cell_and_is_plain_rust`, which runs `cargo tree`. It said 53 before this line moved.
+/// #1364 adds 1: `tests/dependency_policy.rs::the_jp2k_cell_adds_only_its_two_codec_crates`, which runs `cargo tree`. It said 54 before this line moved.
+/// #1365 adds 1: `tests/dependency_policy.rs::jbig2_adds_the_decoder_and_its_ccitt_crate_and_never_the_simd_one`, which runs `cargo tree`. It said 56 before this line moved.
+/// #1475 adds 1: `tests/pvec_drift.rs::n_1471_the_example_prints_both_reports_and_fails_on_drift`, which runs the `pvec_drift` example. It said 57 before this line moved.
+/// #1515 adds 1: `tests/pvec_bounded_memory_bench.rs::bounded_memory_stages_bench`, which runs its children. It said 58 before this line moved.
+/// #1670 adds 2: the two `tests/pvec_1670_owner_layouts.rs` cells, which run `tools/plot_recall.py` (and are inert without the owner's files). It said 59 before this line moved.
+/// #1745 and #1746 add 2: `tests/fixtures_1745_attachments.rs::generator_is_reproducible`, which runs the generator twice, and `tests/plot_files_1746_lookup.rs::fifo_or_directory_is_unsafe`, which makes a fifo. It said 62 before this line moved (#1769).
+const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 64;
 
 /// The filesystem-touching tests still allowed to run under Miri, and so still
 /// allowed to end the whole run on their first syscall.
@@ -785,7 +801,176 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1181 adds 4: the cells in `tests/local_ci_docker_slot.rs`, which build a slot pool and a stub docker in a temp dir. It said 503 before this line moved.
 /// #1166 adds 1: the same resume cell. It said 507 before this line moved.
 /// #1209 adds 5: `tests/pdf_info_cropbox.rs`, which writes lopdf-built PDFs to a temp dir. It said 513 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 518;
+/// #1242 adds 40: the `tests/vector_103x_*.rs` cells that write archives and tiles to a temp dir or read committed fixtures. It said 523 before this line moved.
+/// #1043 adds 16: `tests/view_context_spike_doc.rs`, which reads the spike document, its probe output, two sources and its own directory listing. It said 563 before this line moved.
+/// #1044 adds 20: `tests/spike_transform_matrix.rs`, which reads the spike document, the harness output and the harness source. It said 579 before this line moved.
+/// #1045 adds 26: `tests/spike_pdf_normalization.rs`, which reads the spike document, the harness output and its own directory listing. It said 599 before this line moved.
+/// #1042 adds 20: `tests/spike_dwg_mapping.rs`, which reads the spike document, its results and its own directory listing. It said 625 before this line moved.
+/// #1036 adds 10: the `tests/vector_1036_*.rs` cells that build an archive in a temp dir, spawn a child that does, or read a committed DWG fixture. It said 645 before this line moved.
+/// #1035 adds 17: the `tests/vector_1035_api.rs` cells that convert into a temp dir, read a committed fixture or open a missing path. It said 655 before this line moved.
+/// #1072 adds 17: `tests/spike_acadrust_gate0.rs`, which reads the spike document, its results and its own directory listing. It said 672 before this line moved.
+/// #1091 adds 1: the `tests/pvec_api_surface.rs` check that no index or directory type is defined under `src/pvec`, which walks the source tree. It said 726 before this line moved.
+/// #1083 adds 1: the `tests/pvec_style_1083.rs` check that reads the geometry sources. It said 727 before this line moved.
+/// #1328 adds 4: the `tests/pmtiles_sink.rs` cells that write a georeferenced archive to a temp dir and read it back. It said 728 before this line moved.
+/// #1336 adds 1: the `tests/pvec_api_surface.rs` check that only the raster container names the PVec facade, which walks the source tree. It said 732 before this line moved.
+/// #1368 adds 15: the `tests/pvec_1330_*.rs`, `pvec_1331_*.rs`, `pvec_1332_interop_fixture.rs` and `pvec_1333_raster_rules_doc.rs` cells that read committed seeds and docs, write a staging file, or bless a page, which landed without the annotation. It said 733 before this line moved.
+/// #1395 adds 2: the `tests/pvec_1079_provider_default.rs` check that walks `src/pvec`, and the `tests/pvec_provider_replacement.rs` check that reads the shipped deltas file. It said 748 before this line moved.
+/// #1378 adds 10: the `tests/pvec_1378_xref_facet.rs` cells that write drawings and xref targets to a temp dir. It said 750 before this line moved.
+/// #1314 adds 14: the 13 `tests/pvec_1314_publish.rs` cells that write and kill, and the writer-call fence in `tests/pvec_api_surface.rs`. It said 760 before this line moved.
+/// #1363 adds 2: `tests/pvec_1363_pdf_ccitt.rs::the_scanned_sheet_converts_to_seven_underlays`, which reads the corpus file, and the `hayro-ccitt` check in `tests/dependency_policy.rs`. It said 774 before this line moved.
+/// #1093 adds 1: the `tests/pvec_1093_report.rs` check that reads `docs/pvec-conversion-report.md`. It said 776 before this line moved.
+/// #1364 adds 2: the `tests/pvec_1364_pdf_jpx.rs` corpus cells, which read PDFs from outside the repo. It said 777 before this line moved.
+/// #1382 adds 2: the `tests/pvec_known_truth.rs` cells that read and copy the vendored corpus. It said 779 before this line moved.
+/// #1383 adds 2: the `tests/pvec_dual_oracle.rs` cells that read the vendored corpus. It said 781 before this line moved.
+/// #1295 adds 7: the `tests/local_gate_native_dwg_1295.rs` cells that read the workflow, scripts and docs of the scheduled native lane. It said 783 before this line moved.
+/// #1391 adds 5: the `tests/vector_1391_limits.rs` cells that read the g13 drawings and the provider docs. It said 790 before this line moved.
+/// #1405 adds 6: the `tests/pvec_dwg_pdf_differential.rs` cells that read the committed DWG and PDF pairs and their loss files. It said 827 before this line moved.
+/// #1413 adds 6: the `tests/pvec_1413_convert.rs` cells that convert real drawings into a scratch folder. It said 795 before this line moved.
+/// #1414 adds 7: the `tests/pvec_1414_capability.rs` cells that convert into a scratch folder. It said 801 before this line moved.
+/// #1415 adds 8: the `tests/pvec_1415_georef.rs` cells that read and write the sidecar. It said 808 before this line moved.
+/// #1416 and #1417 add 11: the `tests/pvec_1416_diagnostics.rs` and `tests/pvec_1417_progress.rs` cells. It said 816 before this line moved.
+/// #1393 adds 4: the `tests/vector_1037_conformance.rs` cells that read the docs, the Android harness sources and the recorded result. It said 827 before this line moved.
+/// #1405 adds 1 more: the `tests/pvec_1079_provider_default.rs` guard that scans the build files for LibreDWG. It said 831 before this line moved.
+/// #1392 adds 3: the `tests/vector_1392_cgroup_lane.rs` cells that read the lane script, the scheduler and the report. It said 838 before this line moved.
+/// #1038 adds 5: the two `tests/vector_1038_entity_matrix.rs` cells and the three `tests/vector_1038_release_gate.rs` cells, which read the matrix, the gate record and the g13 drawings. It said 841 before this line moved. #1430 adds 2: the two `tests/pvec_1430_convert_spline.rs` cells.
+/// #1314 adds 8: the `tests/pvec_1314_spool.rs` cells that spill, stream and cancel through a temp dir. It said 891 before this line moved.
+/// #1417 adds 4: the `tests/pvec_1417_convert_spool.rs` cells that convert into a temp dir through a spill root. It said 899 before this line moved.
+/// #1446 adds 2: the `tests/pvec_1446_write_refusal.rs` cells that convert a drawing into a temp dir. It said 903 before this line moved.
+/// #1314 adds 1 more: the panic-during-the-flush cell of `tests/pvec_1314_spool.rs`. It said 905 before this line moved.
+/// #1048 adds 3: the `tests/pvec_1048_audit.rs` and `tests/pvec_1048_spool_event.rs` cells. It said 906 before this line moved.
+/// #1463 adds 4: the `tests/pvec_1463_chunk_events.rs` cells that convert into a temp dir through a spill root. It said 909 before this line moved.
+/// #1365 adds 18: the `tests/pvec_1365_pdf_jbig2.rs` cells, which read the committed JBIG2 fixtures, and the `jbig2` check in `tests/unsafe_inventory.rs`. It said 913 before this line moved.
+/// #1050 adds 6: the `tests/pvec_end_to_end.rs` cells that convert fixtures into a temp dir and read the vendored corpus. It said 937 before this line moved.
+/// #1064 adds 5: the `tests/pvec_1064_memory_decision.rs` cells that read the benchmark document and baseline. It said 937 before this line moved.
+/// #1070 adds 4: the `tests/pvec_1070_spool_fuzz.rs` cells that stream through a temp dir and read the seed corpus (two more drive the body in memory and are annotated, not detected). It said 942 before this line moved.
+/// #1060 adds 4: the `tests/pvec_ci_gates.rs` cells that read the baselines and the two `tests/pvec_gate_determinism.rs` cells that convert into a temp dir. It said 946 before this line moved.
+/// #1475 and #1471 add 14: the eleven `tests/pvec_drift.rs` cells and the three `tests/pvec_1471_reproducibility.rs` cells. It said 950 before this line moved.
+/// #1406 adds 4: the `tests/pvec_dwg_pdf_differential.rs` raster cells that read the exported PDFs and the loss files. It said 964 before this line moved.
+/// #1093 adds 1: `tests/pvec_api_surface.rs::issue_1093_components_name_no_provider_specific_type`, which scans the source tree. It said 968 before this line moved.
+/// #1495 adds 1: `tests/pvec_1365_pdf_jbig2.rs::the_decoder_is_hayro_jbig2_0_4_and_decodes_strictly_1495`, which reads the manifest and the module. It said 969 before this line moved.
+/// #1495 adds 1 more: `tests/pvec_1365_pdf_jbig2.rs::a_stream_that_lenient_decoding_repairs_is_refused_1495`, which reads the fixtures. It said 970 before this line moved.
+/// #1505 adds 1: `tests/pvec_corpus_regression.rs::the_document_agrees_with_the_baseline`, which reads the corpus-regression page and the baseline.
+/// #1489 adds 4: the `tests/pvec_1489_image_reason_keys.rs` cells that read the docs. It said 972 before this line moved.
+/// #1490 adds 1: the `tests/pvec_1490_fill_report_images.rs` cell that reads `docs/pvec-hatch-policy.md`. It said 976 before this line moved.
+/// #1491 adds 7: the `tests/pvec_1491_pdf_conversion.rs` cells that convert generated PDFs into a temp dir. It said 977 before this line moved.
+/// #1485 adds 4: the three `tests/cad_1485_acadrust_decoder.rs` cells that read or write a drawing, and the acadrust conversion cell in `tests/vector_1035_api.rs`. It said 984 before this line moved.
+/// #1515 adds 5: the `tests/pvec_1481_memory.rs` cells that read the stage rows in the baseline and the page. It said 988 before this line moved.
+/// #1515 adds 3 more: the stage recorder's own cell and the two stage benchmark cells. It said 993 before this line moved.
+/// #1513 adds 3: the `tests/pvec_1471_reproducibility.rs` cells that read the ADR and the two pvec test files. It said 996 before this line moved.
+/// Dropping the benchmark requirement removes 1: the `tests/pmtiles_release_readiness.rs` benchmark-doc check. It said 999 before this line moved.
+/// #1034 adds 1: the `tests/vector_1034_acadrust_fill.rs` cell that builds an archive in a temp dir. It said 998 before this line moved.
+/// #1480 adds 4: the `tests/pvec_1480_all_refused.rs` cells that convert a drawing PVec refuses into a temp dir. It said 999 before this line moved.
+/// #1525 adds 9: the `tests/pvec_1500_convert_streams.rs` cells that convert a small plan into a temp dir and read the streams back. It said 1003 before this line moved.
+/// #1525 adds 2 more: the line-style name-too-long and bad-style cells of `tests/pvec_1500_convert_streams.rs`. It said 1012 before this line moved.
+/// #1526 adds 10: the `tests/pvec_1526_regions.rs` cells that convert a plan or a DWG into a temp dir and read the class stream back. It said 1014 before this line moved.
+/// #1526 adds 1 more: the `tests/pvec_1526_corpus_geometry.rs` cell that converts the corpus into a temp dir. It said 1024 before this line moved.
+/// #1526 adds 1 more: the `tests/pvec_1526_streams_bench.rs` benchmark, which writes a drawing into a temp dir. It said 1025 before this line moved.
+/// #1518 adds 2: the `tests/pvec_1481_classify.rs` cells that convert generated drawings into a temp dir and read the output pin. It said 1026 before this line moved.
+/// #1519 adds 2: `tests/pvec_1481_classify.rs::a_cancel_mid_write_leaves_the_previous_pair_and_no_partial_1519` and its spilled twin `a_cancel_mid_spilled_write_leaves_the_previous_pair_and_no_partial_1519`, which convert into a temp dir. It said 1028 before this line moved.
+/// #1520 adds 1: `tests/pvec_1481_classify.rs::the_report_stage_adds_no_whole_report_string_1520`, which converts into a temp dir. It said 1030 before this line moved.
+/// #1481 adds 4: the `tests/pvec_1481_criterion.rs` cells that read the page, the baseline and the bench source. It said 1031 before this line moved.
+/// #1037 adds 3: the `tests/vector_1037_conformance.rs` cells that read the iOS harness, its recorded result and the docs. It said 1035 before this line moved.
+/// #1038 adds 1 more: `tests/vector_1038_release_gate.rs::conformance_is_met_with_web_android_and_ios_evidence`, which reads the gate record. It said 1038 before this line moved.
+/// #1547 adds 13: the `tests/pvec_1547_pdf_viewports.rs` cells that convert a viewport fixture into a temp dir. It said 1039 before this line moved.
+/// #1548 adds 6: the `tests/pvec_1548_lgidict.rs` cells that convert an LGIDict fixture into a temp dir. It said 1052 before this line moved.
+/// #1552 adds 7: the `tests/pvec_1552_calibration_write.rs` cells that convert into a temp dir, read the calibration back and recalibrate it. Two `tests/pvec_1415_georef.rs` cells are renamed, not added. It said 1058 before this line moved.
+/// #1554 removes 8 and adds 6: `tests/pvec_1415_georef.rs` goes with the sidecar it tested, and the `tests/pvec_1554_sidecar_retired.rs` cells convert into a temp dir and import an old sidecar. It said 1065 before this line moved.
+/// #1556 adds 1: `tests/pvec_1416_diagnostics.rs::issue_1556_a_retired_code_is_listed_as_retired_and_is_gone_from_the_closed_set`, which reads the diagnostics document. It said 1063 before this line moved.
+/// #1559 adds 3: the `tests/pvec_1559_print_profile.rs` cells that read the print profile ADR, the spike and the unsupported policy. It said 1064 before this line moved.
+/// #1561 adds 2: the `tests/pvec_1561_dxf.rs` cells that list the DXF twins on disk and read the gate baselines. Its two other annotated cells read the twins through the provider, which the detector does not see. It said 1067 before this line moved.
+/// #1573 removes 1: `tests/pvec_drift.rs::n_1471_the_fixtures_whose_bits_differ_between_architectures_agree_within_the_numeric_policy` read the arm64 accepted dump, which is gone now both architectures agree. It said 1069 before this line moved.
+/// #1562 adds 15: the `tests/pvec_1562_paper_sheet.rs` cells that convert a sheet into a temp dir and read the artifact back. Two `tests/pvec_1559_print_profile.rs` cells are renamed, not added. It said 1068 before this line moved.
+/// #1562 adds 1 more: `tests/pvec_1562_paper_sheet.rs::issue_1562_a_decimal_ratio_that_is_not_a_binary_fraction_still_reduces`, which converts into a temp dir. It said 1083 before this line moved.
+/// #1564 adds 13: the `tests/pvec_1564_layout_set.rs` cells that convert a layout set into a temp dir and read its files and index back. It said 1084 before this line moved.
+/// #1563 adds 10: the `tests/pvec_1563_viewports.rs` cells that convert a sheet with viewports into a temp dir and read the artifact back. It said 1097 before this line moved.
+/// #1577 adds 1: `tests/pvec_1563_viewports.rs::issue_1577_a_viewport_on_a_no_plot_layer_draws_what_it_shows_and_hides_its_border`, which converts a sheet into a temp dir. It said 1107 before this line moved.
+/// #1580 adds 2: the `tests/pvec_1563_viewports.rs` cells that convert a sheet against a tight entity limit into a temp dir. It said 1108 before this line moved.
+/// #1581 adds 1: `tests/pvec_1563_viewports.rs::issue_1581_the_viewport_path_reads_a_block_definition_once_however_often_it_is_inserted`, which converts a sheet into a temp dir. It said 1110 before this line moved.
+/// #1579 adds 2: the `tests/pvec_1579_probe_viewports.rs` cells that convert the gold multi-viewport probe and its DXF twin into a temp dir and read the artifact back. It said 1111 before this line moved.
+/// #1584 adds 7: the `tests/pvec_1584_print_probes.rs` cells that read the gold print-profile probes from disk and convert them into a temp dir. It said 1113 before this line moved.
+/// #1565 adds 9: the `tests/pvec_1565_viewport_curves.rs` cells that convert a sheet whose curves cross a viewport or the sheet into a temp dir and read the artifact back. Two #1562 and #1563 cells are renamed, not added. It said 1120 before this line moved.
+/// #1582 adds 1: `tests/pvec_1563_viewports.rs::issue_1582_the_paper_view_is_a_policy_reason_of_its_own`, which converts a sheet into a temp dir. It said 1129 before this line moved.
+/// #1583 adds 1: `tests/pvec_1564_layout_set.rs::issue_1583_a_blank_layout_is_empty_after_view_without_being_converted`, which converts a layout set into a temp dir. It said 1130 before this line moved.
+/// #1578 adds 3: the two `tests/pvec_1578_pdf_page_to_pvec.rs` cells that read `blueprint-mix.pdf`, and `tests/pvec_api_surface.rs::pvec_container_is_optional_and_named_by_its_one_file`, which reads the manifest. It said 1131 before this line moved.
+/// #1578 (L6 and L7) adds 2: the two `tests/pvec_1578_e_text_images.rs` cells that read `blueprint-mix.pdf`. It said 1136 before this line moved.
+/// #1602 adds 1: `tests/pdfium_lock_gate.rs::every_pdfium_function_in_src_is_locked_or_documented`, which reads `src/pdf.rs` and `src/streaming.rs` from disk. It said 1139 before this line moved.
+/// #302 adds 1: `tests/pvec_302_scene_gate.rs::blueprint_mix_writes_only_features_the_driver_supports`, which reads `blueprint-mix.pdf`. It said 1140 before this line moved.
+/// #1609 and #1610 land together: 7 from `tests/pvec_1609_annotations.rs` and the `pvec_dwg_basic`/`pvec_block_flatten` cells, 5 from #1610's region and sheet cells. It said 1146 and 1148 on the two branches before this line moved.
+/// #1609 (the rest of it) adds 1: `tests/pvec_1609_annotations.rs::issue_1609_a_disc_and_a_sliver_are_stored_and_a_line_is_said_to_have_no_area`. #1615 adds 4: the three `tests/pvec_1615_bake_default.rs` cells and the `tests/pvec_1615_baked_report.rs` cell that convert a PDF into a temp dir. It said 1153 before this line moved.
+/// #1639 adds 17: the `tests/pvec_1621_text_layers.rs` cells that convert a drawing into a temp dir (or read the ADRs) and read the artifact back. It said 1166 before this line moved.
+/// #1622 adds 1: `tests/pvec_1564_layout_set.rs::issue_1622_rom_s_floor_plan_lists_its_66_sheets_in_tab_order`, which reads Rom's drawing when `LIBVIPRS_DWG_LAYOUTS_FIXTURE` names it. It said 1183 before this line moved.
+/// #1628 adds 13: the `tests/pvec_1628_plot_settings.rs` cells that convert a sheet into a temp dir and read the report back. It said 1183 before this line moved.
+/// #1628 (the plot settings review) adds 9 more: eight more `tests/pvec_1628_plot_settings.rs` cells and `tests/pvec_1563_viewports.rs::issue_1628_paperspace_last_overrides_the_layouts_draw_order`, which convert a sheet into a temp dir. It said 1197 before this line moved.
+/// #1628 (a scale carries its unit) adds 1: `tests/pvec_1628_plot_settings.rs::issue_1628_a_scale_in_inches_on_a_millimetre_sheet_keeps_its_unit_in_the_record`, which converts a sheet into a temp dir and reads the calibration back. It said 1206 before this line moved.
+/// #1632 adds 11: the window and rotation cells appended to `tests/pvec_1628_plot_settings.rs`.
+/// #1629 adds 14: the `tests/pvec_1629_thumbnail.rs` cells that convert a sheet into a temp dir and decode its thumbnail. It said 1207 before this line moved.
+/// #1624 adds 5: the `issue_1624_*` cells of `tests/pvec_1609_annotations.rs` that convert a drawing into a temp dir. It said 1184 before this line moved.
+/// #1627 adds 19 (12, then 7 for the reason, the folded states, the most specific entry and the state freeze): the `tests/pvec_1627_layer_overrides.rs` cells that convert a drawing into a temp dir. It said 1189 before this line moved.
+/// #1635 adds 3: the `tests/pvec_1635_manifest_guids.rs` cells that write a drawing into a temp dir and list it (the 66-layout cell reads Rom's drawing when `LIBVIPRS_DWG_LAYOUTS_FIXTURE` names it, and is not-detected). It said 1208 before this line moved.
+/// #1633 adds 4: the two `tests/pvec_1633_effective_layer.rs` cells and the two `tests/pvec_1633_invisible_flag.rs` cells, each of which converts a mock drawing into a temp dir. It said 1211 before this line moved.
+/// #1637 adds 1: `tests/pvec_1637_pdf_layers.rs::pdfium_draws_what_the_rewritten_layers_say`, which writes a PDF into a temp dir and renders it. It said 1215 before this line moved.
+/// #1621 (the text layout) adds 11: the `tests/pvec_1621_dwg_text.rs` cells that convert a drawing and read the artifact back. It said 1216 before this line moved.
+/// #1631 adds 11: the `tests/pvec_1631_xref.rs` cells that convert a drawing served from memory into a temp dir. It said 1227 before this line moved.
+/// #1638 adds 8: the `tests/pvec_1638_stroke_paint.rs` cells that convert a drawing into a temp dir and read the paint stream back. It said 1261 before this line moved.
+/// #1638 adds 1 more: the colours_ignored cell with the paint stream off. It said 1269 before this line moved.
+/// #1630 adds 4: the `tests/pvec_1630_plot_style_tables.rs` cells that write a drawing and convert it into a temp dir (the other 8 of its 12 reach the filesystem through a helper the detector does not follow, and carry the annotation all the same). It said 1197 before this line moved.
+/// #1636 adds 12: the `tests/pvec_1636_pdf_plot.rs` cells that write a PDF into a temp dir and read it back. It said 1207 before this line moved.
+/// #1675 adds 5: the `tests/pvec_1675_model_layer_state.rs` cells that write a drawing and convert it into a temp dir. It said 1332 before this line moved.
+/// #1660 adds 8: the eight `tests/pvec_1563_viewports.rs` cells that convert a viewport drawing into a temp dir. It said 1311 before this line moved.
+/// #1665 adds 7: the `tests/pvec_1665_layout_paper_units.rs` cells that convert a plotted sheet into a temp dir and measure it. It said 1337 before this line moved.
+/// #1674 adds 15: the `tests/pvec_1674_codes_progress_deadline.rs` cells that convert a mock drawing, a set or a plot into a temp dir. It said 1344 before this line moved.
+/// #1673 adds 4: the `tests/plot_files_1673.rs` cells that convert a hand-built layout into a temp dir. It said 1359 before this line moved.
+/// #1683 adds 2: the `tests/pvec_1683_dash_plot_scale.rs` cells that convert a plotted sheet into a temp dir and read its line styles back. It said 1363 before this line moved.
+/// #1668 adds 1: `tests/pvec_1668_pdf_decodeparms.rs::the_owners_plan_converts_on_the_pages_that_stopped`, which reads the owner's plan from the path `LIBVIPRS_1668_PDF` names (it is also `#[ignore]`). It said 1365 before this line moved.
+/// #1671 adds 6: the six `tests/pvec_1671_leader_tolerance.rs` cells that write a drawing and convert it into a temp dir. It said 1366 before this line moved.
+/// #1667 adds 18: the `tests/pvec_1667_dwg_image.rs` cells that write a drawing and a picture into a temp dir and convert it. It said 1372 before this line moved.
+/// #1685 adds 5: the `tests/pvec_1685_header_ltscale.rs` cells that convert a plotted sheet or a model into a temp dir and read its line styles back. It said 1390 before this line moved.
+/// #1686 adds 11: the `tests/pvec_1686_paper_image_origin.rs` cells that convert a plotted sheet, mock or written with acadrust, into a temp dir and measure it. It said 1395 before this line moved.
+/// #1687 adds 1: `tests/pvec_1687_cid_truetype_text.rs::a_real_plan_with_cid_truetype_labels_gives_text`, which reads a real plan from the path `LIBVIPRS_1687_PDF` names (it is also `#[ignore]`). It said 1406 before this line moved.
+/// #1691 adds 8: the eight `tests/pvec_1691_plinegen.rs` cells that write a drawing with acadrust and convert it into a temp dir. It said 1407 before this line moved.
+/// #1694 adds 9: the nine `tests/pvec_1694_pattern_fit.rs` cells that write a drawing with acadrust and convert it into a temp dir. It said 1415 before this line moved.
+/// #1695 adds 11: the `tests/pvec_1695_float_noise_z.rs` cells that write a drawing with acadrust and convert it into a temp dir. It said 1424 before this line moved.
+/// #1692 adds 6: the `tests/pvec_1692_ctb_lineweight.rs` cells that write a drawing and convert it into a temp dir. It said 1435 before this line moved.
+/// #1676 adds 14: the `tests/pvec_1676_pmtiles_plot.rs` cells that plot a mock drawing into a temp dir and read the archives back. It said 1441 before this line moved.
+/// #1670 adds 41: the `tests/pvec_1670_plot_pdf.rs` cells that plot a drawing written in memory into a temp dir and read the PDF back, and the owner-only `tests/pvec_1670_owner_layouts.rs`. It said 1455 before this line moved.
+/// #1670 adds 6: the `tests/pvec_1670_plot_defaults.rs` cells that plot a drawing written in memory, with no table, into a temp dir and read the PDF back. It said 1496 before this line moved.
+/// #1670 adds 1: the transparent fill cell of `tests/pvec_1670_plot_defaults.rs`, which plots a drawing written in memory into a temp dir. It said 1502 before this line moved.
+/// #1670 adds 1: the generated-ctb plot cell of `tests/plot_files_1670_defaults.rs`, which plots a drawing written in memory into a temp dir. It said 1503 before this line moved.
+/// #1670 adds 17: the `tests/plot_defaults_1670.rs` cells that store, load and clear the two default files in a temp dir. It said 1504 before this line moved.
+/// #1670 adds 2: the two scratch-file cells of `tests/plot_defaults_1670.rs` (a stale scratch name, threads storing at once). It said 1521 before this line moved.
+/// #1704 adds 11: the `tests/pvec_1704_*.rs` cells that plot a synthetic drawing or a layout set into a temp dir and look at what is on disk. It said 1523 before this line moved.
+/// #1715 adds 8: the `tests/pvec_1715_qpdf_check.rs` cells that write a PDF or a stand-in qpdf into a temp dir. It said 1534 before this line moved.
+/// #1718 adds 16: the `tests/pvec_1718_polyline_width.rs` cells that write a drawing with acadrust and convert a plotted sheet into a temp dir. It said 1542 before this line moved.
+/// #1713 adds 9: the `tests/pvec_1713_*.rs` cells that plot a synthetic drawing, a layout set or PMTiles into a temp dir and look at what is on disk. It said 1558 before this line moved.
+/// #1717 adds 6: the `tests/pvec_1717_arc_sides.rs` cells that plot a drawing written in memory (a polyline with arc sides) into a temp dir and read the PDF back.
+/// #1706 adds 7: the seven `tests/pvec_1706_repeated_vertex.rs` cells that write a drawing with acadrust and plot it into a temp dir (five for #1706, two long-polyline cells for #1720). It said 1573 before this line moved.
+/// #1723 adds 6: the `tests/pvec_1723_default_width.rs` cells that write a drawing with acadrust and plot it into a temp dir. It said 1580 before this line moved.
+/// #1726 adds 4: the four `tests/pvec_1726_plot_budget.rs` cells that plot a synthetic drawing into a temp dir under a counting allocator. It said 1586 before this line moved.
+/// #1705 adds 13: the `tests/pvec_1705_ole2frame.rs` cells that convert or plot a drawing with an OLE2FRAME in a temp dir, the hostile compound file of `tests/pvec_1705_hostile_cfb.rs`, and the owner-only `tests/pvec_1705_owner_ole.rs`. It said 1590 before this line moved.
+/// EPIC D (#1740, hygiene #1769) adds 115: #1738 8 (`plot_files_1738_images`, `pvec_1738_plot_all_layers`), #1745 4, #1746 21 (`plot_files_1746_lookup`, `pvec_1746_references`), #1741 24 (`pvec_1741_xref_dir`, `pvec_1741_xclip`), #1742 12, #1743 9, #1747 7, #1748 10 (`pvec_1748_notes`, `pvec_1748_table`), #1749 10, #1750 7, and 3 in `pvec_1670_plot_pdf`. The cells plot or convert a synthetic drawing, or list a directory, in a temp dir. It said 1603 before this line moved.
+/// #1774 adds 6: the `tests/plot_defaults_1774_dirs.rs` cells, which store and load the xrefs and underlays directory defaults in a temp dir. It said 1718 before this line moved.
+/// #1766 adds 5: the `issue_1749_pin_*` cells of `tests/pvec_1749_proxy.rs`, which plot a drawing written in memory into a temp dir. It said 1724 before this line moved.
+/// #1744 adds 13: the `tests/pvec_1744_fonts.rs` cells that plot a drawing with a fonts directory in a temp dir, and the two `tests/plot_files_1744_fonts.rs` cells that store the fonts default. It said 1729 before this line moved.
+/// #1751 adds 10: the `tests/pvec_1751_shapes.rs` cells that plot a drawing with a shape file in a temp dir. It said 1742 before this line moved.
+/// #1763 adds 9: the `tests/pvec_1763_frame_dimtfill_hatchbg.rs` cells that plot a drawing into a temp dir. It said 1752 before this line moved.
+/// The underlay gaps (#1742) add 11: the `tests/pvec_1742_underlay_gaps.rs` cells that plot a drawing with an underlay directory in a temp dir. It said 1761 before this line moved.
+/// #1776 adds 7: the `tests/pvec_1750_pvec_links.rs` cells that convert a drawing with hyperlinks in a temp dir. It said 1772 before this line moved.
+/// #1777 adds 6: the `tests/pvec_1743_background_marker.rs` cells that convert or plot a drawing with a wipeout in a temp dir. It said 1779 before this line moved.
+/// #1785 adds 15: the `tests/pvec_1785_geodata.rs` cells that convert a drawing with GEODATA into a temp dir. It said 1785 before this line moved.
+/// #1787 adds 5: the `tests/pvec_1787_hyperlinks_default.rs` cells that convert a drawing with hyperlinks, or read the CHANGELOG, in a temp dir. It said 1800 before this line moved.
+/// #1794 adds 5: the `tests/pvec_1794_imageframe.rs` cells that plot a drawing with a picture in a temp dir. It said 1805 before this line moved.
+/// #1795 adds 6: the `tests/pvec_1795_underlay_contrast.rs` cells that plot a drawing with an underlay directory in a temp dir. It said 1810 before this line moved.
+/// #1796 adds 1: the `tests/pvec_1796_plot_scale.rs` cell that plots a layout of the owner's drawing into a temp dir (it skips without the private files). It said 1816 before this line moved.
+/// #1792 adds 2: the `tests/pvec_1792_wipeout_frame_once.rs` cells that plot a drawing with wipeouts in a temp dir. It said 1817 before this line moved.
+/// #1793 adds 3: the `tests/pvec_1793_support_file_caps.rs` cells that plot from a fonts directory in a temp dir or read `src/cad/plot_files.rs`. It said 1819 before this line moved.
+/// #1790 adds 6: the `tests/pvec_1790_shx_width_oblique.rs` cells that plot SHX text from a fonts directory in a temp dir. It said 1822 before this line moved.
+/// #1791 adds 6: the `tests/pvec_1791_linetype_ellipse_spline.rs` cells that plot a shape linetype from a fonts directory in a temp dir. It said 1828 before this line moved.
+/// #1805 adds 2: the `tests/pvec_gate_determinism.rs` cells that convert a fixture into a temp dir and read back its manifest version. It said 1834 before this line moved.
+/// #1806 adds 18: the `tests/pvec_1806_underlay_fills.rs` cells that plot an underlay page from a temp dir or read the fixture files. It said 1836 before this line moved.
+/// The rest of #1742 adds 38: the cells of `tests/pvec_1742_page_clips.rs` (21), `tests/pvec_1742_pattern_fills.rs` (13) and `tests/pvec_1742_geomap_note.rs` (3) that plot or convert a drawing in a temp dir, and the producer version cell of `tests/pvec_1481_classify.rs`. It said 1854 before this line moved.
+/// The second round of #1742 adds 16: the cells of `tests/pvec_1742_page_order.rs` (9), three more in `tests/pvec_1742_page_clips.rs`, two more in `tests/pvec_1742_pattern_fills.rs`, the path reader cell of `tests/pvec_1742_pdf_guard.rs` and the fixture cell of `src/pdf_guard.rs`. It said 1892 before this line moved.
+/// The STB mask colour (#1740) adds 6: the `tests/pvec_1740_stb_mask_colour.rs` cells that plot or convert a drawing in a temp dir. It said 1910 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1916;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {

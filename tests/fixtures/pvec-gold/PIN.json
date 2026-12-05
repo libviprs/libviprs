@@ -1,0 +1,11 @@
+{
+ "corpus_revision": "r3-open",
+ "gold_commit": "a185ad489967d76432990c8bc1688d5b6fafeb9c",
+ "r3_manifest_sha256": "e77e77280a3250ab7ab481dc52719fda81e5ae20fe96ed3fc400a26858efe144",
+ "skipped": [
+  "arch-aecobjects-001",
+  "general-sample-ac1032-001"
+ ],
+ "upstream_manifest_sha256": "5ac9f3c0cd1db9a9a72ef9aed7759f53cf540b1287e8a8ab3658a9d949e20685",
+ "vendored_by": "tools/pvec-gold-vendor.py"
+}

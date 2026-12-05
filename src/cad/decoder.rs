@@ -22,6 +22,40 @@ use crate::cad::{CadError, DecodeReport, Primitive};
 /// `impl Read` flavour to offer. `Path` is kept as its own variant rather than
 /// read into bytes here because a provider given a path may avoid the copy
 /// entirely, and a 200 MB drawing is worth not copying.
+///
+/// # The borrow has to outlive the drawing it opened
+///
+/// [`CadDecoder::open`] ties three lifetimes into one: the decoder's borrow,
+/// the source's borrow, and the [`CadDrawing`] it returns. So whatever a
+/// `CadSource` points at (the buffer behind a `Bytes`, the `Path` itself) has to
+/// stay alive for as long as the drawing does, and a helper that reads a file
+/// into a local and opens it cannot hand the drawing back:
+///
+/// ```compile_fail,E0515
+/// use libviprs::cad::{CadDecoder, CadDrawing, CadError, CadSource};
+///
+/// fn load<'a>(decoder: &'a dyn CadDecoder) -> Result<Box<dyn CadDrawing + 'a>, CadError> {
+///     let bytes = std::fs::read("plan.dwg")?;
+///     decoder.open(CadSource::Bytes(&bytes))
+/// }
+/// ```
+///
+/// A locally built `PathBuf` fails the same way. The fix on the caller's side
+/// is to own the buffer or the path in the scope that also holds the drawing.
+///
+/// The two variants are not equally well served by this. For `Bytes` the
+/// unified lifetime is deliberate: it leaves room for a provider that parses
+/// lazily out of a memory map and keeps reading the buffer after `open`
+/// returns. For `Path` it is conservative: a path is consumed during the call
+/// by construction (a provider reads the file, or hands the path straight to
+/// its library), so nothing about the path needs to outlive `open`, and the
+/// shared lifetime asks of the caller something no provider benefits from.
+///
+/// That is a known cost and not a request to change the signature. The enum is
+/// `#[non_exhaustive]`, so an owning variant (a `PathBuf`, or owned bytes) is
+/// additive and can be added when a caller needs one. If you are about to build
+/// a self-referential holder to keep a buffer beside its drawing, that variant
+/// is the escape hatch, and it is better asked for than worked around.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CadSource<'a> {
@@ -144,12 +178,40 @@ impl Extents {
     }
 
     /// The box's width in drawing units, never negative.
+    ///
+    /// Two finite extremes can still span infinity: the width of
+    /// `Extents::new([-1.7e308, -1.7e308, 1.7e308, 1.7e308])` is `inf`, because
+    /// `3.4e308` is past `f64::MAX`. `inf` is the correct span of that box, so
+    /// the constructor does not clamp it, and `inf` is never negative. What a
+    /// tiler does with a span it cannot represent belongs to the precision
+    /// budget of L1.4 (#1032), not to this type. Anything that divides by this
+    /// should check [`f64::is_finite`] first.
+    ///
+    /// ```
+    /// use libviprs::cad::Extents;
+    ///
+    /// let huge = Extents::new([-1.7e308, -1.7e308, 1.7e308, 1.7e308]).unwrap();
+    /// assert!(huge.width().is_infinite());
+    /// ```
     #[must_use]
     pub fn width(self) -> f64 {
         self.max_x - self.min_x
     }
 
     /// The box's height in drawing units, never negative.
+    ///
+    /// Two finite extremes can still span infinity here as well: the height of
+    /// `Extents::new([-1.7e308, -1.7e308, 1.7e308, 1.7e308])` is `inf`. As for
+    /// [`Extents::width`], that is the correct span and is not clamped, and the
+    /// decision about an unrepresentable span belongs to L1.4's precision
+    /// budget (#1032).
+    ///
+    /// ```
+    /// use libviprs::cad::Extents;
+    ///
+    /// let huge = Extents::new([-1.7e308, -1.7e308, 1.7e308, 1.7e308]).unwrap();
+    /// assert!(huge.height().is_infinite());
+    /// ```
     #[must_use]
     pub fn height(self) -> f64 {
         self.max_y - self.min_y
@@ -306,11 +368,73 @@ pub trait CadDecoder {
 /// exactly that and no more. A trait that claimed `Send + Sync` here would be
 /// a lie the tiler builds on, and the tiler cannot check it.
 ///
-/// [`CadDrawing::decode`] takes `&self` rather than `&mut self`, which is safe
-/// *because* the trait is not `Sync`: two threads cannot hold a shared
-/// reference to one handle, so there is no overlapping call to rule out, and a
-/// caller holding the drawing can still list its views while decoding is not
-/// in flight.
+/// [`CadDrawing::decode`] takes `&self` rather than `&mut self`, and `!Sync`
+/// is only half of why that is workable. It rules out *concurrent* overlap:
+/// two threads cannot hold a shared reference to one handle. It does not rule
+/// out *re-entrant* overlap on one thread, because the sink `decode` is handed
+/// is arbitrary code and may itself hold a `&dyn CadDrawing`. The example below
+/// compiles, with no `unsafe`:
+///
+/// ```
+/// use libviprs::cad::{CadDrawing, CadError, CadView, DecodeReport, Primitive, PrimitiveSink};
+///
+/// struct Drawing;
+///
+/// impl CadDrawing for Drawing {
+///     fn views(&self) -> Result<Vec<CadView>, CadError> {
+///         Ok(Vec::new())
+///     }
+///
+///     fn decode(
+///         &self,
+///         _view: u32,
+///         sink: &mut dyn PrimitiveSink,
+///         _report: &mut DecodeReport,
+///     ) -> Result<(), CadError> {
+///         sink.primitive(libviprs::cad::Line::new([0.0; 3], [1.0, 0.0, 0.0])?.into())
+///     }
+/// }
+///
+/// /// A sink holding the drawing that feeds it, and calling back into it.
+/// struct Reentrant<'a> {
+///     drawing: &'a dyn CadDrawing,
+///     depth: u32,
+///     deepest: u32,
+/// }
+///
+/// impl PrimitiveSink for Reentrant<'_> {
+///     fn primitive(&mut self, _primitive: Primitive) -> Result<(), CadError> {
+///         self.deepest = self.deepest.max(self.depth);
+///         if self.depth < 2 {
+///             let mut inner = Reentrant {
+///                 drawing: self.drawing,
+///                 depth: self.depth + 1,
+///                 deepest: 0,
+///             };
+///             self.drawing.decode(0, &mut inner, &mut DecodeReport::new())?;
+///             self.deepest = self.deepest.max(inner.deepest);
+///         }
+///         Ok(())
+///     }
+/// }
+///
+/// let drawing = Drawing;
+/// let mut sink = Reentrant { drawing: &drawing, depth: 0, deepest: 0 };
+/// drawing.decode(0, &mut sink, &mut DecodeReport::new())?;
+/// assert_eq!(sink.deepest, 2, "two levels of nesting, and nothing stopped it");
+/// # Ok::<(), CadError>(())
+/// ```
+///
+/// So the type system does not forbid it, and the contract has to. **A sink
+/// must not call back into the drawing it is being fed by**: not
+/// [`CadDrawing::decode`], and not [`CadDrawing::views`] while a decode is in
+/// flight. An implementation is entitled to hold its single, non-re-entrant
+/// provider handle behind a `RefCell` or to rely on there being no overlapping
+/// call, so a sink that breaks the rule may get a panic or a
+/// [`CadError::Provider`] back. It is never undefined behaviour (nothing here is
+/// `unsafe`), and the rule costs a sink nothing it could legitimately want:
+/// anything it needs from the drawing, it can read before or after the decode.
+/// A caller holding the drawing outside a decode can still list its views.
 ///
 /// Parallelism in this pipeline lives above the decoder, per tile, over
 /// primitives that have already been collected.
@@ -398,6 +522,13 @@ pub trait CadDrawing {
 /// Both paths are real: a streaming decoder calls `primitive` per shape, a
 /// batching one calls `primitives` per buffer refill, and neither has to know
 /// which kind of sink it has.
+///
+/// # A sink must not call back into the drawing
+///
+/// While a [`CadDrawing::decode`] is feeding a sink, that sink must not call
+/// `decode` or `views` on the same drawing. `!Sync` does not prevent it (a sink
+/// can hold a `&dyn CadDrawing`), so it is an obligation on the implementor, and
+/// [`CadDrawing`] says what a provider may do when it is broken.
 pub trait PrimitiveSink {
     /// Takes one primitive.
     ///
@@ -1029,44 +1160,88 @@ mod tests {
     }
 
     /// A `&mut` to a sink and a boxed sink are both sinks, so
-    /// `&mut dyn PrimitiveSink` can be passed on.
+    /// `&mut dyn PrimitiveSink` can be passed on, and each forwards all three
+    /// methods.
+    ///
+    /// `primitives` is the one a wrapper can lose without anything going red:
+    /// the default implementation is correct, just slower, so a wrapper that
+    /// dropped its override would still deliver every primitive. A sink that
+    /// batches (a feature-block writer is the stated motivation) would then
+    /// quietly degrade to one call per primitive. So the counters tell the
+    /// paths apart: a wrapper without the override leaves `batches` at 0 and
+    /// `singles` at 4.
     #[test]
     fn a_borrowed_and_a_boxed_sink_forward_every_method() {
+        fn line() -> Result<Primitive, CadError> {
+            Ok(Line::new([0.0; 3], [1.0, 0.0, 0.0])?.into())
+        }
+
         fn drive(sink: &mut dyn PrimitiveSink) -> Result<(), CadError> {
-            sink.primitive(Line::new([0.0; 3], [1.0, 0.0, 0.0])?.into())?;
+            sink.primitive(line()?)?;
+            let mut batch = vec![line()?, line()?, line()?].into_iter();
+            sink.primitives(&mut batch)?;
             sink.finish()
         }
 
-        struct Tally(Rc<RefCell<(usize, usize)>>);
+        #[derive(Default, Debug, PartialEq, Eq)]
+        struct Counts {
+            singles: usize,
+            batches: usize,
+            batched: usize,
+            finishes: usize,
+        }
+
+        struct Tally(Rc<RefCell<Counts>>);
 
         impl PrimitiveSink for Tally {
             fn primitive(&mut self, _primitive: Primitive) -> Result<(), CadError> {
-                self.0.borrow_mut().0 += 1;
+                self.0.borrow_mut().singles += 1;
+                Ok(())
+            }
+
+            fn primitives(
+                &mut self,
+                batch: &mut dyn Iterator<Item = Primitive>,
+            ) -> Result<(), CadError> {
+                let mut counts = self.0.borrow_mut();
+                counts.batches += 1;
+                counts.batched += batch.count();
                 Ok(())
             }
 
             fn finish(&mut self) -> Result<(), CadError> {
-                self.0.borrow_mut().1 += 1;
+                self.0.borrow_mut().finishes += 1;
                 Ok(())
             }
         }
 
-        let shared = Rc::new(RefCell::new((0, 0)));
+        let expected = Counts {
+            singles: 1,
+            batches: 1,
+            batched: 3,
+            finishes: 1,
+        };
 
         // Through the `&mut T` impl: `&mut &mut Tally` is what coerces.
-        let mut owned = Tally(Rc::clone(&shared));
+        let through_a_borrow = Rc::new(RefCell::new(Counts::default()));
+        let mut owned = Tally(Rc::clone(&through_a_borrow));
         let mut borrowed: &mut Tally = &mut owned;
         drive(&mut borrowed).unwrap();
+        assert_eq!(
+            *through_a_borrow.borrow(),
+            expected,
+            "`&mut T` has to forward `primitive`, `primitives` and `finish`; a \
+             dropped `primitives` override reads as batches 0 and singles 4"
+        );
 
         // And through the `Box<T>` impl.
-        let mut boxed: Box<Tally> = Box::new(Tally(Rc::clone(&shared)));
+        let through_a_box = Rc::new(RefCell::new(Counts::default()));
+        let mut boxed: Box<Tally> = Box::new(Tally(Rc::clone(&through_a_box)));
         drive(&mut boxed).unwrap();
-
         assert_eq!(
-            *shared.borrow(),
-            (2, 2),
-            "both wrappers have to forward both methods; a wrapper that \
-             dropped `finish` would leave the second number at 1"
+            *through_a_box.borrow(),
+            expected,
+            "`Box<T>` has to forward all three as well"
         );
     }
 
@@ -1092,11 +1267,18 @@ mod tests {
     /// `Model`, which would silently tile the wrong thing.
     #[test]
     fn an_unknown_view_kind_is_not_read_as_model_space() {
-        let view = CadView::new(3, 77, [0.0, 0.0, 1.0, 1.0], 0, "something later");
+        // A non-zero count, because a count asserted against a view built with
+        // zero holds against any constant. The inverted box is the one an empty
+        // view reports, and it is what separates `raw_extents` (the four numbers
+        // as given) from `extents` (the rule applied).
+        let inverted = [1e20, 1e20, -1e20, -1e20];
+        let view = CadView::new(3, 77, inverted, 4096, "something later");
         assert_eq!(view.kind(), ViewKind::Unknown);
         assert_eq!(view.raw_kind(), 77);
         assert_eq!(view.index(), 3);
         assert_eq!(view.name(), "something later");
-        assert_eq!(view.entity_count(), 0);
+        assert_eq!(view.entity_count(), 4096);
+        assert_eq!(view.raw_extents(), inverted);
+        assert_eq!(view.extents(), None);
     }
 }

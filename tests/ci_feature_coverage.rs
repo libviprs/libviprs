@@ -225,6 +225,102 @@ const EXPECTED: &[(&str, Coverage)] = &[
         ),
     ),
     (
+        "dwg-acadrust",
+        cov(
+            true,
+            true,
+            true,
+            "gates src/pvec/dwg_acadrust.rs, the AcadrustProvider of issue \
+             #1072, and tests/pvec_provider_acadrust.rs, 14 tests; adds 10 \
+             crates (acadrust and its pure-Rust tail), the acadrust fork \
+             declaring no rust-version",
+        ),
+    ),
+    (
+        "pvec-normalized",
+        cov(
+            true,
+            true,
+            true,
+            "gates src/pvec/normalized.rs, Normalized2DGeometry of issue \
+             #1095, and tests/pvec_1095_normalized_geometry.rs, 17 tests, and \
+             src/pvec/provenance.rs, the provenance side store of issue \
+             #1096, and tests/pvec_1096_provenance.rs, 12 tests, and \
+             src/pvec/flatten.rs, the block flattening of issue #1075, and \
+             tests/pvec_block_flatten.rs, 24 tests, and \
+             src/pvec/dwg_basic.rs, the basic entity extraction of issue \
+             #1073, and tests/pvec_dwg_basic.rs, 39 tests, and \
+             src/pvec/pdf_bezier.rs, the PDF segment to PVec mapping of issue \
+             #1081, and tests/pvec_pdf_bezier.rs, 15 tests, and \
+             src/pvec/dump.rs, the inspection dump of issue #1103, and \
+             tests/pvec_1103_normalized_dump.rs, 11 tests, and \
+             src/pvec/mapping.rs, the normalized to PVec mapping table of \
+             issue #1089, and tests/pvec_1089_mapping.rs, 16 tests; \
+             adds 2 crates (pvec-geometry and pvec-numeric, git \
+             dependencies declaring rust-version 1.85)",
+        ),
+    ),
+    (
+        "pvec-spline",
+        cov(
+            true,
+            true,
+            true,
+            "gates src/pvec/dwg_spline.rs, exact B-spline extraction of issue \
+             #1074, and tests/pvec_dwg_spline_structural.rs, 16 tests (17 with \
+             `dwg-acadrust`); adds 2 crates (pvec-numeric and pvec-geometry, \
+             git dependencies declaring rust-version 1.85)",
+        ),
+    ),
+    (
+        "pvec-raster",
+        cov(
+            true,
+            true,
+            true,
+            "gates src/raster_pvec/container.rs, the hand-off of a raster pyramid \
+             to PVec's writer (issue #1328), and tests/pvec_1328_raster_container.rs, \
+             4 tests; adds the PVec facade and the pvec crates under it (git \
+             dependencies, pure Rust, declaring rust-version 1.85)",
+        ),
+    ),
+    (
+        "pvec-convert",
+        cov(
+            true,
+            true,
+            true,
+            "gates src/pvec_convert.rs, the conversion API (issue #1048), and \
+             tests/pvec_1413_convert.rs; adds nothing beyond `pvec-write` and \
+             `dwg-acadrust` (git dependencies, pure Rust)",
+        ),
+    ),
+    (
+        "pvec-raster-thumbnail",
+        cov(
+            true,
+            false,
+            true,
+            "gates src/pvec/thumbnail.rs, the PNG thumbnail of a converted sheet \
+             (issue #1629), the thumbnail arms of src/pvec_convert.rs and \
+             tests/pvec_1629_thumbnail.rs; adds nothing beyond `pvec-convert` and \
+             `svg`, so it takes the lint and Test cells and no MSRV cell of its own",
+        ),
+    ),
+    (
+        "pvec-write",
+        cov(
+            true,
+            true,
+            true,
+            "gates src/pvec/writer.rs, the one funnel that writes geometry into a \
+             PVec artifact (issue #1314), src/pvec/publish.rs, the atomic publish of \
+             the artifact and its report, and tests/pvec_1314_writer_funnel.rs and \
+             tests/pvec_1314_publish.rs, 25 tests; adds nothing beyond `pvec-normalized` \
+             and `pvec-raster` (the PVec facade, a git dependency, pure Rust)",
+        ),
+    ),
+    (
         "serde",
         cov(
             true,
@@ -249,6 +345,24 @@ const EXPECTED: &[(&str, Coverage)] = &[
         ),
     ),
     (
+        "dwg-acadsharp",
+        cov(
+            true,
+            false,
+            false,
+            "gates `cad::acadsharp::AcadSharpDecoder` (issue #1030), which \
+             compiles without the native NativeAOT archive, so the lint job \
+             type-checks the adapter everywhere. The Test job runs only \
+             `cargo test --features dwg-acadsharp --test \
+             cad_1030_acadsharp_decoder`, not the bare cell this table \
+             means by `test`: without the pinned libviprs-dep archive the \
+             native tests skip, so a whole-suite run would repeat the default \
+             suite for nothing. No MSRV cell: the feature adds one crate, \
+             `acadsharp-rs`, and it declares a rust-version (measured with \
+             `cargo metadata` over the resolve graph)",
+        ),
+    ),
+    (
         "jp2k",
         cov(
             true,
@@ -258,14 +372,26 @@ const EXPECTED: &[(&str, Coverage)] = &[
              `openjpeg2-pure-rs` 0.1.1, which declares no rust-version",
         ),
     ),
+    (
+        "jbig2",
+        cov(
+            true,
+            true,
+            true,
+            "gates src/pvec/pdf_filters/jbig2.rs, the JBIG2Decode filter of PDF image \
+             streams (issue #1365), and the decoding half of \
+             tests/pvec_1365_pdf_jbig2.rs, 17 tests; adds `hayro-jbig2` and \
+             `hayro-ccitt`, both `forbid(unsafe_code)`",
+        ),
+    ),
 ];
 
 /// The feature names declared in `Cargo.toml`'s `[features]` table, in
 /// declaration order, with `default` dropped.
 ///
-/// `default = []` is the empty set rather than a feature with code behind it,
-/// and giving it a row would mean asserting cells for the jobs that already run
-/// bare.
+/// `default` is a list of other features (`dwg-acadrust`) rather than a feature with
+/// code behind it, and giving it a row would mean asserting cells for the jobs that
+/// already run bare.
 fn declared_features() -> Vec<&'static str> {
     let mut out = Vec::new();
     let mut inside = false;
