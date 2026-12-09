@@ -1235,6 +1235,16 @@ annotated   fs-detected  tests/pyramid_migrate.rs::the_directory_entry_point_mig
 annotated   fs-detected  tests/pyramid_migrate.rs::the_distinct_golden_comes_back_at_the_ids_and_bytes_it_arrived_with
 annotated   fs-detected  tests/pyramid_migrate.rs::the_same_tree_migrates_differently_under_a_guessed_layout
 annotated   fs-detected  tests/radiance_ported_surface.rs::encode_and_save_round_trip_from_outside_the_crate
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::a_failed_step_with_no_test_name_stays_red
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::a_rerun_that_ran_no_test_does_not_count_as_passing
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::a_step_that_passed_reruns_nothing
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::failed_tests_are_rerun_one_at_a_time_by_exact_name
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::failing_twice_is_real_and_fails_while_passing_alone_is_listed_and_does_not
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::more_failures_than_the_cap_is_a_broken_run_not_load
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::names_come_through_colour_codes_and_should_panic_suffixes
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::only_flaky_tests_leave_the_run_green_with_their_names_listed
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::the_summary_file_gets_the_two_lists
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::the_tee_shell_keeps_the_exit_code_and_writes_the_log
 annotated   fs-detected  tests/sample_kind_spine.rs::a_byte_width_is_never_compared_outside_the_named_countdown
 annotated   fs-detected  tests/save_route_coverage.rs::csv_and_mat_route_through_both_dispatches_to_the_same_bytes
 annotated   fs-detected  tests/save_route_coverage.rs::every_dispatch_arm_is_claimed_by_a_writer

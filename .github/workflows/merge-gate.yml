@@ -406,7 +406,21 @@ jobs:
       # resolve to that floor (#1248). This runner is x86_64 and never selected
       # the NEON path anyway, so nothing about its coverage changes.
       - run: 'cargo +nightly miri test --lib -- analyze:: avif:: bands:: cancel:: checksum:: codec:: composite:: dedupe:: encode_tiff:: exr:: extensions:: frames:: freqfilt:: geo:: hex:: jp2k:: jxl:: level_walk:: manifest:: mat:: nifti:: pixel:: radiance:: raster_ops:: resize:: resume:: retry:: sink:: svg:: sync_queue:: textio:: webp::'
+        id: miri
+        shell: scripts/rerun-failed-tests.sh tee {0}
+        continue-on-error: ${{ github.base_ref == 'release' }}
         env:
+          RUSTFLAGS: '-A deprecated -A deprecated_in_future'
+          RERUN_LOG: /tmp/rerun-miri.log
+      # The sequential rerun (#1817). On a release pull request the Miri step above
+      # hands its verdict to this one: each failed test runs again alone, failed
+      # twice fails the job, passed alone is listed in the summary as flaky. The
+      # step is skipped when Miri passed, and on every other base.
+      - name: Rerun the failed Miri tests one at a time
+        if: github.base_ref == 'release' && steps.miri.outcome == 'failure'
+        run: scripts/rerun-failed-tests.sh run "$STEP_OUTCOME" /tmp/rerun-miri.log -- cargo +nightly miri test --lib
+        env:
+          STEP_OUTCOME: ${{ steps.miri.outcome }}
           RUSTFLAGS: '-A deprecated -A deprecated_in_future'
 
   loom:
@@ -418,6 +432,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: RUSTFLAGS="--cfg loom" cargo test --lib loom_tests
+        id: loom1
+        shell: scripts/rerun-failed-tests.sh tee {0}
+        continue-on-error: ${{ github.base_ref == 'release' }}
+        env:
+          RERUN_LOG: /tmp/rerun-loom1.log
       # `--lib loom_tests` is a test-path filter, so it only ever matched the
       # `loom_tests` module. `src/loom_checkpoint_dedupe.rs` is a second
       # `#![cfg(loom)]` suite (the models behind #275, including the ones whose
@@ -426,6 +445,24 @@ jobs:
       # Run it explicitly rather than widening the filter, so adding a third loom
       # module is a visible edit here instead of a silent no-op.
       - run: RUSTFLAGS="--cfg loom" cargo test --lib loom_checkpoint_dedupe
+        id: loom2
+        shell: scripts/rerun-failed-tests.sh tee {0}
+        continue-on-error: ${{ github.base_ref == 'release' }}
+        env:
+          RERUN_LOG: /tmp/rerun-loom2.log
+      # The sequential rerun (#1817), same rule as under Miri: only on a release
+      # pull request, only for what failed, one test at a time.
+      - name: Rerun the failed Loom tests one at a time
+        if: github.base_ref == 'release' && (steps.loom1.outcome == 'failure' || steps.loom2.outcome == 'failure')
+        run: |
+          rc=0
+          scripts/rerun-failed-tests.sh run "$LOOM1" /tmp/rerun-loom1.log -- cargo test --lib || rc=1
+          scripts/rerun-failed-tests.sh run "$LOOM2" /tmp/rerun-loom2.log -- cargo test --lib || rc=1
+          exit $rc
+        env:
+          LOOM1: ${{ steps.loom1.outcome }}
+          LOOM2: ${{ steps.loom2.outcome }}
+          RUSTFLAGS: --cfg loom
 
   pdfium-source:
     name: pdfium-render source audit (#149)

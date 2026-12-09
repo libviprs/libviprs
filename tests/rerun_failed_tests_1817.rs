@@ -70,6 +70,7 @@ fn text(o: &Output) -> String {
 const TWO_RED: &str = "running 5 tests\ntest a::passes ... ok\ntest a::shaky ... FAILED\ntest b::broken ... FAILED\n\nfailures:\n    a::shaky\n    b::broken\n";
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn a_step_that_passed_reruns_nothing() {
     let dir = scratch("passed");
     let (o, calls) = rerun(&dir, "success", TWO_RED, &[]);
@@ -78,6 +79,7 @@ fn a_step_that_passed_reruns_nothing() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn failed_tests_are_rerun_one_at_a_time_by_exact_name() {
     let dir = scratch("one-at-a-time");
     let (o, calls) = rerun(&dir, "failure", TWO_RED, &[("FAKE_FLAKY", "a::shaky"), ("FAKE_REAL", "b::broken")]);
@@ -94,6 +96,7 @@ fn failed_tests_are_rerun_one_at_a_time_by_exact_name() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn failing_twice_is_real_and_fails_while_passing_alone_is_listed_and_does_not() {
     let dir = scratch("verdict");
     let (o, _) = rerun(&dir, "failure", TWO_RED, &[("FAKE_FLAKY", "a::shaky"), ("FAKE_REAL", "b::broken")]);
@@ -104,6 +107,7 @@ fn failing_twice_is_real_and_fails_while_passing_alone_is_listed_and_does_not() 
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn only_flaky_tests_leave_the_run_green_with_their_names_listed() {
     let dir = scratch("flaky-only");
     let (o, _) = rerun(&dir, "failure", TWO_RED, &[("FAKE_FLAKY", "a::shaky b::broken")]);
@@ -114,6 +118,7 @@ fn only_flaky_tests_leave_the_run_green_with_their_names_listed() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn names_come_through_colour_codes_and_should_panic_suffixes() {
     let dir = scratch("parse");
     let log = "test \u{1b}[0mc::coloured ... \u{1b}[31mFAILED\u{1b}[0m\ntest d::panics - should panic ... FAILED\n";
@@ -125,6 +130,7 @@ fn names_come_through_colour_codes_and_should_panic_suffixes() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn a_failed_step_with_no_test_name_stays_red() {
     let dir = scratch("no-names");
     let (o, calls) = rerun(&dir, "failure", "error[E0432]: unresolved import\n", &[]);
@@ -134,6 +140,7 @@ fn a_failed_step_with_no_test_name_stays_red() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn a_rerun_that_ran_no_test_does_not_count_as_passing() {
     let dir = scratch("zero");
     let (o, calls) = rerun(&dir, "failure", "test x::y ... FAILED\n", &[("FAKE_ZERO", "x::y")]);
@@ -143,6 +150,7 @@ fn a_rerun_that_ran_no_test_does_not_count_as_passing() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn more_failures_than_the_cap_is_a_broken_run_not_load() {
     let dir = scratch("cap");
     let log: String = (0..4).map(|i| format!("test m::t{i} ... FAILED\n")).collect();
@@ -153,6 +161,7 @@ fn more_failures_than_the_cap_is_a_broken_run_not_load() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn the_summary_file_gets_the_two_lists() {
     let dir = scratch("summary");
     let summary = dir.join("summary.md");
@@ -168,6 +177,7 @@ fn the_summary_file_gets_the_two_lists() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // spawns a process, which Miri supports on no target (#714)
 fn the_tee_shell_keeps_the_exit_code_and_writes_the_log() {
     let dir = scratch("tee");
     let body = dir.join("body.sh");

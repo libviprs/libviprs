@@ -487,7 +487,8 @@ const EXPECTED_SRC_MODULES: usize = 32;
 /// #1515 adds 1: `tests/pvec_bounded_memory_bench.rs::bounded_memory_stages_bench`, which runs its children. It said 58 before this line moved.
 /// #1670 adds 2: the two `tests/pvec_1670_owner_layouts.rs` cells, which run `tools/plot_recall.py` (and are inert without the owner's files). It said 59 before this line moved.
 /// #1745 and #1746 add 2: `tests/fixtures_1745_attachments.rs::generator_is_reproducible`, which runs the generator twice, and `tests/plot_files_1746_lookup.rs::fifo_or_directory_is_unsafe`, which makes a fifo. It said 62 before this line moved (#1769).
-const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 64;
+/// #1817 adds 10: the `tests/rerun_failed_tests_1817.rs` cells that run `scripts/rerun-failed-tests.sh` under bash with a fake `cargo`. It said 64 before this line moved.
+const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 74;
 
 /// The filesystem-touching tests still allowed to run under Miri, and so still
 /// allowed to end the whole run on their first syscall.
@@ -970,7 +971,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// The rest of #1742 adds 38: the cells of `tests/pvec_1742_page_clips.rs` (21), `tests/pvec_1742_pattern_fills.rs` (13) and `tests/pvec_1742_geomap_note.rs` (3) that plot or convert a drawing in a temp dir, and the producer version cell of `tests/pvec_1481_classify.rs`. It said 1854 before this line moved.
 /// The second round of #1742 adds 16: the cells of `tests/pvec_1742_page_order.rs` (9), three more in `tests/pvec_1742_page_clips.rs`, two more in `tests/pvec_1742_pattern_fills.rs`, the path reader cell of `tests/pvec_1742_pdf_guard.rs` and the fixture cell of `src/pdf_guard.rs`. It said 1892 before this line moved.
 /// The STB mask colour (#1740) adds 6: the `tests/pvec_1740_stb_mask_colour.rs` cells that plot or convert a drawing in a temp dir. It said 1910 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1916;
+/// #1817 adds 10: the same ten `tests/rerun_failed_tests_1817.rs` cells, each writing a fake `cargo` and a log to a scratch directory. It said 1916 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1926;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {
