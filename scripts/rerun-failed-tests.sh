@@ -34,6 +34,26 @@ if [ -z "$names" ]; then
   echo "rerun: the step failed but its log has no failed test name (a compile error, a crash or a timeout), so there is nothing to rerun"
   exit 1
 fi
+# A failure that no test name stands for is not rerun, whatever else failed beside it (#1817: cargo 1.100 in a
+# container). A test binary that died on its own (a signal, an abort, an exit of its own, Miri stopping on undefined
+# behaviour) prints "process didn't exit successfully: ... (<status>)" and never reports its later tests; a plain test
+# failure prints no such line, and older cargo prints it with "(exit status: 101)", which is allowed. Every FAILED line
+# also has to be counted by libtest's own "test result: FAILED. <n> passed; <m> failed" lines, so a binary cut off by a
+# timeout or a kill after printing a FAILED line does not pass for a finished one.
+clean=$(sed $'s/\x1b\\[[0-9;]*m//g' "$log" 2>/dev/null)
+# Collected into a variable, not tested with grep -q: under pipefail an early-exiting grep -q can SIGPIPE its writer and
+# turn a match into a failed pipeline, which here would read as "no binary died".
+dead=$(grep -E "process didn't exit successfully: " <<<"$clean" | grep -vE '\(exit status: 101\)[[:space:]]*$' || true)
+if [ -n "$dead" ]; then
+  echo "rerun: a test binary died without reporting all its tests (a signal, an abort or an exit of its own), so the failed names do not cover the failure and nothing is rerun"
+  exit 1
+fi
+fails=$(printf '%s\n' "$clean" | grep -cE '^test .* \.\.\. FAILED$')
+reported=$(printf '%s\n' "$clean" | sed -n 's/^test result: FAILED\. [0-9]* passed; \([0-9]*\) failed.*/\1/p' | awk '{ s += $1 } END { print s + 0 }')
+if [ "$fails" != "$reported" ]; then
+  echo "rerun: the log has $fails FAILED line(s) but libtest's results count $reported failed, so a binary did not finish and nothing is rerun"
+  exit 1
+fi
 count=$(printf '%s\n' "$names" | wc -l | tr -d ' ')
 if [ "$count" -gt "$max" ]; then
   echo "rerun: $count tests failed, more than $max: that is a broken run, not load, and it is not rerun"
@@ -45,7 +65,7 @@ while IFS= read -r name; do
   echo "rerun: $name"
   out=$("$@" -- --exact "$name" --test-threads=1 2>&1); rc=$?
   printf '%s\n' "$out" | tail -n 5
-  if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q 'test result: ok\. [1-9][0-9]* passed'; then flaky+=("$name")
+  if [ $rc -eq 0 ] && grep -q 'test result: ok\. [1-9][0-9]* passed' <<<"$out"; then flaky+=("$name")
   elif [ $rc -eq 0 ]; then open+=("$name")
   else real+=("$name"); fi
 done <<< "$names"

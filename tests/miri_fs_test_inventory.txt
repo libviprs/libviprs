@@ -1235,6 +1235,7 @@ annotated   fs-detected  tests/pyramid_migrate.rs::the_directory_entry_point_mig
 annotated   fs-detected  tests/pyramid_migrate.rs::the_distinct_golden_comes_back_at_the_ids_and_bytes_it_arrived_with
 annotated   fs-detected  tests/pyramid_migrate.rs::the_same_tree_migrates_differently_under_a_guessed_layout
 annotated   fs-detected  tests/radiance_ported_surface.rs::encode_and_save_round_trip_from_outside_the_crate
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::a_crashed_or_cut_off_binary_is_not_rerun
 annotated   fs-detected  tests/rerun_failed_tests_1817.rs::a_failed_step_with_no_test_name_stays_red
 annotated   fs-detected  tests/rerun_failed_tests_1817.rs::a_rerun_that_ran_no_test_does_not_count_as_passing
 annotated   fs-detected  tests/rerun_failed_tests_1817.rs::a_step_that_passed_reruns_nothing
