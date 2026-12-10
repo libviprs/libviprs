@@ -2161,3 +2161,12 @@ annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_an_stb_p
 annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_a_monochrome_plot_still_whitens_a_coloured_mtext_mask
 annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_a_monochrome_plot_still_whitens_a_hatch_background
 annotated   fs-detected  tests/pvec_1740_stb_mask_colour.rs::issue_1740_a_pvec_with_no_table_keeps_mask_and_hatch_background_colours
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_a_failed_step_with_no_test_name_fails_the_run
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_a_green_run_reruns_nothing
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_a_rerun_that_runs_no_test_is_not_flaky
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_a_step_that_crashed_after_a_failure_fails_the_run
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_a_test_that_fails_twice_fails_the_run
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_a_test_that_passes_alone_is_listed_as_flaky_and_does_not_fail
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_capture_tees_a_step_and_keeps_its_exit_status
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_merge_gate_captures_miri_and_loom_and_reruns_on_release_only
+annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_the_miri_command_keeps_its_toolchain_and_subcommand
