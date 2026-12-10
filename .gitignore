@@ -1,5 +1,7 @@
 # Rust / Cargo
 /target/
+# Test step output the Merge Gate reruns from (scripts/rerun-failed-tests.sh, #1817)
+/.merge-gate-logs/
 **/*.rs.bk
 Cargo.lock
 

@@ -239,13 +239,17 @@ fn steps(job: &str) -> Vec<Vec<&'static str>> {
 #[test]
 fn issue_1817_merge_gate_captures_miri_and_loom_and_reruns_on_release_only() {
     for (job, marker, log) in [
-        ("miri", "miri test", "target/merge-gate/miri.log"),
-        ("loom", "--cfg loom", "target/merge-gate/loom.log"),
+        ("miri", "miri test", ".merge-gate-logs/miri.log"),
+        ("loom", "--cfg loom", ".merge-gate-logs/loom.log"),
     ] {
         let steps = steps(job);
         let tested: Vec<_> = steps
             .iter()
-            .filter(|s| s.iter().any(|l| l.starts_with("run:") && l.contains(marker)))
+            .filter(|s| {
+                s.iter().any(|l| {
+                    l.starts_with("run:") && l.contains(marker) && !l.contains("rerun-failed-tests.sh")
+                })
+            })
             .collect();
         assert!(!tested.is_empty(), "{job}: no test step");
         let capture = format!("shell: bash scripts/rerun-failed-tests.sh --capture {log} {{0}}");
