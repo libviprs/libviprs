@@ -41,7 +41,7 @@ the pin with the policy PVec exports, so a change of PVec's policy is a red test
 `tests/common/pvec_gold.rs`.
 
 **5. The provider compatibility range.** The default provider is `acadrust`, at revision
-`61bfc1c6ed6b9284f64df1b682ac29dab4082c80`, and it takes DWG versions AC1014 to AC1032. A drawing below AC1014 is
+`6952c28dfc34996ac4d16adbfd56f80799005d24`, and it takes DWG versions AC1014 to AC1032. A drawing below AC1014 is
 refused at conversion start. `docs/pvec-version-compatibility.md` has the table.
 
 ## The baselines it was frozen against
