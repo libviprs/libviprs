@@ -524,9 +524,9 @@ fn issue_1658_multileader_text_sits_at_its_attachment_point() {
     )))
     .unwrap();
     for (text, x, at) in [
-        ("Left", 10.0, TextAttachmentPointType::Left),
-        ("Middle", 60.0, TextAttachmentPointType::Center),
-        ("Right", 120.0, TextAttachmentPointType::Right),
+        ("Left", 10.0, TextAttachmentPointType::TopLeft),
+        ("Middle", 60.0, TextAttachmentPointType::TopCenter),
+        ("Right", 120.0, TextAttachmentPointType::TopRight),
     ] {
         let mut m = MultiLeader::with_text(
             text,
@@ -564,6 +564,66 @@ fn issue_1658_multileader_text_sits_at_its_attachment_point() {
         (middle.x + middle.advance / 2.0 - 60.0).abs() < 1e-6,
         "{}",
         middle.x
+    );
+    assert!(
+        (right.x + right.advance - 120.0).abs() < 1e-6,
+        "{}",
+        right.x
+    );
+}
+
+/// acadrust 0.6.9 (libviprs#1820) reads a MULTILEADER's attachment as the full MTEXT range, so the
+/// text location sits at the row and column it names, the way an MTEXT's insertion point does.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1820_multileader_middle_and_bottom_rows_anchor_by_row_and_column() {
+    let mut doc = CadDocument::new();
+    doc.add_entity(EntityType::Line(Line::from_points(
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(200.0, 0.0, 0.0),
+    )))
+    .unwrap();
+    for (text, x, at) in [
+        ("MidLeft", 10.0, TextAttachmentPointType::MiddleLeft),
+        ("BotCentre", 60.0, TextAttachmentPointType::BottomCenter),
+        ("MidRight", 120.0, TextAttachmentPointType::MiddleRight),
+    ] {
+        let mut m = MultiLeader::with_text(
+            text,
+            Vector3::new(x, 20.0, 0.0),
+            vec![Vector3::new(x - 5.0, 10.0, 0.0)],
+        );
+        m.context.text_height = 2.5;
+        m.context.text_attachment_point = at;
+        m.context.text_direction = Vector3::new(1.0, 0.0, 0.0);
+        m.context.text_normal = Vector3::new(0.0, 0.0, 1.0);
+        m.text_attachment_point = at;
+        doc.add_entity(EntityType::MultiLeader(Box::new(m)))
+            .unwrap();
+    }
+    let bytes = DwgWriter::write_to_vec(&doc).unwrap();
+    let run = convert("mleader-attach-1820", &bytes, true, false);
+    let one = |t: &str| {
+        let found: Vec<_> = run.records.iter().filter(|r| r.text == t).collect();
+        assert_eq!(found.len(), 1, "one {t:?} in {:?}", texts(&run));
+        found[0]
+    };
+    let (left, centre, right) = (one("MidLeft"), one("BotCentre"), one("MidRight"));
+    // A top row puts the baseline one height under the location (20 - 2.5, the #1658 test). The
+    // middle row sits lower than that and still under the location, the bottom row puts the
+    // descenders on it, so its baseline is above it.
+    assert!((left.y - right.y).abs() < 1e-9, "{} {}", left.y, right.y);
+    assert!(left.y > 20.0 - 2.5 + 1e-6 && left.y < 20.0, "middle baseline {}", left.y);
+    assert!(
+        centre.y > left.y && centre.y >= 20.0 - 1e-9,
+        "bottom baseline {}",
+        centre.y
+    );
+    assert!((left.x - 10.0).abs() < 1e-6, "{}", left.x);
+    assert!(
+        (centre.x + centre.advance / 2.0 - 60.0).abs() < 1e-6,
+        "{}",
+        centre.x
     );
     assert!(
         (right.x + right.advance - 120.0).abs() < 1e-6,

@@ -5,7 +5,7 @@
  "capabilities_written": [5, 6, 7, 8, 9, 10, 11, 12],
  "providers": {
   "acadrust": {
-   "crate_rev": "61bfc1c6ed6b9284f64df1b682ac29dab4082c80",
+   "crate_rev": "6952c28dfc34996ac4d16adbfd56f80799005d24",
    "minimum": "AC1014",
    "dwg_versions": ["AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"]
   }

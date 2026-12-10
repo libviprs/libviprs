@@ -2207,18 +2207,26 @@ impl DwgProvider for AcadrustProvider {
                     lay,
                 )
             }
-            // A MULTILEADER's text is an MTEXT at its text location, which is the top of the text at
-            // its left, centre or right (#1658). Its leader lines are not text and are not drawn.
+            // A MULTILEADER's text is an MTEXT at its text location, at the row and column of its
+            // attachment point (#1658, #1820). Its leader lines are not text and are not drawn.
             EntityType::MultiLeader(m) => {
                 use acr::entities::TextAttachmentPointType as P;
                 let c = &m.context;
                 if !c.has_text_contents {
                     return None;
                 }
+                // Since acadrust 0.6.9 (#1820) this is the MTEXT attachment point, all nine of
+                // them, so the text location sits at the row and column it names, as an MTEXT's
+                // insertion point does. The top row is the left, centre or right #1658 measured.
                 let across = match c.text_attachment_point {
-                    P::Left => 0.0,
-                    P::Center => 0.5,
-                    P::Right => 1.0,
+                    P::TopLeft | P::MiddleLeft | P::BottomLeft => 0.0,
+                    P::TopCenter | P::MiddleCenter | P::BottomCenter => 0.5,
+                    P::TopRight | P::MiddleRight | P::BottomRight => 1.0,
+                };
+                let down = match c.text_attachment_point {
+                    P::TopLeft | P::TopCenter | P::TopRight => TextAnchorV::Top,
+                    P::MiddleLeft | P::MiddleCenter | P::MiddleRight => TextAnchorV::Middle,
+                    P::BottomLeft | P::BottomCenter | P::BottomRight => TextAnchorV::Bottom,
                 };
                 text(
                     c.text_location,
@@ -2229,7 +2237,7 @@ impl DwgProvider for AcadrustProvider {
                     Layout {
                         width_factor: 1.0,
                         oblique: 0.0,
-                        anchor: (across, TextAnchorV::Top),
+                        anchor: (across, down),
                         fit: None,
                         block_width: c.text_width,
                         line_spacing: c.line_spacing_factor,

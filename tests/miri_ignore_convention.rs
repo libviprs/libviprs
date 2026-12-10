@@ -972,7 +972,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// The second round of #1742 adds 16: the cells of `tests/pvec_1742_page_order.rs` (9), three more in `tests/pvec_1742_page_clips.rs`, two more in `tests/pvec_1742_pattern_fills.rs`, the path reader cell of `tests/pvec_1742_pdf_guard.rs` and the fixture cell of `src/pdf_guard.rs`. It said 1892 before this line moved.
 /// The STB mask colour (#1740) adds 6: the `tests/pvec_1740_stb_mask_colour.rs` cells that plot or convert a drawing in a temp dir. It said 1910 before this line moved.
 /// #1817 adds 9: the `tests/rerun_failed_tests_1817.rs` cells, which write a fake cargo and a step log in a temp dir. It said 1916 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1925;
+/// #1820 adds 1: the `tests/pvec_1658_annotation_text.rs` cell that converts multileaders at the middle and bottom rows in a temp dir. It said 1925 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1926;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {

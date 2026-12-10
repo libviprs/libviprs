@@ -1734,6 +1734,7 @@ annotated   fs-detected  tests/pvec_1658_annotation_text.rs::issue_1658_a_dimens
 annotated   fs-detected  tests/pvec_1658_annotation_text.rs::issue_1658_a_dimension_without_its_block_carries_its_measurement
 annotated   fs-detected  tests/pvec_1658_annotation_text.rs::issue_1658_a_dimension_without_its_block_prints_what_its_block_would_have
 annotated   fs-detected  tests/pvec_1658_annotation_text.rs::issue_1658_multileader_text_is_a_text_record
+annotated   fs-detected  tests/pvec_1658_annotation_text.rs::issue_1820_multileader_middle_and_bottom_rows_anchor_by_row_and_column
 annotated   fs-detected  tests/pvec_1658_annotation_text.rs::issue_1658_multileader_text_sits_at_its_attachment_point
 annotated   fs-detected  tests/pvec_1658_annotation_text.rs::issue_1658_tolerance_text_is_a_text_record_without_codes
 annotated   fs-detected  tests/pvec_1658_annotation_text.rs::issue_1658_with_texts_off_they_stay_unmapped_and_say_so
