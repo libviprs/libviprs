@@ -20,11 +20,12 @@
 #   rerun-failed-tests.sh LOG CARGO-COMMAND...
 #       Reads the `test <name> ... FAILED` lines out of LOG and reruns each one as
 #       `CARGO-COMMAND -- --exact <name> --test-threads=1`. STEP_OUTCOMES holds the outcomes of
-#       the steps that wrote LOG; a failed step with no test name to rerun (a compile error, a
-#       crash) fails the run, because there is nothing to retry. Both lists go to stdout and to
-#       $GITHUB_STEP_SUMMARY when it is set.
+#       the steps that wrote LOG; a failed step that didn't finish with a `test result: FAILED`
+#       line (a compile error, a crash part way) fails the run, because a rerun of what it
+#       printed can't speak for it. A rerun only counts as passed when it ran exactly one test.
+#       Both lists go to stdout and to $GITHUB_STEP_SUMMARY when it is set.
 #
-# Exit status: 1 for a test that failed twice or a failed step with no test name, 0 otherwise.
+# Exit status: 1 for a test that failed twice or a failed step that didn't finish, 0 otherwise.
 # A missing LOG with no failed step is a clean run (`tools/local-ci.py` doesn't use `shell:`,
 # so it never writes one).
 
@@ -41,9 +42,9 @@ fi
 log=$1
 shift
 
-step_failed=0
+failed_steps=0
 for o in ${STEP_OUTCOMES:-}; do
-  [ "$o" = failure ] && step_failed=1
+  [ "$o" = failure ] && failed_steps=$((failed_steps + 1))
 done
 
 names=()
@@ -63,12 +64,20 @@ summary() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$@" >> "$GITHUB_STEP_SUMMARY"; fi
 }
 
+# Every failed step has to have finished its run with a `test result: FAILED` line. One that
+# didn't (a compile error, a Miri abort, a crash part way) failed for something a rerun of the
+# names it printed can't speak for, so it fails the run whatever those reruns say.
+finished=0
+if [ -f "$log" ]; then
+  finished=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -c '^test result: FAILED' || true)
+fi
+if [ "$failed_steps" -gt "$finished" ]; then
+  summary "### Rerun of failed tests" "" \
+    "$failed_steps test step(s) failed but only $finished finished with a test result, so a compile error or a crash ended one. Nothing is rerun."
+  exit 1
+fi
+
 if [ ${#names[@]} -eq 0 ]; then
-  if [ "$step_failed" = 1 ]; then
-    summary "### Rerun of failed tests" "" \
-      "A test step failed but its log names no failed test (a compile error or a crash), so there is nothing to rerun."
-    exit 1
-  fi
   echo "No failed tests to rerun."
   exit 0
 fi
@@ -77,7 +86,11 @@ twice=()
 flaky=()
 for name in "${names[@]}"; do
   echo "::group::rerun $name"
-  if "$@" -- --exact "$name" --test-threads=1; then
+  # Passed alone means exit 0 and exactly one test run: a filter that matched nothing also exits 0.
+  out=$("$@" -- --exact "$name" --test-threads=1 2>&1)
+  status=$?
+  printf '%s\n' "$out"
+  if [ "$status" -eq 0 ] && printf '%s\n' "$out" | sed 's/\x1b\[[0-9;]*m//g' | grep -q '^test result: ok\. 1 passed'; then
     flaky+=("$name")
   else
     twice+=("$name")

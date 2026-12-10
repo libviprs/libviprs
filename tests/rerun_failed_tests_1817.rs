@@ -17,7 +17,8 @@ fn script() -> PathBuf {
 }
 
 /// A directory with a fake `cargo` in `bin/`. It appends its arguments to `calls`, one call
-/// per line, and exits 101 when the test after `--exact` is listed in `FAKE_CARGO_FAIL`.
+/// per line, and exits 101 when the test after `--exact` is listed in `FAKE_CARGO_FAIL`. A test
+/// listed in `FAKE_CARGO_NONE` matches nothing: zero tests run and the exit is 0, as libtest does.
 fn sandbox() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
     let bin = dir.path().join("bin");
@@ -29,10 +30,14 @@ fn sandbox() -> tempfile::TempDir {
          echo \"$*\" >> \"$FAKE_CARGO_CALLS\"\n\
          name=''\n\
          while [ $# -gt 0 ]; do [ \"$1\" = --exact ] && name=$2; shift; done\n\
-         for f in $FAKE_CARGO_FAIL; do\n\
-           if [ \"$f\" = \"$name\" ]; then echo \"test $name ... FAILED\"; exit 101; fi\n\
+         for f in $FAKE_CARGO_NONE; do\n\
+           if [ \"$f\" = \"$name\" ]; then echo 'running 0 tests'; echo 'test result: ok. 0 passed; 0 failed'; exit 0; fi\n\
          done\n\
-         echo \"test $name ... ok\"\n",
+         for f in $FAKE_CARGO_FAIL; do\n\
+           if [ \"$f\" = \"$name\" ]; then echo \"test $name ... FAILED\"; echo 'test result: FAILED. 0 passed; 1 failed'; exit 101; fi\n\
+         done\n\
+         echo \"test $name ... ok\"\n\
+         echo 'test result: ok. 1 passed; 0 failed'\n",
     )
     .unwrap();
     #[cfg(unix)]
@@ -50,6 +55,17 @@ struct Run {
 }
 
 fn rerun(dir: &Path, log: Option<&str>, outcomes: &str, fail: &str, cmd: &[&str]) -> Run {
+    rerun_with(dir, log, outcomes, fail, "", cmd)
+}
+
+fn rerun_with(
+    dir: &Path,
+    log: Option<&str>,
+    outcomes: &str,
+    fail: &str,
+    none: &str,
+    cmd: &[&str],
+) -> Run {
     let log_path = dir.join("step.log");
     if let Some(text) = log {
         fs::write(&log_path, text).unwrap();
@@ -68,6 +84,7 @@ fn rerun(dir: &Path, log: Option<&str>, outcomes: &str, fail: &str, cmd: &[&str]
         .env("PATH", path)
         .env("FAKE_CARGO_CALLS", &calls)
         .env("FAKE_CARGO_FAIL", fail)
+        .env("FAKE_CARGO_NONE", none)
         .env("STEP_OUTCOMES", outcomes)
         .env("GITHUB_STEP_SUMMARY", &summary)
         .output()
@@ -154,6 +171,44 @@ fn issue_1817_a_failed_step_with_no_test_name_fails_the_run() {
 
 #[test]
 #[cfg_attr(miri, ignore)]
+fn issue_1817_a_step_that_crashed_after_a_failure_fails_the_run() {
+    // One test failed, then the run died before libtest's summary (a Miri abort, a SIGABRT): the
+    // name passes alone, but the tests after the crash never got a verdict.
+    let dir = sandbox();
+    let log = "test loom_tests::steal ... FAILED\n\
+               error: test failed, to rerun pass `--lib`\n\
+               process didn't exit successfully (signal: 6, SIGABRT: process abort signal)\n";
+    let r = rerun(dir.path(), Some(log), "failure", "", &["cargo", "test", "--lib"]);
+    assert_eq!(r.out.status.code(), Some(1), "{}", text(&r.out));
+    // Two steps failed and only one finished with a summary: the same.
+    let dir = sandbox();
+    let r = rerun(dir.path(), Some(TWO_FAILED), "failure failure", "", &["cargo", "test", "--lib"]);
+    assert_eq!(r.out.status.code(), Some(1), "{}", text(&r.out));
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1817_a_rerun_that_runs_no_test_is_not_flaky() {
+    // A name that matches nothing exits 0 with zero tests run; that is not a pass.
+    let dir = sandbox();
+    let r = rerun_with(
+        dir.path(),
+        Some(TWO_FAILED),
+        "failure",
+        "",
+        "loom_tests::wake",
+        &["cargo", "test", "--lib"],
+    );
+    assert_eq!(r.out.status.code(), Some(1), "{}", text(&r.out));
+    let summary = r.summary.to_lowercase();
+    let twice = summary.find("failed twice").unwrap();
+    let flaky = summary.find("passed alone").unwrap();
+    let wake = summary.find("loom_tests::wake").unwrap();
+    assert!(twice < wake && wake < flaky, "{}", r.summary);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1817_a_green_run_reruns_nothing() {
     let dir = sandbox();
     let ok = "test loom_tests::park ... ok\ntest result: ok. 1 passed\n";
@@ -171,7 +226,7 @@ fn issue_1817_a_green_run_reruns_nothing() {
 #[cfg_attr(miri, ignore)]
 fn issue_1817_the_miri_command_keeps_its_toolchain_and_subcommand() {
     let dir = sandbox();
-    let log = "test pixel::tests::round ... FAILED\n";
+    let log = "test pixel::tests::round ... FAILED\ntest result: FAILED. 31 passed; 1 failed\n";
     let r = rerun(
         dir.path(),
         Some(log),
@@ -237,6 +292,7 @@ fn steps(job: &str) -> Vec<Vec<&'static str>> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // the scan counts it with the spawning tests in this file (#714)
 fn issue_1817_merge_gate_captures_miri_and_loom_and_reruns_on_release_only() {
     for (job, marker, log) in [
         ("miri", "miri test", ".merge-gate-logs/miri.log"),
