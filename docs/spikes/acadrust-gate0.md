@@ -6,7 +6,7 @@ acadrust, I run it over the AutoCAD-authored saves and the upstream MIT samples 
 provider back to the existing decoder with the traits unchanged, and I stop and report instead of
 shipping. This is that run.
 
-Gate 0: PASS, rerun at acadrust `61bfc1c6` (the merge of libviprs/acadrust#82: the GEOMAPIMAGE class declaration and the CTB round trip back on the fork, libviprs#1742) on MARS, native x86_64. All 22 AutoCAD-authored files open through `AcadrustProvider` and re-read identically, and every row of the table is the same as at `38082496`.
+Gate 0: PASS, rerun at acadrust `6952c28d` (libviprs/acadrust `main` after it took upstream's main whole, version 0.6.9, libviprs#1820) on the UGREEN NAS, native x86_64. All 22 AutoCAD-authored files open through `AcadrustProvider` and re-read identically, and every row of the table, Tier B and S included, is the same as at `61bfc1c6`, so the 1664 upstream commits in between moved nothing this gate counts.
 
 `OPEN_FAILED` means `AcadrustProvider::open` returned an error, or the process running it died,
 for that file. A reader panic counts, because the provider catches it and reports it as an open
@@ -15,11 +15,11 @@ fails if the two disagree, if a Tier A row is `OPEN_FAILED`, or if a corpus file
 
 ## What I ran
 
-- acadrust: libviprs/acadrust at `61bfc1c6ed6b9284f64df1b682ac29dab4082c80` (the merge of acadrust#82; it was `38082496`, after acadrust#81, before), the same
+- acadrust: libviprs/acadrust at `6952c28dfc34996ac4d16adbfd56f80799005d24` (the fork's `main`, which is upstream's main since the 2026-12-07 sync; it was `61bfc1c6`, the merge of acadrust#82, before), the same
   full rev `Cargo.toml` pins for the `dwg-acadrust` feature. A test checks the two stay equal.
-- Provider: `AcadrustProvider` at libviprs `3f2cb096` (libviprs#1742), release build,
+- Provider: `AcadrustProvider` at libviprs `8739bac4` (libviprs#1820), release build,
   through `examples/dwg_gate0.rs`, one process per file so a crash is one row.
-- Host: MARS, native x86_64, `rust:1.99.1-bookworm`, in a container, the same build and loop as `acadrust-gate0/run.sh` through `dh.sh`.
+- Host: the UGREEN NAS, native x86_64, `rust:1.99.1-bookworm`, in a container, through `acadrust-gate0/run.sh` with `NAS=rom@192.168.0.10`.
 - Corpus: ACadSharp `samples/` at `d7dc111023477d8a9fffc2153139459c95b4f345` (MIT). Tier A is the
   AutoCAD-authored set and decides. Tier B is the 50 `g11_*`/`g13_*` regression files
   already in `tests/fixtures/cad/g13` (ACadSharp `DwgWriter`), and Tier S the two spike fixtures
