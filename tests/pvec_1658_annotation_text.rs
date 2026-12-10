@@ -572,11 +572,11 @@ fn issue_1658_multileader_text_sits_at_its_attachment_point() {
     );
 }
 
-/// acadrust 0.6.9 (libviprs#1820) reads a MULTILEADER's attachment as the full MTEXT range, so a
-/// middle or bottom row value must still place the text by its column: the location stays the top.
+/// acadrust 0.6.9 (libviprs#1820) reads a MULTILEADER's attachment as the full MTEXT range, so the
+/// text location sits at the row and column it names, the way an MTEXT's insertion point does.
 #[test]
 #[cfg_attr(miri, ignore)]
-fn issue_1820_multileader_middle_and_bottom_rows_place_text_by_column() {
+fn issue_1820_multileader_middle_and_bottom_rows_anchor_by_row_and_column() {
     let mut doc = CadDocument::new();
     doc.add_entity(EntityType::Line(Line::from_points(
         Vector3::new(0.0, 0.0, 0.0),
@@ -609,14 +609,16 @@ fn issue_1820_multileader_middle_and_bottom_rows_place_text_by_column() {
         found[0]
     };
     let (left, centre, right) = (one("MidLeft"), one("BotCentre"), one("MidRight"));
-    for r in [left, centre, right] {
-        assert!(
-            (r.y - (20.0 - 2.5)).abs() < 1e-6,
-            "{} baseline {}",
-            r.text,
-            r.y
-        );
-    }
+    // A top row puts the baseline one height under the location (20 - 2.5, the #1658 test). The
+    // middle row sits lower than that and still under the location, the bottom row puts the
+    // descenders on it, so its baseline is above it.
+    assert!((left.y - right.y).abs() < 1e-9, "{} {}", left.y, right.y);
+    assert!(left.y > 20.0 - 2.5 + 1e-6 && left.y < 20.0, "middle baseline {}", left.y);
+    assert!(
+        centre.y > left.y && centre.y >= 20.0 - 1e-9,
+        "bottom baseline {}",
+        centre.y
+    );
     assert!((left.x - 10.0).abs() < 1e-6, "{}", left.x);
     assert!(
         (centre.x + centre.advance / 2.0 - 60.0).abs() < 1e-6,
