@@ -10,6 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use acadrust::compound_file::BinaryRecord;
 use acadrust::entities::{Insert, Line, Ole2Frame, OleFrameEnvelope, OleObjectType};
 use acadrust::objects::{ImageDefinition, ObjectType};
 use acadrust::tables::BlockRecord;
@@ -78,9 +79,16 @@ fn drawing(images: &[&str], xrefs: &[(&str, &str)], ole: usize) -> Vec<u8> {
         o.lower_right_corner = Vector3::new(60.0, 10.0, 0.0);
         o.ole_object_type = OleObjectType::Embedded;
         o.is_paper_space = true;
+        // acadrust 0.6.9 (#1820) reads the 128-byte frame header only with a real kind, 0x5580 or
+        // 0x5581, keeps the other two corners and expects the 26 bytes after them.
+        // The 26 header bytes after the corners; the u32 at 16 is the item type, 1 for embedded.
+        let mut header = [0u8; 26];
+        header[16..20].copy_from_slice(&1u32.to_le_bytes());
         o.envelope = OleFrameEnvelope::Geometry {
-            marker: 0x0080,
-            extension_records: Vec::new(),
+            marker: 0x5580,
+            upper_right: Vector3::new(60.0, 50.0, 0.0),
+            lower_left: Vector3::new(10.0, 10.0, 0.0),
+            extension_records: BinaryRecord::split(&header, 4096),
         };
         doc.add_entity_to_layout(EntityType::Ole2Frame(Box::new(o)), SHEET)
             .expect("ole");

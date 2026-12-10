@@ -182,9 +182,17 @@ fn frame(streams: &[(&str, Vec<u8>)]) -> Ole2Frame {
     ole.lower_right_corner = Vector3::new(LOWER_RIGHT[0], LOWER_RIGHT[1], 0.0);
     ole.ole_object_type = OleObjectType::Embedded;
     ole.is_paper_space = true;
+    // acadrust 0.6.9 (#1820) reads the 128-byte frame header only with a real kind, 0x5580 or
+    // 0x5581, keeps the other two corners (this frame is axis aligned) and expects the 26 bytes
+    // after them, so the compound file starts where a saved one does.
+    // The 26 header bytes after the corners; the u32 at 16 is the item type, 1 for embedded.
+    let mut header = [0u8; 26];
+    header[16..20].copy_from_slice(&1u32.to_le_bytes());
     ole.envelope = OleFrameEnvelope::Geometry {
-        marker: 0x0080,
-        extension_records: Vec::new(),
+        marker: 0x5580,
+        upper_right: Vector3::new(LOWER_RIGHT[0], UPPER_LEFT[1], 0.0),
+        lower_left: Vector3::new(UPPER_LEFT[0], LOWER_RIGHT[1], 0.0),
+        extension_records: BinaryRecord::split(&header, 4096),
     };
     let mut root = CompoundStorage::root();
     for (name, bytes) in streams {

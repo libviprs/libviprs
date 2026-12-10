@@ -2215,10 +2215,12 @@ impl DwgProvider for AcadrustProvider {
                 if !c.has_text_contents {
                     return None;
                 }
+                // acadrust 0.6.9 carries the whole MTEXT attachment range (TopLeft to BottomRight);
+                // only the column says where the text sits across, the location is still its top.
                 let across = match c.text_attachment_point {
-                    P::Left => 0.0,
-                    P::Center => 0.5,
-                    P::Right => 1.0,
+                    P::TopLeft | P::MiddleLeft | P::BottomLeft => 0.0,
+                    P::TopCenter | P::MiddleCenter | P::BottomCenter => 0.5,
+                    P::TopRight | P::MiddleRight | P::BottomRight => 1.0,
                 };
                 text(
                     c.text_location,

@@ -84,7 +84,7 @@ fn put(doc: &mut CadDocument, mut g: GeoData) {
         .map(|b| b.handle)
         .unwrap_or_default();
     let h = g.handle;
-    doc.objects.insert(h, ObjectType::GeoData(g));
+    doc.objects.insert(h, ObjectType::GeoData(Box::new(g)));
 }
 
 /// A model-space drawing with a line and the GEODATA given, if any.

@@ -76,7 +76,7 @@ fn clipped_insert(
     let mut insert = Insert::new(block, Vector3::new(at[0], at[1], 0.0));
     insert.common.xdictionary_handle = Some(outer.handle);
     doc.objects
-        .insert(filter.handle, ObjectType::SpatialFilter(filter));
+        .insert(filter.handle, ObjectType::SpatialFilter(Box::new(filter)));
     doc.objects
         .insert(inner.handle, ObjectType::Dictionary(inner));
     doc.objects
