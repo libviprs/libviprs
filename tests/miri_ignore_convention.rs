@@ -974,7 +974,7 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// The STB mask colour (#1740) adds 6: the `tests/pvec_1740_stb_mask_colour.rs` cells that plot or convert a drawing in a temp dir. It said 1910 before this line moved.
 /// #1817 adds 9: the `tests/rerun_failed_tests_1817.rs` cells, which write a fake cargo and a step log in a temp dir. It said 1916 before this line moved.
 /// #1820 adds 1: the `tests/pvec_1658_annotation_text.rs` cell that converts multileaders at the middle and bottom rows in a temp dir. It said 1925 before this line moved.
-/// #1826 takes 29 away and adds 2: the ACadSharp tests moved to `crates/libviprs-dwg-acadsharp` with the provider (this scan reads only the root crate), the 1035 and 1485 acadsharp cells are gone, and `tests/split_1826_acadsharp_companion.rs` reads two files. It said 1926 before this line moved.
+/// #1826 takes 29 away and adds 2: 28 ACadSharp test cells moved to `crates/libviprs-dwg-acadsharp` with the provider (this scan reads only the root crate), the 1035 acadsharp cell is gone, and `tests/split_1826_acadsharp_companion.rs` reads two files. It said 1926 before this line moved.
 const EXPECTED_FS_TOUCHING_TESTS: usize = 1899;
 
 /// Repo root (the directory holding the root `Cargo.toml`).

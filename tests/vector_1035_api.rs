@@ -1,9 +1,8 @@
 //! The public Rust surface of the vector path (issue #1035): list views, convert
 //! one, report without writing, inspect and validate an archive.
 //!
-//! Every drawing here is built out of a loop, so none of this needs the native
-//! provider. The one test that does says so and skips without it, unless
-//! `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1` makes that a failure.
+//! Every drawing here is built out of a loop or read by the default acadrust provider, so none of
+//! this needs a native library (the ACadSharp cell moved out with that provider, #1826).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

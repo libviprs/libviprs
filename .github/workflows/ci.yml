@@ -295,7 +295,7 @@ jobs:
       - run: cargo test --features object-store-sink
       # Without an archive the native tests skip; they need the pinned libviprs-dep
       # archive and LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1 to be a real lane (#1030).
-      - run: cargo test -p libviprs-dwg-acadsharp --test cad_1030_acadsharp_decoder
+      - run: cargo test -p libviprs-dwg-acadsharp
       # The acadrust provider needs nothing installed, so its tests are a real lane
       # (the two ACadSharp-written fixtures, read by acadrust; issue #1072).
       - run: cargo test --features dwg-acadrust
