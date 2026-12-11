@@ -581,19 +581,18 @@ dwg-acadrust = ["dep:acadrust", "pvec-normalized", "pvec-spline"]
 # types, so any provider's output goes through it.
 pvec-spline = ["dep:pvec-numeric", "dep:pvec-geometry"]
 # `raster_pvec::container`: a raster pyramid written into a PVec's raster stream through the PVec
-# facade and read back (issue #1328). Pure Rust; the facade is a git dependency pinned by revision.
+# facade and read back (issue #1328). Pure Rust; the facade comes from crates.io.
 # `pvec-geometry` comes with it only so the tests can build the sheet's outline entity: an artifact
 # needs one (WRT-01), and the facade does not re-export the curve constructors.
 pvec-raster = ["dep:pvec-facade", "dep:pvec-geometry"]
 # `pvec::Normalized2DGeometry`, the thin semantic adapter over PVec's public curve
 # model (issue #1095, ADR `docs/adr/pvec-normalized-geometry.md`). Pure Rust, and the
-# two PVec crates it needs are the whole of what it adds to the graph. They are git
-# dependencies (PVec is not on crates.io yet), which is why this is a feature and not
-# part of the default build: see the comment on `pvec-geometry` below.
+# two PVec crates it needs are the whole of what it adds to the graph (from crates.io since
+# #1825). It is a feature and not part of the default build on its own; `dwg-acadrust` turns it on.
 pvec-normalized = ["dep:pvec-geometry", "dep:pvec-numeric", "dep:pvec-entity"]
 # `pvec::writer` and `pvec::publish`: the one funnel that writes normalized geometry into a PVec
 # artifact through the facade's `PvecWriter`, and the atomic publish of the artifact and its report
-# (issue #1314). Pure Rust, the same git dependencies as `pvec-normalized` and `pvec-raster`.
+# (issue #1314). Pure Rust, the same PVec crates as `pvec-normalized` and `pvec-raster`.
 pvec-write = ["pvec-normalized", "pvec-raster", "dep:pvec-facade", "dep:pvec-capabilities", "dep:pvec-container", "dep:pvec-components"]
 # `pvec_convert`: the conversion API (issue #1048). One call takes a DWG and a view profile and
 # publishes a `.pvec` artifact with its conversion report. Acadrust is the default provider
