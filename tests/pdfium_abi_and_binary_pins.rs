@@ -4,7 +4,7 @@
 //!
 //! `Cargo.toml` asks `pdfium-render` for `pdfium_7881`, which selects a whole
 //! generated binding set. Every place that installs a libpdfium installs
-//! **8085**. Those are two different PDFium milestones and until this guard
+//! **8212**. Those are two different PDFium milestones and until this guard
 //! there was nothing in the repository that held both numbers at once, so
 //! neither could be seen to disagree with the other.
 //!
@@ -17,16 +17,20 @@
 //!
 //! # Why the numbers still differ, and why that is not a bug to fix here
 //!
-//! `pdfium-render 0.9.4` cannot bind 8085. `pdfium_7881` is the newest ABI it
+//! `pdfium-render 0.9.4` cannot bind 8212. `pdfium_7881` is the newest ABI it
 //! ships and its own `pdfium_latest` is an alias for it, so requesting
 //! anything newer is not an option that exists. Checked three ways rather than
 //! taken from the issue: the published feature list for 0.9.4 stops at
 //! `pdfium_7881`, the crate's vendored source has no `src/bindgen/` file and no
 //! `include/` directory past that milestone, and crates.io reports 0.9.4 as the
 //! newest release (published 2026-09-06, confirmed 2026-09-14). A newer wrapper
-//! is the event that makes staying here a choice nobody made. The choice is to pin every
+//! is the event that makes staying here a choice nobody made, and that event has
+//! now happened: pdfium-render 0.9.7 (2026-12-06) ships `pdfium_8179`. Moving the
+//! bindings is its own change, with its own measurement, and is not part of the
+//! pin move that brought this file to 8212. The choice is to pin every
 //! libpdfium back to 7881 or to run the gap knowingly, and the binaries moved
-//! to 8085 deliberately (libviprs-tests#208, this repo's image in #1012, and #1204).
+//! to 8085 deliberately (libviprs-tests#208, this repo's image in #1012, and #1204)
+//! and then to 8212 (#1823).
 //! So the gap is real, it is currently the correct state, and what was missing
 //! is anything that notices when either half moves.
 //!
@@ -71,6 +75,21 @@
 //!   `FPDF_InitLibrary`, and PDFium reads the struct by its leading `version`
 //!   field in any case, which `pdfium-render 0.9.4` sets to 2.
 //!
+//! # Moving the binary from 8085 to 8212 (#1823)
+//!
+//! Measured against the published `pdfium-8212` tarballs, whose digests are the
+//! ones `tools/Dockerfile.ci` and `ci.yml` now verify (libviprs-dep#184):
+//!
+//! * **Headers.** The 8085 and 8212 public headers differ by one comment in
+//!   `fpdf_edit.h` and the removal of the XFA-only `PDF_USE_XFA` macro from
+//!   `fpdfview.h`. No function, signature or struct changed, so everything
+//!   said above about 7881 against 8085 holds for 7881 against 8212.
+//! * **Exports.** The exported `FPDF_*` set is identical, 433 symbols in both
+//!   on linux-x64 and on mac-arm64, and both builds use the same `args.gn`.
+//! * **Suites.** `cargo test --features pdfium` with `PDFIUM_PATH` at the 8212
+//!   `.so`, on main at 785c8a7b: 4580 passed, 0 failed, 48 ignored on
+//!   `linux/arm64` and the same on `linux/amd64`.
+//!
 //! So the gap is safe for this pair, for reasons that are specific to this
 //! pair. Both of them stop holding the moment either number moves, which is
 //! what [`DECLARED_GAP`] is for.
@@ -106,7 +125,7 @@ fn read(rel: &str) -> String {
 /// Whoever moves one has to come back here, redo the symbol-and-header
 /// comparison in the module docs above, and either record the new pair or
 /// delete this because the two finally converged.
-const DECLARED_GAP: Option<(&str, &str)> = Some(("7881", "8085"));
+const DECLARED_GAP: Option<(&str, &str)> = Some(("7881", "8212"));
 
 /// The `pdfium-render = { ... }` declaration from `Cargo.toml`, flattened.
 ///
