@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **The `dwg-acadsharp` feature and `cad::acadsharp` are gone from libviprs; the experimental ACadSharp provider is the `libviprs-dwg-acadsharp` crate** (issue #1826, part of #1819). `acadsharp-rs` is a git dependency whose build script links a NativeAOT archive, so it can't go to crates.io, and while libviprs named it libviprs couldn't either. The provider moved, unchanged, to `crates/libviprs-dwg-acadsharp`, a `publish = false` member of this workspace that implements the public `cad::CadDecoder` trait, so `libviprs::cad::acadsharp::{AcadSharpDecoder, ProviderLimits, SUPPORTED_DWG_VERSIONS, is_supported_version}` are now `libviprs_dwg_acadsharp::...` under the same names. `ProviderKind::AcadSharp` is gone with it: `decoder_for` and `default_decoder` only build acadrust, and a caller that wants ACadSharp builds `AcadSharpDecoder::new()` (with `with_limits(ProviderLimits::hardened())` where it used to pass `hardened`) and hands it to `convert` like any decoder. `cad::decode_escapes` is public so a provider outside the crate decodes text the same way. The native DWG lane runs the moved tests with `cargo test -p libviprs-dwg-acadsharp`. See "The ACadSharp provider is a crate of its own" in MIGRATION.md.
+
 ### Changed
+
+- **The PVec crates come from crates.io at 0.1.0** (issue #1825, part of #1819). The nine crates libviprs builds against are published (libviprs/pvec#326) and pinned `=0.1.0`, the facade by its published name `pvec-facade`. Nothing they do changed: 0.1.0 is the code of the revision libviprs pinned before.
 
 - **CI, `tools/Dockerfile.ci` and the README install libpdfium 8212** (the `pdfium-8212` release of libviprs-dep, digests pinned), up from 8085 (issue #1823). The bindings stay on `pdfium_7881`, so `DECLARED_GAP` in `tests/pdfium_abi_and_binary_pins.rs` is now 7881 against 8212. From 8085 to 8212 the public headers change no function, signature or struct and the exported `FPDF_*` set is identical, and `cargo test --features pdfium` passes against the 8212 library on arm64 and x64.
 

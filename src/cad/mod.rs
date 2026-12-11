@@ -15,8 +15,9 @@
 //!
 //! # No ACadSharp, no .NET, no FFI handle
 //!
-//! The provider this pipeline ships with is `acadsharp-rs` over an ACadSharp
-//! NativeAOT library, and none of that appears here: not a type, not a
+//! The default provider is acadrust (`cad::acadrust`, the `dwg-acadrust` feature), and the
+//! experimental `acadsharp-rs` one, over an ACadSharp NativeAOT library, lives in the unpublished
+//! `libviprs-dwg-acadsharp` crate of this workspace (#1826). None of either appears here: not a type, not a
 //! feature, not a transitive dependency. The module compiles with nothing
 //! behind it, and a decoder written against these traits needs no CAD library
 //! present — [the example below](#examples) is one, and it runs in this
@@ -126,7 +127,7 @@
 //! arithmetic, `Vec`, `String` and `thiserror`, all of which are already here.
 //!
 //! The provider is the part that costs something, and gating *it* is
-//! `dwg-acadsharp = ["dep:acadsharp-rs"]`, added where the provider is. A
+//! `dwg-acadrust = ["dep:acadrust", ...]`, added where the provider is. A
 //! feature here would buy nothing and would drag in the crate's whole
 //! feature-table apparatus — `tests/ci_feature_coverage.rs`, the feature table
 //! in this crate's own documentation, `LINTED_FEATURES` in the `Makefile` and a
@@ -198,8 +199,6 @@
 /// The default tile-path decoder, over acadrust (feature `dwg-acadrust`), pure Rust.
 #[cfg(feature = "dwg-acadrust")]
 pub mod acadrust;
-#[cfg(feature = "dwg-acadsharp")]
-pub mod acadsharp;
 mod decoder;
 pub mod pc3;
 #[cfg(feature = "dwg-acadrust")]
@@ -218,9 +217,9 @@ pub use primitive::{
     PrimitiveKind, Spline, Text, TextAnchor, Vector3, undecoded_escape,
 };
 pub use report::{DecodeReport, Diagnostic, DiagnosticCode, PrimitiveCounts, Severity};
-pub use text::{DisplayText, display_text};
+pub use text::{DisplayText, decode_escapes, display_text};
 #[cfg(feature = "dwg-acadrust")]
-pub(crate) use text::{decode_escapes, gdt_text};
+pub(crate) use text::gdt_text;
 
 use thiserror::Error;
 

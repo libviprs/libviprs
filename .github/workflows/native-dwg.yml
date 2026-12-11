@@ -1,7 +1,7 @@
 name: Native DWG
 
 # The cells that need the pinned libviprs-dep ACadSharp archive: the real-DWG
-# decoder tests and the dwg-acadsharp builds of the vector tests (issue #1295).
+# decoder tests and the vector tests of the libviprs-dwg-acadsharp crate (issues #1295, #1826).
 #
 # Hosted Actions are off in every repo, so this file is not run by GitHub. It
 # is here because the workflow files are the job list: `tools/local-ci.py`

@@ -62,13 +62,6 @@
 //!   #1700, #1701, #1598, #1550 are open).
 //! - **`jp2k`** — gates the JPEG 2000 loader and encoder: [`decode_jp2k`],
 //!   [`Raster::encode_jp2k`] and [`Raster::save_jp2k`].
-//! - **`dwg-acadsharp`** — experimental, off by default; acadrust is the default
-//!   DWG provider. Gates [`cad::acadsharp`], the `acadsharp-rs` DWG
-//!   provider behind [`cad::CadDecoder`] (`AcadSharpDecoder`). It needs no .NET
-//!   at run time, since `acadsharp-rs` links a NativeAOT archive its own build
-//!   script resolves; a build with no archive still compiles and
-//!   `AcadSharpDecoder::new` answers a `Provider` error carrying `Unlinked`.
-//!   The CAD-neutral [`cad`] core is not behind a feature.
 //! - **`dwg-acadrust`** — gates `pvec::dwg_acadrust::AcadrustProvider`, the first
 //!   DWG provider behind the replaceable `pvec::DwgProvider` traits, and
 //!   `cad::acadrust::AcadrustDecoder`, the [`cad::CadDecoder`] over it that

@@ -6,12 +6,10 @@
 //! decodes every committed g13 drawing with the real native decoder and holds
 //! the table to it, both ways: a row that no longer matches fails, and so does
 //! a drawing with no row.
-#![cfg(feature = "dwg-acadsharp")]
-
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use libviprs::cad::acadsharp::AcadSharpDecoder;
+use libviprs_dwg_acadsharp::AcadSharpDecoder;
 use libviprs::cad::{CadDecoder, CadSource, CollectSink, DecodeReport};
 
 struct Row {
@@ -38,7 +36,7 @@ fn rows(doc: &str) -> Vec<Row> {
 #[test]
 #[cfg_attr(miri, ignore)] // reads files and loads a native library
 fn the_entity_matrix_matches_what_the_decoder_does() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     let doc = std::fs::read_to_string(root.join("docs/vector-entities.md"))
         .expect("docs/vector-entities.md is the published matrix");
     let rows = rows(&doc);
@@ -112,7 +110,7 @@ fn the_entity_matrix_matches_what_the_decoder_does() {
 #[cfg_attr(miri, ignore)] // reads a file
 fn no_row_is_both_empty_and_unreported() {
     let doc = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/vector-entities.md"),
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("docs/vector-entities.md"),
     )
     .expect("docs/vector-entities.md is the published matrix");
     for row in rows(&doc) {

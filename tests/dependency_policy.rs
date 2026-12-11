@@ -177,9 +177,6 @@ struct Cell {
 const RAYON: (&str, &str) = ("rayon-core", "rayon-core");
 const ZSTD: (&str, &str) = ("zstd-sys", "zstd");
 const WASM_BINDGEN: (&str, &str) = ("wasm-bindgen-shared", "wasm_bindgen");
-/// `acadsharp-rs` owns the ACadSharp NativeAOT library through `links`, and
-/// only the `dwg-acadsharp` feature reaches it.
-const ACADSHARP: (&str, &str) = ("acadsharp-rs", "acadsharp_native");
 
 /// `blake3` is a direct dependency on every target and compiles its own C, so
 /// it is in every cell's clause-3 set; `zstd-sys` joins it wherever `packfile`
@@ -338,20 +335,6 @@ const CELLS: &[Cell] = &[
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3,
     },
-    // The DWG provider. `acadsharp-rs` declares `links` for the NativeAOT
-    // library its own build script resolves from an archive the caller names,
-    // so it is the same shape as `pdfium`: opt-in, and absent from every other
-    // cell. It takes no runtime loader and compiles no vendored C.
-    Cell {
-        label: "host / dwg-acadsharp",
-        target: HOST,
-        features: &["--features", "dwg-acadsharp"],
-        edges: "normal,build",
-        links: &[ACADSHARP, RAYON],
-        discovery: &[],
-        runtime_loaders: &[],
-        vendored_native: BLAKE3,
-    },
     // The acadrust DWG provider (N4.1, #1072). A pure-Rust reader: no `links`, no
     // build script of its own beyond what the host cell already has, no runtime
     // loader. It is a git dependency pinned by revision, so the only thing this cell
@@ -397,7 +380,7 @@ const CELLS: &[Cell] = &[
         target: HOST,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[ACADSHARP, RAYON, ZSTD],
+        links: &[RAYON, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3_RAV1D_ZSTD,
@@ -457,7 +440,7 @@ const CELLS: &[Cell] = &[
         target: MACOS,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[ACADSHARP, RAYON, ZSTD],
+        links: &[RAYON, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3_RAV1D_ZSTD,
@@ -487,7 +470,7 @@ const CELLS: &[Cell] = &[
         target: LINUX,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[ACADSHARP, RAYON, ZSTD],
+        links: &[RAYON, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3_RAV1D_ZSTD,
@@ -517,7 +500,7 @@ const CELLS: &[Cell] = &[
         target: WINDOWS,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[ACADSHARP, RAYON, ZSTD],
+        links: &[RAYON, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3_RAV1D_ZSTD,
@@ -554,7 +537,7 @@ const CELLS: &[Cell] = &[
         target: WASM,
         features: &["--all-features"],
         edges: "normal,build",
-        links: &[ACADSHARP, RAYON, WASM_BINDGEN, ZSTD],
+        links: &[RAYON, WASM_BINDGEN, ZSTD],
         discovery: &["pkg-config"],
         runtime_loaders: &[],
         vendored_native: BLAKE3_RAV1D_ZSTD,
@@ -978,13 +961,13 @@ fn the_external_library_features_stay_opt_in() {
             cell.label
         );
 
-        let asked_for_dwg = cell.features.iter().any(|f| f.contains("dwg-acadsharp"))
-            || cell.features.contains(&"--all-features");
-        assert_eq!(
-            contains(graph, "acadsharp-rs"),
-            asked_for_dwg,
-            "{} must reach acadsharp-rs only under `dwg-acadsharp`. It owns a native \
-             library through `links`, so it stays opt-in (CONTRIBUTING.md).",
+        // acadsharp-rs owns a native library through `links` and is a git dependency, so since
+        // #1826 it lives in the unpublished `libviprs-dwg-acadsharp` crate and no feature of
+        // libviprs reaches it, `--all-features` included.
+        assert!(
+            !contains(graph, "acadsharp-rs"),
+            "{} reaches acadsharp-rs. It belongs to crates/libviprs-dwg-acadsharp, never to \
+             libviprs itself (#1826, CONTRIBUTING.md).",
             cell.label
         );
 

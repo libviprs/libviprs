@@ -30,8 +30,9 @@
 //! Every function here takes a [`CadDrawing`] or a [`CadDecoder`]. No provider
 //! type appears in a signature. [`default_decoder`] is the one convenience that
 //! names a provider, and it does so by feature: acadrust when `dwg-acadrust` is
-//! on (the default), else ACadSharp when `dwg-acadsharp` is, and with neither it
-//! returns [`ConvertError::ProviderNotBuilt`], and everything else in this
+//! on (the default), and without it it returns [`ConvertError::ProviderNotBuilt`]
+//! (the experimental ACadSharp decoder is the `libviprs-dwg-acadsharp` crate's
+//! `AcadSharpDecoder`, which a caller builds and passes in, #1826), and everything else in this
 //! module still works (an archive can be inspected and validated with no DWG
 //! reader in the build, and a decoder you wrote yourself converts fine).
 //! `docs/vector-providers.md` covers the provider's native dependency and how
@@ -240,7 +241,7 @@ pub enum ConvertError {
     },
     /// No provider that reads drawings was compiled into this build.
     #[error(
-        "this build has no DWG provider: rebuild with the `dwg-acadrust` feature (or the experimental `dwg-acadsharp`) (an archive can still be inspected and validated without one)"
+        "this build has no DWG provider: rebuild with the `dwg-acadrust` feature, or pass a decoder of your own such as the experimental `libviprs-dwg-acadsharp` one (an archive can still be inspected and validated without one)"
     )]
     ProviderNotBuilt,
     /// The drawing could not be opened or read.
@@ -280,28 +281,23 @@ impl ConvertError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ProviderKind {
-    /// The pure Rust reader, the default (the `dwg-acadrust` feature).
+    /// The pure Rust reader, the default (the `dwg-acadrust` feature). The experimental
+    /// ACadSharp provider is not a kind here since it moved to the `libviprs-dwg-acadsharp`
+    /// crate (#1826): build its `AcadSharpDecoder` and use it as any [`CadDecoder`].
     Acadrust,
-    /// The ACadSharp native archive, experimental (the `dwg-acadsharp` feature).
-    AcadSharp,
 }
 
 /// The decoder for the provider you name, or [`ConvertError::ProviderNotBuilt`] when this build
 /// does not have it.
 ///
-/// `hardened` bounds the decoder for a drawing a stranger uploaded: the ACadSharp provider takes
-/// `cad::acadsharp::ProviderLimits::hardened`, and the acadrust provider refuses an input over
-/// 256 MiB before reading it. Unset, neither applies, which is right for a drawing you made
-/// yourself.
+/// `hardened` bounds the decoder for a drawing a stranger uploaded: the acadrust provider refuses
+/// an input over 256 MiB before reading it. Unset, that does not apply, which is right for a
+/// drawing you made yourself.
 ///
 /// # Errors
 ///
-/// [`ConvertError::ProviderNotBuilt`], or [`ConvertError::Cad`] when the ACadSharp native
-/// library is missing or does not match.
-#[cfg_attr(
-    not(any(feature = "dwg-acadrust", feature = "dwg-acadsharp")),
-    allow(unused_variables)
-)]
+/// [`ConvertError::ProviderNotBuilt`].
+#[cfg_attr(not(feature = "dwg-acadrust"), allow(unused_variables))]
 pub fn decoder_for(
     kind: ProviderKind,
     hardened: bool,
@@ -316,16 +312,6 @@ pub fn decoder_for(
                 AcadrustDecoder::new()
             }))
         }
-        #[cfg(feature = "dwg-acadsharp")]
-        ProviderKind::AcadSharp => {
-            use crate::cad::acadsharp::{AcadSharpDecoder, ProviderLimits};
-            let decoder = AcadSharpDecoder::new()?;
-            Ok(Box::new(if hardened {
-                decoder.with_limits(ProviderLimits::hardened())
-            } else {
-                decoder
-            }))
-        }
         #[allow(unreachable_patterns)]
         _ => Err(ConvertError::ProviderNotBuilt),
     }
@@ -333,21 +319,15 @@ pub fn decoder_for(
 
 /// The decoder this build ships, or [`ConvertError::ProviderNotBuilt`].
 ///
-/// acadrust when the `dwg-acadrust` feature is on (it is a default feature), otherwise ACadSharp
-/// when `dwg-acadsharp` is on. With both, acadrust wins: ACadSharp is the experimental choice
-/// and has to be asked for with [`decoder_for`]. Without either it is always the error, and
-/// `hardened` is ignored. See [`decoder_for`] for what `hardened` does.
+/// acadrust when the `dwg-acadrust` feature is on (it is a default feature). Without it this is
+/// always the error and `hardened` is ignored; the experimental ACadSharp decoder lives in the
+/// `libviprs-dwg-acadsharp` crate since #1826. See [`decoder_for`] for what `hardened` does.
 ///
 /// # Errors
 ///
-/// [`ConvertError::ProviderNotBuilt`], or [`ConvertError::Cad`] when the native library the
-/// ACadSharp provider links is missing or does not match.
+/// [`ConvertError::ProviderNotBuilt`].
 pub fn default_decoder(hardened: bool) -> Result<Box<dyn CadDecoder>, ConvertError> {
-    if cfg!(feature = "dwg-acadrust") {
-        decoder_for(ProviderKind::Acadrust, hardened)
-    } else {
-        decoder_for(ProviderKind::AcadSharp, hardened)
-    }
+    decoder_for(ProviderKind::Acadrust, hardened)
 }
 
 /// Every view in the drawing, in the drawing's own order.

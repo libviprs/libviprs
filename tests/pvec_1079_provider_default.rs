@@ -1,5 +1,6 @@
-//! Issue #1395 (slice of #1079): acadrust is the default DWG provider, and any acadsharp-rs path is
-//! opt-in and documented as such. Rom's decision D2.
+//! Issue #1395 (slice of #1079): acadrust is the default DWG provider, and the acadsharp-rs path is
+//! opt-in and documented as such. Rom's decision D2. Since #1826 opt-in means a crate of its own:
+//! libviprs does not name acadsharp-rs at all, `crates/libviprs-dwg-acadsharp` does.
 //!
 //! Static checks over `Cargo.toml`, `src/pvec` and `docs/pvec-providers.md`, so they run in every
 //! cell with no feature and no native library. `the_checks_fail_on_a_mutated_manifest` runs the same
@@ -46,7 +47,8 @@ fn default_closure(manifest: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     (seen, deps)
 }
 
-/// Every complaint about `manifest`, empty when acadrust is on by default and acadsharp-rs is opt-in.
+/// Every complaint about `manifest`, empty when acadrust is on by default and libviprs names no
+/// acadsharp-rs (#1826).
 fn manifest_complaints(manifest: &str) -> Vec<String> {
     let mut out = Vec::new();
     let (features, deps) = default_closure(manifest);
@@ -57,34 +59,32 @@ fn manifest_complaints(manifest: &str) -> Vec<String> {
         out.push("the default feature set switches on acadsharp-rs".into());
     }
     let doc: toml::Table = manifest.parse().unwrap();
-    let dep = &doc["dependencies"]["acadsharp-rs"];
-    if dep.get("optional").and_then(toml::Value::as_bool) != Some(true) {
-        out.push("acadsharp-rs is not an optional dependency".into());
+    if doc["dependencies"].get("acadsharp-rs").is_some() {
+        out.push("libviprs depends on acadsharp-rs; it belongs to crates/libviprs-dwg-acadsharp".into());
     }
     let enabling: Vec<&String> = doc["features"]
         .as_table()
         .unwrap()
         .iter()
-        .filter(|(_, v)| {
-            v.as_array().is_some_and(|a| {
-                a.iter().any(|i| {
-                    i.as_str()
-                        .is_some_and(|s| s == "dep:acadsharp-rs" || s.starts_with("acadsharp-rs"))
+        .filter(|(k, v)| {
+            k.contains("acadsharp")
+                || v.as_array().is_some_and(|a| {
+                    a.iter()
+                        .any(|i| i.as_str().is_some_and(|s| s.contains("acadsharp")))
                 })
-            })
         })
         .map(|(k, _)| k)
         .collect();
-    if enabling != ["dwg-acadsharp"] {
+    if !enabling.is_empty() {
         out.push(format!(
-            "only dwg-acadsharp may enable acadsharp-rs, found {enabling:?}"
+            "no libviprs feature may name acadsharp-rs since #1826, found {enabling:?}"
         ));
     }
     out
 }
 
 #[test]
-fn cargo_defaults_switch_acadrust_on_and_leave_acadsharp_opt_in() {
+fn cargo_defaults_switch_acadrust_on_and_leave_acadsharp_out() {
     assert_eq!(manifest_complaints(MANIFEST), Vec::<String>::new());
 }
 
@@ -158,7 +158,7 @@ fn the_provider_page_says_acadrust_is_the_default_and_acadsharp_is_opt_in() {
     for needle in [
         "acadrust** is the default provider",
         "acadsharp-rs** is opt-in",
-        "`dwg-acadsharp`",
+        "`libviprs-dwg-acadsharp`",
         "off by default",
         "experimental",
         "default feature set includes `dwg-acadrust`",

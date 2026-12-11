@@ -5,7 +5,7 @@
 use std::path::Path;
 
 fn doc() -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/vector-providers.md"))
+    std::fs::read_to_string(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("docs/vector-providers.md"))
         .unwrap()
 }
 
@@ -41,11 +41,10 @@ fn the_note_says_what_the_claim_rests_on() {
     assert!(s.contains("one drawing per version"), "{s}");
 }
 
-#[cfg(feature = "dwg-acadsharp")]
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_note_and_the_list_in_code_name_the_same_ends() {
-    use libviprs::cad::acadsharp::{SUPPORTED_DWG_VERSIONS, is_supported_version};
+    use libviprs_dwg_acadsharp::{SUPPORTED_DWG_VERSIONS, is_supported_version};
     let s = versions_sentence(&doc());
     let first = std::str::from_utf8(SUPPORTED_DWG_VERSIONS[0]).unwrap();
     let last =

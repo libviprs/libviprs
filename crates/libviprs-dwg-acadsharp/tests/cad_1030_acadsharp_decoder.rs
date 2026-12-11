@@ -6,11 +6,9 @@
 //! return, unless `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1` is set, in which case a
 //! missing archive is a failure. A skipped lane is the same colour as a passing
 //! one, so the gate that is meant to exercise the native path sets the variable.
-#![cfg(feature = "dwg-acadsharp")]
-
 use std::path::Path;
 
-use libviprs::cad::acadsharp::{
+use libviprs_dwg_acadsharp::{
     AcadSharpDecoder, ProviderLimits, SUPPORTED_DWG_VERSIONS, is_supported_version,
 };
 use libviprs::cad::{
@@ -18,7 +16,7 @@ use libviprs::cad::{
     ViewKind,
 };
 
-const SAMPLE: &[u8] = include_bytes!("fixtures/cad/sample_AC1018.dwg");
+const SAMPLE: &[u8] = include_bytes!("../../../tests/fixtures/cad/sample_AC1018.dwg");
 
 fn decoder() -> Option<AcadSharpDecoder> {
     match AcadSharpDecoder::new() {
@@ -61,10 +59,10 @@ fn probe_reads_only_the_stamp() {
     assert!(!d.probe(CadSource::Bytes(b"AC10")).unwrap());
     assert!(!d.probe(CadSource::Bytes(&[])).unwrap());
 
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/sample_AC1018.dwg");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/sample_AC1018.dwg");
     assert!(d.probe(CadSource::Path(&path)).unwrap());
 
-    let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/absent.dwg");
+    let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/absent.dwg");
     assert!(matches!(
         d.probe(CadSource::Path(&missing)),
         Err(CadError::Io(_))
@@ -137,7 +135,7 @@ fn a_real_dwg_opens_lists_views_and_streams_primitives() {
 #[test]
 fn path_and_bytes_give_the_same_primitives() {
     let Some(d) = decoder() else { return };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/sample_AC1018.dwg");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/sample_AC1018.dwg");
     let mut a = CollectSink::new();
     let mut b = CollectSink::new();
     d.open(CadSource::Path(&path))

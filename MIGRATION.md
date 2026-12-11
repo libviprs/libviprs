@@ -786,3 +786,26 @@ WriteConfig {
 ```
 
 The field is `#[doc(hidden)]`. It is there so the determinism gate can write a fixed version and survive a version bump, and `None` is the only value a caller needs.
+
+## The ACadSharp provider is a crate of its own
+
+0.8.0 drops the `dwg-acadsharp` feature and the `cad::acadsharp` module (issue #1826). The provider
+did not change: it moved to `libviprs-dwg-acadsharp`, a crate in this repository
+(`crates/libviprs-dwg-acadsharp`) that is never published, because `acadsharp-rs` is a git
+dependency with a native archive behind it and crates.io takes neither.
+
+Depend on it by git, next to libviprs, and swap the paths:
+
+```rust
+// 0.7.0, with --features dwg-acadsharp
+use libviprs::cad::acadsharp::{AcadSharpDecoder, ProviderLimits};
+let decoder = decoder_for(ProviderKind::AcadSharp, true)?;
+
+// 0.8.0, with libviprs-dwg-acadsharp as a dependency
+use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
+let decoder: Box<dyn CadDecoder> =
+    Box::new(AcadSharpDecoder::new()?.with_limits(ProviderLimits::hardened()));
+```
+
+`ProviderKind::AcadSharp` is gone, so `decoder_for` and `default_decoder` only build acadrust.
+Everything that takes a `CadDecoder` or a `CadDrawing` takes the ACadSharp one as before.
