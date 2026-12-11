@@ -119,7 +119,13 @@ const TWO_FAILED: &str = "running 40 tests\n\
 #[cfg_attr(miri, ignore)] // spawns a process (#714)
 fn issue_1817_a_test_that_passes_alone_is_listed_as_flaky_and_does_not_fail() {
     let dir = sandbox();
-    let r = rerun(dir.path(), Some(TWO_FAILED), "failure", "", &["cargo", "test", "--lib"]);
+    let r = rerun(
+        dir.path(),
+        Some(TWO_FAILED),
+        "failure",
+        "",
+        &["cargo", "test", "--lib"],
+    );
     assert!(r.out.status.success(), "{}", text(&r.out));
     assert_eq!(
         r.calls,
@@ -130,7 +136,11 @@ fn issue_1817_a_test_that_passes_alone_is_listed_as_flaky_and_does_not_fail() {
         "each failed test reruns alone, once, and nothing else runs"
     );
     for name in ["loom_tests::steal", "loom_tests::wake"] {
-        assert!(r.summary.contains(name), "summary names {name}: {}", r.summary);
+        assert!(
+            r.summary.contains(name),
+            "summary names {name}: {}",
+            r.summary
+        );
     }
     assert!(r.summary.to_lowercase().contains("flaky"), "{}", r.summary);
 }
@@ -155,7 +165,11 @@ fn issue_1817_a_test_that_fails_twice_fails_the_run() {
     let wake = summary.find("loom_tests::wake").unwrap();
     let steal = summary.find("loom_tests::steal").unwrap();
     assert_eq!(twice < flaky, wake < steal, "{}", r.summary);
-    assert!(wake > twice.min(flaky) && steal > twice.min(flaky), "{}", r.summary);
+    assert!(
+        wake > twice.min(flaky) && steal > twice.min(flaky),
+        "{}",
+        r.summary
+    );
 }
 
 #[test]
@@ -164,7 +178,13 @@ fn issue_1817_a_failed_step_with_no_test_name_fails_the_run() {
     // A compile error: the step failed and there is nothing to rerun.
     let dir = sandbox();
     let log = "error[E0599]: no variant named `Left`\nerror: could not compile `libviprs`\n";
-    let r = rerun(dir.path(), Some(log), "success failure", "", &["cargo", "test", "--lib"]);
+    let r = rerun(
+        dir.path(),
+        Some(log),
+        "success failure",
+        "",
+        &["cargo", "test", "--lib"],
+    );
     assert_eq!(r.out.status.code(), Some(1), "{}", text(&r.out));
     assert!(r.calls.is_empty(), "{:?}", r.calls);
 }
@@ -178,11 +198,23 @@ fn issue_1817_a_step_that_crashed_after_a_failure_fails_the_run() {
     let log = "test loom_tests::steal ... FAILED\n\
                error: test failed, to rerun pass `--lib`\n\
                process didn't exit successfully (signal: 6, SIGABRT: process abort signal)\n";
-    let r = rerun(dir.path(), Some(log), "failure", "", &["cargo", "test", "--lib"]);
+    let r = rerun(
+        dir.path(),
+        Some(log),
+        "failure",
+        "",
+        &["cargo", "test", "--lib"],
+    );
     assert_eq!(r.out.status.code(), Some(1), "{}", text(&r.out));
     // Two steps failed and only one finished with a summary: the same.
     let dir = sandbox();
-    let r = rerun(dir.path(), Some(TWO_FAILED), "failure failure", "", &["cargo", "test", "--lib"]);
+    let r = rerun(
+        dir.path(),
+        Some(TWO_FAILED),
+        "failure failure",
+        "",
+        &["cargo", "test", "--lib"],
+    );
     assert_eq!(r.out.status.code(), Some(1), "{}", text(&r.out));
 }
 
@@ -212,7 +244,13 @@ fn issue_1817_a_rerun_that_runs_no_test_is_not_flaky() {
 fn issue_1817_a_green_run_reruns_nothing() {
     let dir = sandbox();
     let ok = "test loom_tests::park ... ok\ntest result: ok. 1 passed\n";
-    let r = rerun(dir.path(), Some(ok), "success success", "", &["cargo", "test", "--lib"]);
+    let r = rerun(
+        dir.path(),
+        Some(ok),
+        "success success",
+        "",
+        &["cargo", "test", "--lib"],
+    );
     assert!(r.out.status.success(), "{}", text(&r.out));
     assert!(r.calls.is_empty(), "{:?}", r.calls);
     // No log at all (the local runner does not capture one) is the same.
@@ -282,10 +320,10 @@ fn steps(job: &str) -> Vec<Vec<&'static str>> {
         }
         if indent == 6 && line.trim_start().starts_with("- ") {
             out.push(vec![line.trim().trim_start_matches("- ")]);
-        } else if indent > 6 {
-            if let Some(s) = out.last_mut() {
-                s.push(line.trim());
-            }
+        } else if indent > 6
+            && let Some(s) = out.last_mut()
+        {
+            s.push(line.trim());
         }
     }
     out
@@ -303,7 +341,9 @@ fn issue_1817_merge_gate_captures_miri_and_loom_and_reruns_on_release_only() {
             .iter()
             .filter(|s| {
                 s.iter().any(|l| {
-                    l.starts_with("run:") && l.contains(marker) && !l.contains("rerun-failed-tests.sh")
+                    l.starts_with("run:")
+                        && l.contains(marker)
+                        && !l.contains("rerun-failed-tests.sh")
                 })
             })
             .collect();
@@ -331,7 +371,9 @@ fn issue_1817_merge_gate_captures_miri_and_loom_and_reruns_on_release_only() {
             "{job}: the last step does not rerun from {log}: {last:?}"
         );
         assert!(
-            !last.iter().any(|l| l.starts_with("run:") && l.contains("${{")),
+            !last
+                .iter()
+                .any(|l| l.starts_with("run:") && l.contains("${{")),
             "{job}: the rerun step's run: holds an expression tools/local-ci.py refuses"
         );
         // Every step id the rerun step reads an outcome from is one of the job's test steps.

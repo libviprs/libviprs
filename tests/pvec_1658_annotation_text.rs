@@ -613,7 +613,11 @@ fn issue_1820_multileader_middle_and_bottom_rows_anchor_by_row_and_column() {
     // middle row sits lower than that and still under the location, the bottom row puts the
     // descenders on it, so its baseline is above it.
     assert!((left.y - right.y).abs() < 1e-9, "{} {}", left.y, right.y);
-    assert!(left.y > 20.0 - 2.5 + 1e-6 && left.y < 20.0, "middle baseline {}", left.y);
+    assert!(
+        left.y > 20.0 - 2.5 + 1e-6 && left.y < 20.0,
+        "middle baseline {}",
+        left.y
+    );
     assert!(
         centre.y > left.y && centre.y >= 20.0 - 1e-9,
         "bottom baseline {}",
