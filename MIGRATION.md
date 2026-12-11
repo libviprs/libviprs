@@ -794,7 +794,10 @@ did not change: it moved to `libviprs-dwg-acadsharp`, a crate in this repository
 (`crates/libviprs-dwg-acadsharp`) that is never published, because `acadsharp-rs` is a git
 dependency with a native archive behind it and crates.io takes neither.
 
-Depend on it by git, next to libviprs, and swap the paths:
+Depend on it by git, and take libviprs from the same git revision (or point
+`[patch.crates-io] libviprs` at it). The companion names libviprs by path inside the repository,
+so a libviprs from crates.io next to it is a second copy of the crate, and its `AcadSharpDecoder`
+would implement the other copy's `CadDecoder`. Then swap the paths:
 
 ```rust
 // 0.7.0, with --features dwg-acadsharp

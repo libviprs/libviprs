@@ -41,5 +41,6 @@ cargo test -p libviprs-dwg-acadsharp \
   --test vector_1034_fidelity_native \
   --test vector_1036_dwg_corpus \
   --test vector_1292_hardened \
+  --test vector_1294_dwg_versions \
   --test vector_1038_entity_matrix \
   --test vector_1391_limits
