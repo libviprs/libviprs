@@ -79,8 +79,8 @@
 //!   reader (issue #1328). Pure Rust; the PVec facade (`pvec-facade`) comes from crates.io.
 //! - **`pvec-write`** — gates `pvec::writer`, the one funnel that writes normalized geometry into a
 //!   PVec artifact through the facade's `PvecWriter`, and `pvec::publish`, the atomic publish of
-//!   the artifact and its report (issue #1314). Pure Rust; the PVec facade is a git dependency
-//!   pinned by revision.
+//!   the artifact and its report (issue #1314). Pure Rust; the PVec facade (`pvec-facade`) comes from
+//!   crates.io.
 //! - **`pvec-convert`** — gates `pvec_convert`, the conversion API: a DWG, a view profile and
 //!   resource limits in, a published `.pvec` artifact and its conversion report out (issue
 //!   #1048). Joins `pvec-write` and `dwg-acadrust`; acadrust is the default provider.
