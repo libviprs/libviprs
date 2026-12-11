@@ -77,19 +77,17 @@
 //!   On by default.
 //! - **`pvec-normalized`** — gates `pvec::normalized`, `Normalized2DGeometry`, the thin
 //!   adapter over PVec's public curve model (`pvec-geometry`, with the numeric policy
-//!   under it). Pure Rust; both PVec crates are git dependencies pinned by revision.
+//!   under it). Pure Rust; both PVec crates come from crates.io at 0.1.0.
 //! - **`pvec-spline`** — gates `pvec::dwg_spline`, exact B-spline extraction from a
 //!   provider's `RawGeometry::Spline`, validated against PVec's numeric policy
-//!   (`pvec-numeric`). Needs no reader. Pure Rust; the PVec crate is a git dependency
-//!   pinned by revision.
+//!   (`pvec-numeric`). Needs no reader. Pure Rust; the PVec crate comes from crates.io.
 //! - **`pvec-raster`** — gates `raster_pvec::container`, which hands a raster pyramid's
 //!   tiles (untouched) and placement to PVec's writer and reads them back through its
-//!   reader (issue #1328). Pure Rust; the PVec facade is a git dependency pinned by
-//!   revision.
+//!   reader (issue #1328). Pure Rust; the PVec facade (`pvec-facade`) comes from crates.io.
 //! - **`pvec-write`** — gates `pvec::writer`, the one funnel that writes normalized geometry into a
 //!   PVec artifact through the facade's `PvecWriter`, and `pvec::publish`, the atomic publish of
-//!   the artifact and its report (issue #1314). Pure Rust; the PVec facade is a git dependency
-//!   pinned by revision.
+//!   the artifact and its report (issue #1314). Pure Rust; the PVec facade (`pvec-facade`) comes from
+//!   crates.io.
 //! - **`pvec-convert`** — gates `pvec_convert`, the conversion API: a DWG, a view profile and
 //!   resource limits in, a published `.pvec` artifact and its conversion report out (issue
 //!   #1048). Joins `pvec-write` and `dwg-acadrust`; acadrust is the default provider.

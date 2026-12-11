@@ -8,12 +8,12 @@ build of them does from here, and `tests/pvec_version_compat.rs` holds it to the
 Every outcome is one of four words: **reads**, **writes**, **refuses**, **reads with a reduced capability set**.
 
 The pin is `tests/fixtures/pvec_compat.json`. The test fails if the document and the pin disagree in either
-direction, and if the pin and the code disagree: the PVec revision in `Cargo.toml`, the capability set an artifact
+direction, and if the pin and the code disagree: the PVec version in `Cargo.toml`, the capability set an artifact
 written by this build declares, the DWG versions the provider takes, and the provider revision.
 
 ## The PVec container
 
-This build links `pvec` at revision `544afaf8ee07e75bcb4575c861ced01a3a700fc0` and writes container version 1.0.
+This build links `pvec-facade` 0.1.0 from crates.io (published from libviprs/pvec `0ccc6a1b`, #1819) and writes container version 1.0.
 
 | direction | container version | outcome |
 |---|---|---|

@@ -1,7 +1,7 @@
 //! N8.7 (#1449, slice of #1070): the integration contract is frozen, and the document, the pin
 //! and the code are held together in both directions.
 //!
-//! Five things are pinned (`tests/fixtures/pvec_integration_contract.json`): the PVec revision with
+//! Five things are pinned (`tests/fixtures/pvec_integration_contract.json`): the PVec version with
 //! the container version and capability set this build writes, the numeric policy by reference,
 //! the v1 view profile knob by knob, the accepted corpus revision, and the provider range. The
 //! test fails when a pin is blank, when a pin and the code differ, and when the document and the
@@ -71,17 +71,18 @@ fn code_problems(pin: &Value) -> Vec<String> {
     blanks(&pin["pins"], "pins", &mut out);
     let p = &pin["pins"];
 
-    let rev = read("Cargo.toml")
+    // PVec comes from crates.io since #1819, so the pin is the published version, not a revision.
+    let version = read("Cargo.toml")
         .lines()
         .find(|l| l.starts_with("pvec-facade = {"))
-        .and_then(|l| l.split("rev = \"").nth(1))
+        .and_then(|l| l.split("version = \"").nth(1))
         .and_then(|r| r.split('"').next())
-        .unwrap_or("")
-        .to_string();
-    if p["pvec"]["rev"].as_str() != Some(&rev) {
+        .map(|v| v.trim_start_matches('=').to_string())
+        .unwrap_or_default();
+    if p["pvec"]["version"].as_str() != Some(&version) {
         out.push(format!(
-            "the PVec revision pin {} is not Cargo.toml's {rev}",
-            p["pvec"]["rev"]
+            "the PVec version pin {} is not Cargo.toml's {version}",
+            p["pvec"]["version"]
         ));
     }
     let caps: Vec<u64> = {
@@ -178,8 +179,8 @@ fn doc_problems(doc: &str, pin: &Value) -> Vec<String> {
     must(
         &mut out,
         doc,
-        "the PVec revision",
-        p["pvec"]["rev"].as_str().unwrap().to_string(),
+        "the PVec version",
+        format!("`pvec-facade` {}", p["pvec"]["version"].as_str().unwrap()),
     );
     must(
         &mut out,
