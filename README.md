@@ -360,11 +360,11 @@ The `pdfium` feature requires `libpdfium.so` at runtime. Pre-compiled binaries b
 ```bash
 # x86_64
 curl -L -o pdfium.tgz \
-  https://github.com/libviprs/libviprs-dep/releases/download/pdfium-8085/pdfium-linux-x64.tgz
+  https://github.com/libviprs/libviprs-dep/releases/download/pdfium-8212/pdfium-linux-x64.tgz
 
 # arm64
 curl -L -o pdfium.tgz \
-  https://github.com/libviprs/libviprs-dep/releases/download/pdfium-8085/pdfium-linux-arm64.tgz
+  https://github.com/libviprs/libviprs-dep/releases/download/pdfium-8212/pdfium-linux-arm64.tgz
 
 # Extract and install
 tar xzf pdfium.tgz
@@ -372,18 +372,19 @@ sudo cp pdfium-linux-*/lib/libpdfium.so /usr/local/lib/
 sudo ldconfig
 ```
 
-`pdfium-8085` is what CI installs and what `libviprs-tests` pins, so these
+`pdfium-8212` is what CI installs and what `libviprs-tests` pins, so these
 instructions reproduce what the suite runs. One caveat worth knowing rather than
 discovering: the crate requests `pdfium-render`'s `pdfium_7881` feature, which
 selects the bindgen set, so the bindings and the library are a version apart.
-`pdfium-render 0.9.4` offers no newer ABI (`pdfium_latest = ["pdfium_7881"]`), so
-there is nothing to move to yet.
+`pdfium-render 0.9.4` offers no newer ABI (`pdfium_latest = ["pdfium_7881"]`).
+0.9.7 ships `pdfium_8179`, and moving the bindings there is a change of its own.
 
-That gap is measured rather than tolerated on trust. Every pdfium suite passes
-against the 8085 library on arm64 and x64. The 7881 to 8085 public headers add
+That gap is measured rather than tolerated on trust. `cargo test --features
+pdfium` passes against the 8212 library on arm64 and x64. The 7881 to 8085 public headers add
 11 functions that libviprs never calls, and the one changed declaration is
 `FPDF_LIBRARY_CONFIG`, which gained two trailing fields that libviprs never
-passes because it initialises pdfium with plain `FPDF_InitLibrary`.
+passes because it initialises pdfium with plain `FPDF_InitLibrary`. From 8085
+to 8212 no function, signature or struct changed at all.
 `tests/pdfium_abi_and_binary_pins.rs` records the pair and fails if either half
 moves, so the next person to bump one has to redo that comparison rather than
 inherit this paragraph.
