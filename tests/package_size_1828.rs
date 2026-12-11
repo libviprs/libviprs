@@ -8,7 +8,11 @@ use std::process::Command;
 
 const CRATES_IO_LIMIT: u64 = 10 * 1024 * 1024;
 
+// `cargo package` resolves a lockfile for the `.crate` against the crates.io index even with
+// `--no-verify`, so this needs the network and stays out of the offline gates. The release gate runs
+// it with `--ignored`.
 #[test]
+#[ignore = "needs the crates.io index; run with --ignored in the release gate (#1828)"]
 #[cfg_attr(miri, ignore)] // spawns cargo, which Miri supports on no target (#714)
 fn issue_1828_the_package_fits_the_crates_io_limit_and_leaves_the_test_data_out() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -48,7 +52,6 @@ fn issue_1828_the_package_fits_the_crates_io_limit_and_leaves_the_test_data_out(
         "oracle-captures/convolution/",
         "web/",
         "docs/spikes/",
-        "CHANGELOG.md-e",
     ] {
         assert!(
             !files.lines().any(|f| f.starts_with(left_out)),

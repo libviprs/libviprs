@@ -525,15 +525,15 @@ keywords = ["image", "pyramid", "tiles", "deepzoom", "pdf"]
 categories = ["multimedia::images", "graphics"]
 readme = "README.md"
 # What the published crate leaves out (#1828): test data and tooling it never reads, which put the
-# `.crate` over crates.io's 10 MiB upload limit. `src/` reads `fonts/` and, in its test modules,
-# `oracle-captures/foreign-*`, so those stay. `tests/package_size_1828.rs` holds the limit.
+# `.crate` over crates.io's 10 MiB upload limit. The library's build reads `fonts/` and a few files
+# under `src/`; its test modules read `oracle-captures/foreign-*`, which stay, and `tests/fixtures`
+# and `fuzz/corpus`, which only matter in this repository. `tests/package_size_1828.rs` holds the limit.
 exclude = [
-    "tests/fixtures/",
-    "conformance/",
-    "oracle-captures/convolution/",
-    "web/",
-    "docs/spikes/",
-    "CHANGELOG.md-e",
+    "/tests/fixtures/",
+    "/conformance/",
+    "/oracle-captures/convolution/",
+    "/web/",
+    "/docs/spikes/",
 ]
 
 # Build docs.rs with every feature enabled and the `docsrs` cfg set, so the
