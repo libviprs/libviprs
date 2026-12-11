@@ -524,6 +524,17 @@ homepage = "https://libviprs.org"
 keywords = ["image", "pyramid", "tiles", "deepzoom", "pdf"]
 categories = ["multimedia::images", "graphics"]
 readme = "README.md"
+# What the published crate leaves out (#1828): test data and tooling it never reads, which put the
+# `.crate` over crates.io's 10 MiB upload limit. `src/` reads `fonts/` and, in its test modules,
+# `oracle-captures/foreign-*`, so those stay. `tests/package_size_1828.rs` holds the limit.
+exclude = [
+    "tests/fixtures/",
+    "conformance/",
+    "oracle-captures/convolution/",
+    "web/",
+    "docs/spikes/",
+    "CHANGELOG.md-e",
+]
 
 # Build docs.rs with every feature enabled and the `docsrs` cfg set, so the
 # hosted documentation renders the feature-gated surface (render_page_pdfium,

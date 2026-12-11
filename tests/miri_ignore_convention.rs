@@ -489,7 +489,8 @@ const EXPECTED_SRC_MODULES: usize = 32;
 /// #1745 and #1746 add 2: `tests/fixtures_1745_attachments.rs::generator_is_reproducible`, which runs the generator twice, and `tests/plot_files_1746_lookup.rs::fifo_or_directory_is_unsafe`, which makes a fifo. It said 62 before this line moved (#1769).
 /// #1817 adds 9: the `tests/rerun_failed_tests_1817.rs` cells, which run `scripts/rerun-failed-tests.sh` against a fake cargo (the wiring cell is counted with them). It said 64 before this line moved.
 /// #1826 takes 1 away: `tests/vector_1036_dwg_corpus.rs` moved to `crates/libviprs-dwg-acadsharp` with the ACadSharp provider, which this scan does not read. It said 73 before this line moved.
-const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 72;
+/// #1828 adds 1: `tests/package_size_1828.rs`, which runs `cargo package`. It said 72 before this line moved.
+const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 73;
 
 /// The filesystem-touching tests still allowed to run under Miri, and so still
 /// allowed to end the whole run on their first syscall.
@@ -975,7 +976,8 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1817 adds 9: the `tests/rerun_failed_tests_1817.rs` cells, which write a fake cargo and a step log in a temp dir. It said 1916 before this line moved.
 /// #1820 adds 1: the `tests/pvec_1658_annotation_text.rs` cell that converts multileaders at the middle and bottom rows in a temp dir. It said 1925 before this line moved.
 /// #1826 takes 29 away and adds 2: the ACadSharp tests moved to `crates/libviprs-dwg-acadsharp` with the provider (this scan reads only the root crate), the 1035 and 1485 acadsharp cells are gone, and `tests/split_1826_acadsharp_companion.rs` reads two files. It said 1926 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1899;
+/// #1828 adds 1: `tests/package_size_1828.rs` packages the crate into a temp dir. It said 1899 before this line moved.
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1900;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {
