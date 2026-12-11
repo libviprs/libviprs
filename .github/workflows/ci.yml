@@ -360,8 +360,8 @@ jobs:
       # `${{ }}` expression.
       - name: Install the pinned libpdfium
         env:
-          PDFIUM_RELEASE: pdfium-8085
-          PDFIUM_SHA256: ec671f549717c8c3e1642680cd834a9dbc580fb3c239bc3a426e9475166aaa63
+          PDFIUM_RELEASE: pdfium-8212
+          PDFIUM_SHA256: 96f6a47d65d2309174898cf9f49fcaa6346008f773c9529185a45d70b2386241
         run: |
           set -euo pipefail
           curl -fsSL -o /tmp/pdfium.tgz "https://github.com/libviprs/libviprs-dep/releases/download/${PDFIUM_RELEASE}/pdfium-linux-x64.tgz"

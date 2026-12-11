@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **CI, `tools/Dockerfile.ci` and the README install libpdfium 8212** (the `pdfium-8212` release of libviprs-dep, digests pinned), up from 8085 (issue #1823). The bindings stay on `pdfium_7881`, so `DECLARED_GAP` in `tests/pdfium_abi_and_binary_pins.rs` is now 7881 against 8212. From 8085 to 8212 the public headers change no function, signature or struct and the exported `FPDF_*` set is identical, and `cargo test --features pdfium` passes against the 8212 library on arm64 and x64.
+
 ## [0.7.0] — 2026-12-04
 
 Everything under `pvec` and `pvec_convert`, and the `pvec-*`, `dwg-acadrust`, `dwg-acadsharp` and `jbig2` features, is new since 0.6.1. So the entries under Breaking change types 0.6.1 did not have: code written against the 0.6.1 crate does not hit them, they only matter to code that built against `main` by git revision between the two releases. What a 0.6.1 build does pick up without asking is `dwg-acadrust` as a default feature (see Changed).

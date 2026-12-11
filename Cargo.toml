@@ -302,13 +302,14 @@ openjpeg2-pure = { package = "openjpeg2-pure-rs", version = "0.1.1" }
 # alongside our own `image = "0.25"`.
 #
 # The bindings and the installed library are deliberately not the same
-# milestone. CI, `tools/Dockerfile.ci` and libviprs-tests install libpdfium
-# 8085 (libviprs-dep release `pdfium-8085`), while 0.9.4 stops at
-# `pdfium_7881`, so the bindings are 7881 and the binary is 8085. Measured on
-# arm64 and x64: every pdfium suite passes against 8085, and the 7881 to 8085
-# header diff adds 11 functions this crate never calls and two trailing fields
-# on `FPDF_LIBRARY_CONFIG`, which is never passed because `init_pdfium` uses
-# plain `FPDF_InitLibrary`. The evidence and the exact pair are recorded in
+# milestone. CI and `tools/Dockerfile.ci` install libpdfium 8212
+# (libviprs-dep release `pdfium-8212`), while 0.9.4 stops at `pdfium_7881`,
+# so the bindings are 7881 and the binary is 8212. Measured on arm64 and x64:
+# every pdfium suite passes against 8212, the 7881 to 8085 header diff adds 11
+# functions this crate never calls and two trailing fields on
+# `FPDF_LIBRARY_CONFIG`, which is never passed because `init_pdfium` uses
+# plain `FPDF_InitLibrary`, and 8085 to 8212 changes no declaration at all.
+# The evidence and the exact pair are recorded in
 # `DECLARED_GAP` in `tests/pdfium_abi_and_binary_pins.rs`, which fails the
 # moment either half moves.
 #
