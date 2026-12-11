@@ -372,16 +372,15 @@ sudo cp pdfium-linux-*/lib/libpdfium.so /usr/local/lib/
 sudo ldconfig
 ```
 
-`pdfium-8212` is what CI and `tools/Dockerfile.ci` install, so these
-instructions reproduce what the suite runs. `libviprs-tests` still pins
-the 8085 build until it moves too. One caveat worth knowing rather than
+`pdfium-8212` is what CI installs and what `libviprs-tests` pins, so these
+instructions reproduce what the suite runs. One caveat worth knowing rather than
 discovering: the crate requests `pdfium-render`'s `pdfium_7881` feature, which
 selects the bindgen set, so the bindings and the library are a version apart.
 `pdfium-render 0.9.4` offers no newer ABI (`pdfium_latest = ["pdfium_7881"]`).
 0.9.7 ships `pdfium_8179`, and moving the bindings there is a change of its own.
 
-That gap is measured rather than tolerated on trust. Every pdfium suite passes
-against the 8212 library on arm64 and x64. The 7881 to 8085 public headers add
+That gap is measured rather than tolerated on trust. `cargo test --features
+pdfium` passes against the 8212 library on arm64 and x64. The 7881 to 8085 public headers add
 11 functions that libviprs never calls, and the one changed declaration is
 `FPDF_LIBRARY_CONFIG`, which gained two trailing fields that libviprs never
 passes because it initialises pdfium with plain `FPDF_InitLibrary`. From 8085

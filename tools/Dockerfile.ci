@@ -46,16 +46,19 @@ RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
 # Since #1172 `ci.yml` does pin one: its Test job downloads this release for
 # the `cargo test --features pdfium` cell. That copy is in this repository, so
 # `tests/pdfium_abi_and_binary_pins.rs` checks its release and its amd64 digest
-# against the two lines below. The tests repo's copy is still checked by hand.
+# against the two lines below. The tests repo's copy is checked from that side:
+# libviprs-tests always has this repository beside it, so its
+# `tests/pdfium_provenance.rs` reads this file and compares (libviprs-tests#390).
 #
-# Nothing enforces the lockstep, and that is a decision rather than an
+# Nothing here enforces the lockstep, and that is a decision rather than an
 # oversight. The obvious guard is a test here that reads
 # `../libviprs-tests/Dockerfile` and compares, but the sibling is absent in the
 # normal layout: `local-ci.py` already treats a missing sibling as ordinary and
 # reports SKIP on the integration job, and an agent worktree has no sibling
 # beside it at all. A guard that hard-fails without the sibling would be red in
-# the common case and a guard that skips is no guard, so for now the two files
-# above are named here and checked by hand at bump time (#1012).
+# the common case and a guard that skips is no guard, so the two files above
+# are named here and the check lives in libviprs-tests, where the sibling is
+# always present (#1012, libviprs-tests#390).
 ARG PDFIUM_RELEASE=pdfium-8212
 ARG TARGETARCH
 RUN case "${TARGETARCH}" in \

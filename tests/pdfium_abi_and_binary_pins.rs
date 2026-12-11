@@ -3,8 +3,8 @@
 //! (issue #1017).
 //!
 //! `Cargo.toml` asks `pdfium-render` for `pdfium_7881`, which selects a whole
-//! generated binding set. Every place that installs a libpdfium installs
-//! **8212**. Those are two different PDFium milestones and until this guard
+//! generated binding set. Every place in this repository that installs a
+//! libpdfium installs **8212**. Those are two different PDFium milestones and until this guard
 //! there was nothing in the repository that held both numbers at once, so
 //! neither could be seen to disagree with the other.
 //!
@@ -84,8 +84,10 @@
 //!   `fpdf_edit.h` and the removal of the XFA-only `PDF_USE_XFA` macro from
 //!   `fpdfview.h`. No function, signature or struct changed, so everything
 //!   said above about 7881 against 8085 holds for 7881 against 8212.
-//! * **Exports.** The exported `FPDF_*` set is identical, 433 symbols in both
-//!   on linux-x64 and on mac-arm64, and both builds use the same `args.gn`.
+//! * **Exports.** The `FPDF_*` symbols the shared library actually exports
+//!   (433, fewer than the headers declare because of the Skia, XFA and V8
+//!   entry points above) are the same set in both, on linux-x64 and on
+//!   mac-arm64, and both builds use the same `args.gn`.
 //! * **Suites.** `cargo test --features pdfium` with `PDFIUM_PATH` at the 8212
 //!   `.so`, on main at 785c8a7b: 4580 passed, 0 failed, 48 ignored on
 //!   `linux/arm64` and the same on `linux/amd64`.
