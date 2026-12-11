@@ -3,7 +3,7 @@
 # to be detached by its own empty [workspace] table, which gave it a private
 # lockfile and silently dropped the pdfium-render fork patch.
 [workspace]
-members = ["fuzz"]
+members = ["fuzz", "crates/libviprs-dwg-acadsharp"]
 # Stated explicitly for clarity; this is already the edition-2024 default
 # (MSRV-aware resolver v3), so resolution behavior is unchanged.
 resolver = "3"
@@ -323,10 +323,10 @@ pdfium-render = { version = "0.9.4", default-features = false, features = [
 	"image_025",
 ] }
 proptest = "1"
-# The DWG provider (issue #1030), optional and off by default. It is a git
-# dependency because `acadsharp-rs` is not on crates.io yet, which means this
-# crate cannot be published to crates.io while the line below stands: swap it
-# for a registry version in the same change that publishes `acadsharp-rs`.
+# The experimental DWG provider (issue #1030). Only `crates/libviprs-dwg-acadsharp` uses it since
+# #1826: it is a git dependency whose build script links a NativeAOT archive, so it can't go to
+# crates.io, and the companion crate that names it is `publish = false`. libviprs itself does not
+# depend on it, so the published crate never mentions it.
 acadsharp-rs = { git = "https://github.com/libviprs/acadsharp-rs", rev = "f23f37bd453e02e660ef655faa381c45509d8ac1", version = "0.1.0" }
 # The pure-Rust DWG reader the first `pvec` provider uses (issue #1072), optional, and on
 # by default through the `dwg-acadrust` feature. It is libviprs' own fork of hakanaktt/acadrust (MPL-2.0, a crate
@@ -550,9 +550,9 @@ incompatible_msrv = "warn"
 
 [features]
 # acadrust is the default DWG provider (Rom's decision, 2026-11-03), so `dwg-acadrust` is the
-# one default feature. It is pure Rust and needs nothing installed. acadsharp-rs is an
-# experiment and `dwg-acadsharp` is never reachable from `default`
-# (`tests/pvec_1079_provider_default.rs` holds both).
+# one default feature. It is pure Rust and needs nothing installed. The experimental acadsharp-rs
+# provider is not a feature of this crate any more: it lives in `crates/libviprs-dwg-acadsharp`
+# (#1826), and `tests/split_1826_acadsharp_companion.rs` holds that.
 default = ["dwg-acadrust"]
 pdfium = ["dep:pdfium-render"]
 pdfium-static = ["pdfium", "pdfium-render/static"]
@@ -566,20 +566,11 @@ pdfium-static = ["pdfium", "pdfium-render/static"]
 # The name reflects that this is a generic object-store seam requiring an
 # injected backend, not a ready-to-use S3 client.
 object-store-sink = []
-# EXPERIMENTAL. The `acadsharp-rs` DWG provider behind `cad::CadDecoder` (issue #1030). It is
-# opt-in, kept and not removed, and acadrust is the default provider instead. The
-# CAD-neutral core (`cad`) is not behind a feature and builds without this one;
-# this feature only adds `cad::acadsharp::AcadSharpDecoder`. It needs no .NET at
-# run time: `acadsharp-rs` links a NativeAOT archive that its own build script
-# resolves, and a build with no archive still compiles and reports `Unlinked`
-# from `AcadSharpDecoder::new` instead of failing.
-dwg-acadsharp = ["dep:acadsharp-rs"]
 # The acadrust DWG provider behind `pvec::DwgProvider` (issue #1072), the first one
 # Epic N's analytic path reads through (the decision on #1239), and a default feature. Pure Rust: no `links`
-# key, no native archive, no runtime loader, so unlike `dwg-acadsharp` it needs nothing
-# installed. `pvec` itself is not behind a feature and builds without this one; this
-# only adds `pvec::dwg_acadrust::AcadrustProvider`. The existing `cad::CadDecoder` path,
-# and `dwg-acadsharp` with it, is untouched. It also enables `pvec-normalized` and
+# key, no native archive, no runtime loader, so unlike the ACadSharp companion crate it needs
+# nothing installed. `pvec` itself is not behind a feature and builds without this one; this
+# only adds `pvec::dwg_acadrust::AcadrustProvider` (and `cad::acadrust`). It also enables `pvec-normalized` and
 # `pvec-spline` (no crate beyond the PVec ones those two already name), because the PVec
 # conformance suites in `tests/` (issue #1050) open corpus drawings through this provider and
 # compare them through those two, and CI runs each feature on its own: a suite gated on all
@@ -605,7 +596,7 @@ pvec-normalized = ["dep:pvec-geometry", "dep:pvec-numeric", "dep:pvec-entity"]
 pvec-write = ["pvec-normalized", "pvec-raster", "dep:pvec-facade", "dep:pvec-capabilities", "dep:pvec-container", "dep:pvec-components"]
 # `pvec_convert`: the conversion API (issue #1048). One call takes a DWG and a view profile and
 # publishes a `.pvec` artifact with its conversion report. Acadrust is the default provider
-# (`tests/pvec_1079_provider_default.rs`), so the feature pulls it in; `acadsharp-rs` stays opt-in.
+# (`tests/pvec_1079_provider_default.rs`), so the feature pulls it in.
 # Pure Rust, no new dependency beyond the two features it joins.
 pvec-convert = ["pvec-write", "dwg-acadrust"]
 # `pvec::thumbnail` and `PvecConversion::thumbnail` (issue #1629): a PNG of a sheet at a width the caller picks,
@@ -761,7 +752,6 @@ acadrust = { workspace = true, optional = true }
 pvec-numeric = { workspace = true, optional = true }
 pvec-facade = { workspace = true, optional = true }
 pvec-capabilities = { workspace = true, optional = true }
-acadsharp-rs = { workspace = true, optional = true }
 pvec-geometry = { workspace = true, optional = true }
 pvec-container = { workspace = true, optional = true }
 pvec-components = { workspace = true, optional = true }

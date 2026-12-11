@@ -1,0 +1,19 @@
+[package]
+name = "libviprs-dwg-acadsharp"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+description = "The experimental acadsharp-rs DWG provider for libviprs, behind its cad::CadDecoder trait"
+repository = "https://github.com/libviprs/libviprs"
+# Never on crates.io: acadsharp-rs is a git dependency whose build script links a NativeAOT
+# archive, which is why this provider moved out of libviprs in the first place (#1826).
+publish = false
+
+[dependencies]
+# The core without its default DWG provider: this crate is the provider.
+libviprs = { path = "../..", default-features = false }
+acadsharp-rs = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

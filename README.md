@@ -344,7 +344,6 @@ How a DWG or a vector PDF page becomes a PVec artifact: [architecture](docs/pvec
 | `jbig2` | off | Decodes `JBIG2Decode` image streams in a PDF through `hayro-jbig2` when `pvec::pdf_image` bakes a page, 1 bit per pixel with 0 as black. Implies `pvec-raster`. Costs **2 crates** (`hayro-jbig2` and `hayro-ccitt`, both `forbid(unsafe_code)`). Stays off by default until 24 hours of its fuzz target are clean, which they are not yet, so do not enable it on untrusted PDFs: `hayro-jbig2` can still allocate several GB (6.4 GB in #1550) or never return (#1700) (measured on 0.3.1, and 0.4.0 fixes none) (`LaurenzV/hayro` #1700, #1701, #1598, #1550 are open); without it the filter is refused as `filter-not-enabled:JBIG2Decode`. |
 | `jp2k` | off | Enables the JPEG 2000 loader and encoder: `decode_jp2k`, `Raster::encode_jp2k`, `Raster::save_jp2k`, and the `.jp2` / `.j2k` rows in the content sniffer. Costs **2 crates** (`hayro-jpeg2000` and `openjpeg2-pure-rs`, neither of which has a dependency of its own), so what it buys back is compile time rather than crate count; without it every entry point still exists and returns a typed refusal. |
 | `avif` | off | Enables the AV1 decode inside `decode_avif` (still images only). Costs 16 crates (`rav1d` and its runtime tree); without it the entry point still parses the container, checks the codec and applies all three decode limits, and refuses the decode itself. |
-| `dwg-acadsharp` | off | **Experimental.** Enables `cad::acadsharp`, the `acadsharp-rs` DWG provider behind `cad::CadDecoder` (`AcadSharpDecoder`), an opt-in alternative to the acadrust tile-path decoder, chosen with `vector::convert::decoder_for(ProviderKind::AcadSharp, ..)`. Needs no .NET at run time: `acadsharp-rs` links a NativeAOT archive its own build script resolves, and a build with no archive still compiles and `AcadSharpDecoder::new` reports `Unlinked` instead of failing. The CAD-neutral `cad` module is not behind a feature. |
 | `serde` | off | Adds public `Serialize` / `Deserialize` derives to the wire and config types (`PyramidPlan`, `EngineConfig`, `TileCoord`, `Layout`, ...) so an out-of-process caller can rebuild a job from JSON. Adds no dependencies. |
 | `test-util` | off | Exposes the crate's test-only sink doubles (`SlowSink`) to dependent crates, chiefly the external `libviprs-tests` suite. Adds no dependencies. |
 
@@ -420,7 +419,7 @@ with the checklist in CONTRIBUTING.md.
 GitHub Actions runs two workflows, twelve jobs between them:
 
 **CI**, on every branch push and on pull requests that no push accompanies (`.github/workflows/ci.yml`):
-- `Check & Lint`: `cargo fmt --check`, then `cargo clippy -D warnings` once per feature. That is the default build plus `pdfium`, `object-store-sink`, `tracing`, `avif`, `svg`, `jxl`, `packfile`, `serde`, `jp2k`, `jbig2`, `dwg-acadsharp`, `dwg-acadrust`, `pvec-normalized`, `pvec-spline`, `pvec-raster`, `pvec-write`, `pvec-convert` and `pvec-raster-thumbnail`, because code behind any other `cfg` used to be linted by nothing, and a `cargo build --features s3` for the deprecated alias
+- `Check & Lint`: `cargo fmt --check`, then `cargo clippy -D warnings` once per feature. That is the default build plus `pdfium`, `object-store-sink`, `tracing`, `avif`, `svg`, `jxl`, `packfile`, `serde`, `jp2k`, `jbig2`, `dwg-acadrust`, `pvec-normalized`, `pvec-spline`, `pvec-raster`, `pvec-write`, `pvec-convert` and `pvec-raster-thumbnail`, because code behind any other `cfg` used to be linted by nothing, and a `cargo build --features s3` for the deprecated alias
 - `MSRV`: `cargo check` on the pinned toolchain, once per feature family that declares no `rust-version` of its own, plus a guard that the three written-out MSRV claims still agree. The version stays out of the job name on purpose: branch protection matches a required check by its exact name, so a bump that renamed the job would leave every open PR waiting on a context no run produces (#1011)
 - `Docs (deny broken, private and redundant intra-doc links)`: `cargo doc --no-deps --all-features`, with each of those three denied
 - `Test`: `cargo test`, once per feature that gates code, because a feature nobody names compiles its bodies out and runs zero assertions
@@ -473,7 +472,7 @@ filesystem.
 
 ```sh
 make fmt      # check formatting
-make clippy   # clippy over the default build and each of the eighteen features CI lints
+make clippy   # clippy over the default build and each of the seventeen features CI lints
 make test     # bare `cargo test`, which is the Test job's first cell of nine
 make doc      # the Docs job
 make miri     # miri (requires nightly + miri component)

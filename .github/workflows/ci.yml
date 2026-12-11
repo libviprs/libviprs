@@ -114,9 +114,10 @@ jobs:
       # feature-gated, so it is invisible to the default clippy/test jobs above.
       # Lint it explicitly so regressions in the sink are caught (issue #382).
       - run: cargo clippy --all-targets --features object-store-sink -- -D warnings -W clippy::incompatible_msrv -W deprecated
-      # The acadsharp-rs DWG provider (issue #1030) is behind `dwg-acadsharp`. It
-      # compiles without a native archive, so this lints the adapter everywhere.
-      - run: cargo clippy --all-targets --features dwg-acadsharp -- -D warnings -W clippy::incompatible_msrv -W deprecated
+      # The acadsharp-rs DWG provider (issue #1030) is the unpublished
+      # libviprs-dwg-acadsharp crate since #1826. It compiles without a native
+      # archive, so this lints the adapter everywhere.
+      - run: cargo clippy -p libviprs-dwg-acadsharp --all-targets -- -D warnings -W clippy::incompatible_msrv -W deprecated
       # The acadrust provider of the `pvec` DWG traits (issue #1072) is behind
       # `dwg-acadrust`. Pure Rust, no archive, so this lints it everywhere.
       - run: cargo clippy --all-targets --features dwg-acadrust -- -D warnings -W clippy::incompatible_msrv -W deprecated
@@ -294,7 +295,7 @@ jobs:
       - run: cargo test --features object-store-sink
       # Without an archive the native tests skip; they need the pinned libviprs-dep
       # archive and LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1 to be a real lane (#1030).
-      - run: cargo test --features dwg-acadsharp --test cad_1030_acadsharp_decoder
+      - run: cargo test -p libviprs-dwg-acadsharp
       # The acadrust provider needs nothing installed, so its tests are a real lane
       # (the two ACadSharp-written fixtures, read by acadrust; issue #1072).
       - run: cargo test --features dwg-acadrust

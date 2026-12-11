@@ -54,7 +54,7 @@ the capability list from the curves it is given and a drawing that holds only so
 | acadrust (default) | below AC1014, or an unknown stamp | AC1014 | refuses |
 
 - The provider is `acadrust` at revision `6952c28dfc34996ac4d16adbfd56f80799005d24` of the `libviprs/acadrust` fork.
-  `acadsharp-rs` is opt-in (the `dwg-acadsharp` feature) and takes the same DWG versions through `cad::CadDecoder`
+  `acadsharp-rs` is opt-in (the unpublished `libviprs-dwg-acadsharp` crate, #1826) and takes the same DWG versions through `cad::CadDecoder`
   (`docs/vector-providers.md`); it is not the default.
 - Since acadrust 0.6.8 (upstream #267), a pre-2007 DWG's text decodes every `\U+XXXX` escape, which applies to
   layer, block and style names in AC1014 to AC1018 files, so such a name can read differently than it did at 0.5.5.

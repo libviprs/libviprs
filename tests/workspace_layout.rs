@@ -73,10 +73,11 @@ fn root_workspace_contains_both_crates() {
     let root = repo_root();
     let meta = metadata_no_deps(&root.join("Cargo.toml"));
     let members = meta["workspace_members"].as_array().unwrap();
+    // libviprs-dwg-acadsharp joined in #1826: the experimental ACadSharp provider, unpublished.
     assert_eq!(
         members.len(),
-        2,
-        "expected exactly the libviprs and libviprs-fuzz members, got: {members:?}"
+        3,
+        "expected exactly the libviprs, libviprs-fuzz and libviprs-dwg-acadsharp members, got: {members:?}"
     );
 }
 

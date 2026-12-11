@@ -8,14 +8,14 @@
 //!
 //! Needs the native archive; without one the lane says so, unless
 //! `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1`, as in the other decoder tests.
-#![cfg(all(feature = "dwg-acadsharp", target_os = "linux"))]
+#![cfg(target_os = "linux")]
 
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use libviprs::cad::acadsharp::{AcadSharpDecoder, ProviderLimits};
+use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
 use libviprs::cad::{CadDecoder, CadSource, ViewKind};
 use libviprs::vector::tiler::{TilerConfig, build_archive_from_view};
 
@@ -27,7 +27,7 @@ const FILE_WALL: Duration = Duration::from_secs(300);
 const EXIT_PROCESSED: i32 = 0;
 
 fn fixtures() -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad");
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/cad");
     let mut v: Vec<PathBuf> = std::fs::read_dir(root.join("g13"))
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -213,7 +213,7 @@ fn the_pathological_deep_dimension_drawing_ends_inside_a_bound() {
         return;
     }
     let bytes = std::fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/g13/g13_dimension_deep.dwg"),
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/cad/g13/g13_dimension_deep.dwg"),
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -237,7 +237,7 @@ fn the_provider_limits_actually_bite() {
         return;
     }
     let bytes = std::fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/g13/g13_many_inserts.dwg"),
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/cad/g13/g13_many_inserts.dwg"),
     )
     .unwrap();
     let decode = |limits: ProviderLimits| {

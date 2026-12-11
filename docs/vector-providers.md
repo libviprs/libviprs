@@ -14,18 +14,20 @@ other side of that trait.
 
 The default provider for the tile path is acadrust (`cad::acadrust`, feature `dwg-acadrust`), pure Rust, with nothing
 to install. The rest of this note is about the experimental ACadSharp provider, reached through the `acadsharp-rs` crate.
-It is behind the `dwg-acadsharp` Cargo feature, and it is the only thing in the
-library that needs a native binary.
+Since #1826 it is not part of libviprs at all: it is `libviprs-dwg-acadsharp`, an unpublished crate in this
+workspace (`crates/libviprs-dwg-acadsharp`), and it is the only thing in the workspace that needs a native binary.
 
 ## What the ACadSharp provider depends on
 
 ```text
-libviprs  --(feature dwg-acadsharp)-->  acadsharp-rs  -->  NativeAOT archive
-(tiler, MVT, PMTiles)                   (safe decoder)     (ACadSharp, from libviprs-dep)
+libviprs-dwg-acadsharp  -->  acadsharp-rs  -->  NativeAOT archive
+(a cad::CadDecoder)           (safe decoder)     (ACadSharp, from libviprs-dep)
 ```
 
 * `acadsharp-rs` is a git dependency pinned by revision in `Cargo.toml`, because it
-  is not on crates.io yet. It is only fetched and compiled when the feature is on.
+  is not on crates.io yet. Only `libviprs-dwg-acadsharp` names it, and that crate is
+  `publish = false`, so the libviprs on crates.io never mentions it. It is only fetched
+  and compiled when you build that crate (`cargo build -p libviprs-dwg-acadsharp`).
 * The decoder itself is ACadSharp compiled with NativeAOT by `libviprs-dep`, shipped
   as a release archive (`acadsharp-linux-x64.tgz`, and a macOS arm64 one). Nothing
   needs .NET at run time: `acadsharp-rs`'s build script links the archive.
@@ -40,7 +42,7 @@ libviprs  --(feature dwg-acadsharp)-->  acadsharp-rs  -->  NativeAOT archive
   `docs/vector-performance-report.md` for what that was measured to hold.
 
 Supported DWG versions are AC1014 through AC1032 (R14 to 2018). That is seven
-version stamps, listed in `SUPPORTED_DWG_VERSIONS` (`src/cad/acadsharp.rs`): AC1014,
+version stamps, listed in `SUPPORTED_DWG_VERSIONS` (`crates/libviprs-dwg-acadsharp/src/lib.rs`): AC1014,
 AC1015, AC1018, AC1021, AC1024, AC1027 and AC1032, and the probe accepts exactly
 those. That the reader decodes all of them is checked outside this repository, in
 `libviprs/acadsharp-rs-tests`, which keeps one drawing per version
@@ -50,28 +52,28 @@ the native reader refuses anyway, is not opened.
 
 ## Building without it
 
-The `dwg-acadsharp` feature is off by default. A plain `cargo build` has the pure-Rust
+The ACadSharp provider is never in a libviprs build. A plain `cargo build` has the pure-Rust
 acadrust reader (the default `dwg-acadrust` feature, behind `pvec::DwgProvider` and the
 tile-path `CadDecoder`) and no native dependency. `--no-default-features` drops acadrust too, for a build with no DWG
 reader at all, and everything that does not read a DWG still works:
 
 ```text
 cargo build                              # acadrust: the PVec provider and the tile-path CadDecoder
-cargo build --features dwg-acadsharp     # plus the experimental ACadSharp CadDecoder
+cargo build -p libviprs-dwg-acadsharp    # the experimental ACadSharp CadDecoder, a crate of its own
 cargo build --no-default-features        # no DWG reader at all
 ```
 
 `vector::convert::default_decoder` returns the acadrust decoder (`cad::acadrust::AcadrustDecoder`)
-whenever `dwg-acadrust` is on, which it is by default, and needs no native library. With both
-features on, acadrust still wins; `vector::convert::decoder_for(ProviderKind::AcadSharp, ..)`
-asks for ACadSharp by name. acadrust draws lines, polylines, arcs, circles, ellipses, splines
+whenever `dwg-acadrust` is on, which it is by default, and needs no native library. ACadSharp is
+not a `ProviderKind` any more (#1826): build `libviprs_dwg_acadsharp::AcadSharpDecoder` and hand it
+to `convert` like any `CadDecoder`. acadrust draws lines, polylines, arcs, circles, ellipses, splines
 and text, hatch loops as polygons (filled when the hatch is solid) and 2D SOLID as a filled
 polygon, MTEXT at its attachment point, leader lines, multileader and tolerance text and block
 attributes, expands INSERTs and draws DIMENSIONs from their blocks, and reports every other
 entity class it does not flatten (points, mlines and the rest) as an
 `UNSUPPORTED_ENTITY` diagnostic instead of dropping it quietly.
 
-Without `dwg-acadrust` and without `dwg-acadsharp`:
+Without `dwg-acadrust`:
 
 * `vector::convert::default_decoder` returns `ConvertError::ProviderNotBuilt`, whose
   message names the `dwg-acadrust` feature to rebuild with.

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **The `dwg-acadsharp` feature and `cad::acadsharp` are gone from libviprs; the experimental ACadSharp provider is the `libviprs-dwg-acadsharp` crate** (issue #1826, part of #1819). `acadsharp-rs` is a git dependency whose build script links a NativeAOT archive, so it can't go to crates.io, and while libviprs named it libviprs couldn't either. The provider moved, unchanged, to `crates/libviprs-dwg-acadsharp`, a `publish = false` member of this workspace that implements the public `cad::CadDecoder` trait, so `libviprs::cad::acadsharp::{AcadSharpDecoder, ProviderLimits, SUPPORTED_DWG_VERSIONS, is_supported_version}` are now `libviprs_dwg_acadsharp::...` under the same names. `ProviderKind::AcadSharp` is gone with it: `decoder_for` and `default_decoder` only build acadrust, and a caller that wants ACadSharp builds `AcadSharpDecoder::new()` (with `with_limits(ProviderLimits::hardened())` where it used to pass `hardened`) and hands it to `convert` like any decoder. The native DWG lane runs the moved tests with `cargo test -p libviprs-dwg-acadsharp`. See "The ACadSharp provider is a crate of its own" in MIGRATION.md.
+
+### Added
+
+- **`cad::decode_escapes` is public** (issue #1826). It turns the MIF `\U+XXXX` and `%%c`/`%%d`/`%%p` codes of a DWG text into the characters a person reads, and a provider outside this crate (the ACadSharp one in `libviprs-dwg-acadsharp`) decodes its text with it the same way acadrust does.
+
 ### Changed
 
 - **The PVec crates come from crates.io at 0.1.0** (issue #1825, part of #1819). The nine crates libviprs builds against are published (libviprs/pvec#326) and pinned `=0.1.0`, the facade by its published name `pvec-facade`. Nothing they do changed: 0.1.0 is the code of the revision libviprs pinned before.

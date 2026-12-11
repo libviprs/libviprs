@@ -12,11 +12,9 @@
 //! exceed the real hardened values (a block bomb, a 100 MB string, tens of
 //! millions of points) is refused: those need the generator work in
 //! libviprs-dep#162, and #1256 stays open for them.
-#![cfg(feature = "dwg-acadsharp")]
-
 use std::path::Path;
 
-use libviprs::cad::acadsharp::{AcadSharpDecoder, ProviderLimits};
+use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
 use libviprs::cad::{CadDecoder, CadSource, CollectSink, DecodeReport, ViewKind};
 
 struct Outcome {
@@ -38,7 +36,7 @@ fn decode(file: &str, limits: ProviderLimits) -> Option<Outcome> {
         }
     };
     let bytes = std::fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/cad/g13")
             .join(file),
     )
@@ -150,7 +148,7 @@ fn max_output_bytes_stops_a_decode_that_emits_a_lot() {
 #[cfg_attr(miri, ignore)]
 fn the_provider_docs_carry_the_worker_pattern() {
     let docs = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/vector-providers.md"),
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("docs/vector-providers.md"),
     )
     .unwrap();
     for needle in [

@@ -1,9 +1,8 @@
 //! The public Rust surface of the vector path (issue #1035): list views, convert
 //! one, report without writing, inspect and validate an archive.
 //!
-//! Every drawing here is built out of a loop, so none of this needs the native
-//! provider. The one test that does says so and skips without it, unless
-//! `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1` makes that a failure.
+//! Every drawing here is built out of a loop or read by the default acadrust provider, so none of
+//! this needs a native library (the ACadSharp cell moved out with that provider, #1826).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -517,7 +516,7 @@ fn a_raster_archive_is_not_a_vector_archive() {
 // Providers
 // ---------------------------------------------------------------------------
 
-#[cfg(not(any(feature = "dwg-acadrust", feature = "dwg-acadsharp")))]
+#[cfg(not(feature = "dwg-acadrust"))]
 #[test]
 fn without_a_provider_the_default_decoder_says_how_to_get_one() {
     let err = libviprs::vector::convert::default_decoder(false)
@@ -525,37 +524,6 @@ fn without_a_provider_the_default_decoder_says_how_to_get_one() {
         .expect("no provider built");
     assert!(matches!(err, ConvertError::ProviderNotBuilt));
     assert!(err.to_string().contains("dwg-acadrust"), "{err}");
-}
-
-#[cfg(feature = "dwg-acadsharp")]
-#[test]
-#[cfg_attr(miri, ignore)]
-fn a_real_dwg_converts_through_the_default_decoder() {
-    use libviprs::cad::CadSource;
-    use libviprs::vector::convert::{ProviderKind, decoder_for};
-    let decoder = match decoder_for(ProviderKind::AcadSharp, true) {
-        Ok(d) => d,
-        Err(e) => {
-            assert!(
-                std::env::var("LIBVIPRS_REQUIRE_ACADSHARP_NATIVE").as_deref() != Ok("1"),
-                "native lane required: {e}"
-            );
-            eprintln!("skipped: {e}");
-            return;
-        }
-    };
-    let dwg = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/cad/sample_AC1018.dwg"
-    ))
-    .unwrap();
-    let drawing = decoder.open(CadSource::Bytes(&dwg)).unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let dest = dir.path().join("sample.pmtiles");
-    let done = convert(drawing.as_ref(), &ViewSelector::Model, &dest, &opts(6)).unwrap();
-    assert!(done.tiler.tiles > 5 && done.decode.is_complete());
-    assert!(check(&dest).unwrap().is_valid());
-    assert_eq!(names(dir.path()), vec!["sample.pmtiles"]);
 }
 
 #[cfg(feature = "dwg-acadrust")]
@@ -588,7 +556,7 @@ fn the_provider_note_names_the_feature_and_the_error() {
     )
     .unwrap();
     for needle in [
-        "dwg-acadsharp",
+        "libviprs-dwg-acadsharp",
         "ProviderNotBuilt",
         "default_decoder",
         "inspect",

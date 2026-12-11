@@ -1,5 +1,6 @@
-//! `decoder_for(ProviderKind::AcadSharp, hardened)` applies the hardened provider limits only when
-//! asked (issue #1292).
+//! An `AcadSharpDecoder` applies the hardened provider limits only when it is given them (issue
+//! #1292). It used to be built through `decoder_for(ProviderKind::AcadSharp, hardened)`; since the
+//! provider left libviprs (#1826) the caller builds it, as here.
 //!
 //! The decoder comes back as a `Box<dyn CadDecoder>`, so a test cannot read its
 //! limits. What it can see is behaviour only the limits produce: a file larger
@@ -9,13 +10,11 @@
 //!
 //! These cells need the native ACadSharp library. Without one they skip, unless
 //! `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1` makes that a failure.
-#![cfg(feature = "dwg-acadsharp")]
-
 use std::io::Write;
 
-use libviprs::cad::acadsharp::ProviderLimits;
+use libviprs_dwg_acadsharp::ProviderLimits;
 use libviprs::cad::{CadDecoder, CadError, CadSource};
-use libviprs::vector::convert::{ProviderKind, decoder_for};
+use libviprs_dwg_acadsharp::AcadSharpDecoder;
 
 /// A DWG version stamp followed by zeros, one byte past the hardened input cap.
 fn oversized_drawing(dir: &std::path::Path) -> std::path::PathBuf {
@@ -28,8 +27,15 @@ fn oversized_drawing(dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 fn decoder(hardened: bool) -> Option<Box<dyn CadDecoder>> {
-    match decoder_for(ProviderKind::AcadSharp, hardened) {
-        Ok(d) => Some(d),
+    let built = AcadSharpDecoder::new().map(|d| {
+        if hardened {
+            d.with_limits(ProviderLimits::hardened())
+        } else {
+            d
+        }
+    });
+    match built {
+        Ok(d) => Some(Box::new(d)),
         Err(e) => {
             assert!(
                 std::env::var("LIBVIPRS_REQUIRE_ACADSHARP_NATIVE").as_deref() != Ok("1"),

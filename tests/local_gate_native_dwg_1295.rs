@@ -107,7 +107,7 @@ fn the_cell_script_verifies_the_archive_and_requires_it() {
         "sha256sum",
         "ACADSHARP_NATIVE_DIR",
         "LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1",
-        "--features dwg-acadsharp",
+        "-p libviprs-dwg-acadsharp",
     ] {
         assert!(
             cell.contains(needle),
@@ -119,7 +119,8 @@ fn the_cell_script_verifies_the_archive_and_requires_it() {
 #[test]
 #[cfg_attr(miri, ignore)] // lists a directory, which Miri's isolation refuses
 fn every_test_that_requires_the_native_archive_is_run_by_the_cell() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    // The tests that need the archive live with the provider since #1826.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/libviprs-dwg-acadsharp/tests");
     let mut needing = Vec::new();
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();

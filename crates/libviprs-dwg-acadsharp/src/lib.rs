@@ -1,6 +1,12 @@
-//! The `acadsharp-rs` provider, behind the `dwg-acadsharp` feature.
+//! The experimental `acadsharp-rs` DWG provider for libviprs, as a crate of its own.
 //!
-//! This is the one place in libviprs that names a DWG parser. Everything that
+//! It used to be `libviprs::cad::acadsharp` behind the `dwg-acadsharp` feature. `acadsharp-rs`
+//! is a git dependency whose build script links a NativeAOT archive, so it can't go to
+//! crates.io, and while libviprs named it libviprs couldn't either (libviprs#1826). This crate
+//! is `publish = false` and plugs into libviprs through the public [`CadDecoder`] trait, the
+//! same seam any provider uses.
+//!
+//! This is the one place in the workspace that names the ACadSharp parser. Everything that
 //! leaves it is a [`CadDecoder`], a [`CadDrawing`] or a [`CadError`]: no
 //! `acadsharp_rs` type appears in a signature, and the tiler, the MVT encoder
 //! and the PMTiles writer never import this module.
@@ -42,11 +48,10 @@ use std::io::Read;
 
 use acadsharp_rs as acs;
 
-use super::text::decode_escapes;
-use super::{
+use libviprs::cad::{
     Arc, CadDecoder, CadDrawing, CadError, CadSource, CadView, Circle, DecodeReport, Diagnostic,
     DiagnosticCode, Ellipse, ItemHandle, Line, Origin, Polygon, Polyline, Primitive, PrimitiveSink,
-    Spline, Text,
+    Spline, Text, decode_escapes,
 };
 
 /// What this provider calls itself in [`CadError`].
@@ -188,6 +193,9 @@ impl CadDecoder for AcadSharpDecoder {
                     Err(e) => Err(e.into()),
                 }
             }
+            // `CadSource` is `#[non_exhaustive]` and this crate sits outside libviprs: a kind of
+            // source added after this provider is not one it reads.
+            _ => Ok(false),
         }
     }
 
@@ -196,6 +204,7 @@ impl CadDecoder for AcadSharpDecoder {
         let document = match source {
             CadSource::Path(path) => acs::Document::open_path(&self.native, path, &limits),
             CadSource::Bytes(bytes) => acs::Document::open_bytes(&self.native, bytes, &limits),
+            _ => return Err(CadError::UnrecognisedSource { decoder: NAME }),
         }
         .map_err(translate_error)?;
         Ok(Box::new(AcadSharpDrawing { document }))

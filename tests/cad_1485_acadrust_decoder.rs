@@ -262,17 +262,8 @@ fn default_decoder_is_acadrust_and_needs_no_native_library() {
     assert!(decoder_for(ProviderKind::Acadrust, false).is_ok());
 }
 
-#[cfg(not(feature = "dwg-acadsharp"))]
-#[test]
-#[cfg_attr(miri, ignore)]
-fn acadsharp_is_not_built_unless_asked_for() {
-    assert!(matches!(
-        decoder_for(ProviderKind::AcadSharp, false).err(),
-        Some(libviprs::vector::ConvertError::ProviderNotBuilt)
-    ));
-}
-
-/// The ACadSharp adapter's answers on `sample_AC1018.dwg` are in `cad_1030_acadsharp_decoder.rs`:
+/// The ACadSharp adapter's answers on `sample_AC1018.dwg` are in
+/// `crates/libviprs-dwg-acadsharp/tests/cad_1030_acadsharp_decoder.rs`:
 /// 90 lines, 25 polylines, 3 arcs, 15 circles, 1 ellipse, 2 splines, 8 polygons, 70 texts.
 /// Dimensions and tables are drawn from their blocks here, hatches cross as polygons, and
 /// multileaders, leaders, tolerances and block attributes cross as lines and text. What is still short of the
