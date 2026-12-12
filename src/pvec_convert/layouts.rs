@@ -169,7 +169,6 @@ pub struct PvecLayoutSet<'a> {
     deadline: Option<Duration>,
     keep_rows: bool,
     /// The label of the source revision record (#1833); `Some` writes the record.
-    #[allow(dead_code)]
     revision: Option<String>,
 }
 
@@ -275,9 +274,9 @@ impl<'a> PvecLayoutSet<'a> {
     pub fn convert(self) -> Result<LayoutSetOutput, LayoutSetError> {
         let at = self.deadline.and_then(|d| Instant::now().checked_add(d));
         self.check().and_then(|stem| {
-            let provider = AcadrustProvider::open(self.source).map_err(LayoutSetError::Open)?;
+            let (provider, revision) = self.open_source(AcadrustProvider::open)?;
             let unit = provider.source_unit();
-            self.run(&provider, Some(unit), &stem, at)
+            self.run(&provider, Some(unit), &stem, at, revision)
         })
     }
 
@@ -290,9 +289,35 @@ impl<'a> PvecLayoutSet<'a> {
     pub fn convert_with<P: DwgProvider>(self) -> Result<LayoutSetOutput, LayoutSetError> {
         let at = self.deadline.and_then(|d| Instant::now().checked_add(d));
         self.check().and_then(|stem| {
-            let provider = P::open(self.source).map_err(LayoutSetError::Open)?;
-            self.run(&provider, None, &stem, at)
+            let (provider, revision) = self.open_source(P::open)?;
+            self.run(&provider, None, &stem, at, revision)
         })
+    }
+
+    /// Opens the source for the whole set. With a revision asked for, the source is read once, hashed,
+    /// and opened from memory, and the record (without parameters) is handed back for every sheet (#1833).
+    fn open_source<P: DwgProvider>(
+        &self,
+        open: impl FnOnce(CadSource<'_>) -> Result<P, crate::pvec::ProviderError>,
+    ) -> Result<(P, Option<super::SourceRevision>), LayoutSetError> {
+        let Some(label) = &self.revision else {
+            return Ok((open(self.source).map_err(LayoutSetError::Open)?, None));
+        };
+        let mut record = super::SourceRevision {
+            source_digest: [0; 32],
+            source_length: 0,
+            producer_params: [0; 32],
+            source_kind: 0,
+            label: label.clone(),
+        };
+        let bytes = super::read_revision(self.source, 1, &mut record).map_err(|e| {
+            LayoutSetError::Open(crate::pvec::ProviderError::Open {
+                provider: "source",
+                detail: e.to_string(),
+            })
+        })?;
+        let provider = open(CadSource::Bytes(&bytes)).map_err(LayoutSetError::Open)?;
+        Ok((provider, Some(record)))
     }
 
     /// The destination and the stem, both before the drawing is opened.
@@ -314,6 +339,7 @@ impl<'a> PvecLayoutSet<'a> {
         header_unit: Option<SourceUnit>,
         stem: &str,
         at: Option<Instant>,
+        revision: Option<super::SourceRevision>,
     ) -> Result<LayoutSetOutput, LayoutSetError> {
         /// An error and its sources, for the index.
         fn chain(e: &dyn std::error::Error) -> String {
@@ -398,6 +424,7 @@ impl<'a> PvecLayoutSet<'a> {
                     .view_profile(ViewProfile::print_profile(layout.name.as_str())),
             );
             c.view_profile.space = SpaceSelection::PaperLayout(layout.name.clone());
+            c.revision.clone_from(&revision);
             if let Some(at) = at {
                 c.cancel = c.cancel.with_deadline(at);
             }

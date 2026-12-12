@@ -126,9 +126,8 @@ pub struct PdfConversion<'a> {
     images: PdfImageOptions,
     cancel: CancelToken,
     observer: Option<Arc<dyn EngineObserver>>,
-    /// The label of the source revision record (#1833); `Some` writes the record.
-    #[allow(dead_code)]
-    revision: Option<String>,
+    /// The source revision record (#1833); `Some` writes it.
+    revision: Option<pvec_facade::unstable::SourceRevision>,
 }
 
 impl<'a> PdfConversion<'a> {
@@ -150,7 +149,13 @@ impl<'a> PdfConversion<'a> {
     /// Write the source revision record (#1833).
     #[must_use]
     pub fn source_revision(mut self, label: impl Into<String>) -> Self {
-        self.revision = Some(label.into());
+        self.revision = Some(pvec_facade::unstable::SourceRevision {
+            source_digest: [0; 32],
+            source_length: 0,
+            producer_params: [0; 32],
+            source_kind: 0,
+            label: label.into(),
+        });
         self
     }
 
@@ -481,9 +486,13 @@ impl<'a> PdfConversion<'a> {
             }
         };
         checked()?;
-        let bytes: Cow<'_, [u8]> = match self.source {
-            CadSource::Path(p) => Cow::Owned(std::fs::read(p).map_err(PdfConvertError::Read)?),
-            CadSource::Bytes(b) => Cow::Borrowed(b),
+        let mut revision = self.revision.clone();
+        let bytes: Cow<'_, [u8]> = match revision.as_mut() {
+            Some(r) => super::read_revision(self.source, 3, r).map_err(PdfConvertError::Read)?,
+            None => match self.source {
+                CadSource::Path(p) => Cow::Owned(std::fs::read(p).map_err(PdfConvertError::Read)?),
+                CadSource::Bytes(b) => Cow::Borrowed(b),
+            },
         };
         let page = extract_page_paths_from_bytes(&bytes, self.page, &self.limits)
             .map_err(PdfConvertError::Open)?;
@@ -538,6 +547,15 @@ impl<'a> PdfConversion<'a> {
             .map_err(PdfConvertError::Rasters)? as u64;
         open.calibration(&calibration)
             .map_err(PdfConvertError::Write)?;
+        if let Some(mut r) = revision {
+            // The parameters are the page and what shapes the bake and the walk.
+            let text = format!(
+                "page={}\nlimits={:?}\nimages={:?}\n",
+                self.page, self.limits, self.images
+            );
+            r.producer_params = sha2::Digest::digest(text.as_bytes()).into();
+            open.source_revision(&r).map_err(PdfConvertError::Write)?;
+        }
         let artifact = open.finish().map_err(PdfConvertError::Write)?;
         tell(EngineEvent::ConversionArtifactWritten {
             entities: artifact.written,

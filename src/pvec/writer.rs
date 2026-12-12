@@ -388,6 +388,21 @@ impl OpenArtifact {
             .map_err(WriteError::Pvec)
     }
 
+    /// Adds the source revision record (#1833). PVec puts it before the calibration.
+    ///
+    /// # Errors
+    ///
+    /// [`WriteError::Pvec`] when PVec refuses the record.
+    #[cfg(feature = "pvec-convert")]
+    pub(crate) fn source_revision(
+        &mut self,
+        revision: &pvec_facade::unstable::SourceRevision,
+    ) -> Result<(), WriteError> {
+        self.writer
+            .source_revision(revision)
+            .map_err(WriteError::Pvec)
+    }
+
     /// Seals the artifact.
     ///
     /// # Errors

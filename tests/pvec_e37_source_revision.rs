@@ -52,7 +52,7 @@ fn dxf(y: f64) -> Vec<u8> {
     let mut doc = CadDocument::new();
     doc.add_entity(EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 10.0, y, 0.0)))
         .unwrap();
-    DxfWriter::new(doc).write_to_vec().unwrap()
+    DxfWriter::new(&doc).write_to_vec().unwrap()
 }
 
 fn dwg_path() -> PathBuf {
@@ -188,7 +188,7 @@ fn issue_1833_each_paper_layout_has_the_same_digest_and_its_own_parameters() {
         )
         .unwrap();
     }
-    let bytes = DxfWriter::new(doc).write_to_vec().unwrap();
+    let bytes = DxfWriter::new(&doc).write_to_vec().unwrap();
     let out = PvecLayoutSet::new(CadSource::Bytes(&bytes), &dir)
         .stem("plan")
         .source_revision("")

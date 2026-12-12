@@ -116,6 +116,8 @@ pub use pmtiles_plot::{
 
 use crate::CancelToken;
 use crate::cad::CadSource;
+use pvec_facade::unstable::SourceRevision;
+use sha2::{Digest, Sha256};
 use crate::observe::{EngineEvent, EngineObserver};
 use crate::pvec::annotation::{self, Body};
 use crate::pvec::bounds::BoundsReport;
@@ -385,9 +387,9 @@ pub struct PvecConversion<'a> {
     ole_previews: bool,
     /// Whether the entities' hyperlinks are collected into [`PvecConversionOutput::links`] (#1750).
     hyperlinks: bool,
-    /// The label of the source revision record (#1833); `Some` writes the record.
-    #[allow(dead_code)]
-    revision: Option<String>,
+    /// The source revision record (#1833); `Some` writes it. Only the label is set until the source
+    /// is read and the parameters are known.
+    revision: Option<SourceRevision>,
 }
 
 /// What a paper sheet plots (issue #1628, spec section 6 of the CAD import): the choices a caller
@@ -520,10 +522,21 @@ impl<'a> PvecConversion<'a> {
         }
     }
 
-    /// Write the source revision record (#1833).
+    /// Write the source revision record (#1833): the SHA-256 of the source as it was read, of the
+    /// parameters that shape the output, and `label` for display (empty for none, since a path
+    /// would make two machines disagree about one conversion). The source is read once, whole, and
+    /// handed to the provider from memory. An xref given with [`xref`](Self::xref) goes into the
+    /// parameters by its digest. Files found through an xref directory, fonts, images
+    /// and underlays are not hashed yet.
     #[must_use]
     pub fn source_revision(mut self, label: impl Into<String>) -> Self {
-        self.revision = Some(label.into());
+        self.revision = Some(SourceRevision {
+            source_digest: [0; 32],
+            source_length: 0,
+            producer_params: [0; 32],
+            source_kind: 0,
+            label: label.into(),
+        });
         self
     }
 
@@ -940,8 +953,7 @@ impl<'a> PvecConversion<'a> {
         let result = if self.cancel.is_cancelled() {
             Err(PvecConvertError::Cancelled.settled(&self.cancel))
         } else {
-            AcadrustProvider::open(self.source)
-                .map_err(PvecConvertError::Open)
+            self.open_source(AcadrustProvider::open)
                 .and_then(|provider| {
                     let unit = self.unit.unwrap_or_else(|| provider.source_unit());
                     if self.xrefs.is_empty() && self.xrefs_dir.is_none() {
@@ -975,7 +987,7 @@ impl<'a> PvecConversion<'a> {
             self.unit
                 .ok_or(PvecConvertError::UnitRequired)
                 .and_then(|unit| {
-                    let provider = P::open(self.source).map_err(PvecConvertError::Open)?;
+                    let provider = self.open_source(P::open)?;
                     if self.xrefs.is_empty() && self.xrefs_dir.is_none() {
                         if provider.has_insert_clips() {
                             let clipped =
@@ -989,6 +1001,65 @@ impl<'a> PvecConversion<'a> {
                 })
         };
         report_failure(observer.as_deref(), result)
+    }
+
+    /// Opens the source. With a source revision asked for, the source is read once here, hashed, and the
+    /// provider opens it from memory, so the digest is of the bytes the provider saw (#1833).
+    fn open_source<P: DwgProvider>(
+        &mut self,
+        open: impl FnOnce(CadSource<'_>) -> Result<P, ProviderError>,
+    ) -> Result<P, PvecConvertError> {
+        let Some(revision) = self.revision.as_mut() else {
+            return open(self.source).map_err(PvecConvertError::Open);
+        };
+        let bytes = read_revision(self.source, 1, revision).map_err(|e| {
+            PvecConvertError::Open(ProviderError::Open {
+                provider: "source",
+                detail: e.to_string(),
+            })
+        })?;
+        open(CadSource::Bytes(&bytes)).map_err(PvecConvertError::Open)
+    }
+
+    /// The conversion's parameters as sorted `key=value` text: what changes the output besides the
+    /// source (#1833). The unit is the caller's to add, since a sheet can set its own.
+    fn canonical_params(&self) -> Result<BTreeMap<String, String>, PvecConvertError> {
+        let mut p = BTreeMap::new();
+        let mut put = |k: &str, v: String| p.insert(k.to_owned(), v);
+        put("leaves", format!("{:?}", self.leaves));
+        put("view", format!("{:?}", self.view_profile));
+        put("gate", format!("{:?}", self.gate));
+        put("calibration", format!("{:?}", self.calibration));
+        put("components", format!("{:?}", self.components));
+        put("regions", format!("{:?}", self.regions));
+        put("texts", self.texts.to_string());
+        put("fills", self.fills.to_string());
+        put("element_rules", format!("{:?}", self.element_rules));
+        put("plot_style", format!("{:?}", self.plot_style));
+        put("plot_settings", format!("{:?}", self.plot_settings));
+        put("plot_mode", self.plot_mode.to_string());
+        put("monochrome", self.monochrome.to_string());
+        put("arc_sides", self.arc_sides.to_string());
+        put("ole_previews", self.ole_previews.to_string());
+        put("hyperlinks", self.hyperlinks.to_string());
+        put("empty_sheet_ok", self.empty_sheet_ok.to_string());
+        for (name, source) in &self.xrefs {
+            let bytes = match source {
+                CadSource::Path(p) => std::borrow::Cow::Owned(std::fs::read(p).map_err(|e| {
+                    PvecConvertError::Open(ProviderError::Open {
+                        provider: "xref",
+                        detail: format!("{name}: {e}"),
+                    })
+                })?),
+                CadSource::Bytes(b) => std::borrow::Cow::Borrowed(*b),
+            };
+            let digest: String = Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            put(&format!("xref:{}", name.to_ascii_lowercase()), digest);
+        }
+        Ok(p)
     }
 
     /// `host` with the xref drawings the caller supplied behind it (#1631).
@@ -4122,6 +4193,12 @@ impl<'a> PvecConversion<'a> {
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_width = self.thumbnail_width;
         let (ask_texts, ask_fills) = (self.texts, self.fills);
+        let params = if self.revision.is_some() {
+            Some(self.canonical_params()?)
+        } else {
+            None
+        };
+        let mut revision = self.revision.clone();
         let Self {
             dest,
             leaves,
@@ -4147,6 +4224,11 @@ impl<'a> PvecConversion<'a> {
             ),
             None => (unit, None, calibration.or(geodata), None),
         };
+        if let (Some(r), Some(mut params)) = (revision.as_mut(), params) {
+            params.insert("unit".to_owned(), format!("{unit:?}"));
+            let text: String = params.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+            r.producer_params = Sha256::digest(text.as_bytes()).into();
+        }
         let tell = |event: EngineEvent| {
             if let Some(o) = &observer {
                 o.on_event(event);
@@ -4270,6 +4352,9 @@ impl<'a> PvecConversion<'a> {
             // PVec sorts the calibration block after every other kind, so it can go in first.
             if let Some(c) = &calibration {
                 open.calibration(c).map_err(write_error)?;
+            }
+            if let Some(r) = &revision {
+                open.source_revision(r).map_err(write_error)?;
             }
             if !rasters.is_empty() {
                 open.rasters(&rasters).map_err(PvecConvertError::Rasters)?;
@@ -6983,4 +7068,21 @@ impl PvecConvertError {
             other => other,
         }
     }
+}
+
+/// Reads `source` once, whole, and sets the digest, length and kind of `revision` from it (#1833). Both
+/// the conversions and the layout set read their source through here, and the PDF page too.
+pub(super) fn read_revision<'s>(
+    source: CadSource<'s>,
+    kind: u16,
+    revision: &mut SourceRevision,
+) -> std::io::Result<std::borrow::Cow<'s, [u8]>> {
+    let bytes = match source {
+        CadSource::Path(p) => std::borrow::Cow::Owned(std::fs::read(p)?),
+        CadSource::Bytes(b) => std::borrow::Cow::Borrowed(b),
+    };
+    revision.source_digest = Sha256::digest(&bytes).into();
+    revision.source_length = bytes.len() as u64;
+    revision.source_kind = kind;
+    Ok(bytes)
 }
