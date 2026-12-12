@@ -595,9 +595,10 @@ pub fn write_geometry_streamed(
         match geometry.geometry() {
             None => skipped += 1,
             Some(curve) => {
-                let (curve_box, method) = curve_bounds(curve).map_err(WriteError::Bounds)?;
                 match writer.accepts(curve) {
                     Ok(()) => {
+                        // the box of an accepted curve only, as write_geometry bounds only what PVec accepted
+                        let (curve_box, method) = curve_bounds(curve).map_err(WriteError::Bounds)?;
                         let next = source_ids.len() as u64;
                         let dense = u32::try_from(next)
                             .ok()
