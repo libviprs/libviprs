@@ -824,6 +824,10 @@ name = "pvec_1314_spool"
 required-features = ["pvec-write"]
 
 [[test]]
+name = "pvec_e32_streamed_conversion"
+required-features = ["pvec-write"]
+
+[[test]]
 name = "pvec_1314_publish"
 required-features = ["pvec-write"]
 
