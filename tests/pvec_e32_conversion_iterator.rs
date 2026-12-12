@@ -151,7 +151,8 @@ impl EngineObserver for Batches {
 fn run(tag: &str, spill: bool) -> (Vec<u8>, u64, Vec<u64>) {
     let (dir, root) = (scratch(tag), scratch(&format!("{tag}-root")));
     let seen = Arc::new(Batches(Mutex::new(Vec::new())));
-    let mut c = conv(&dir.join("o.pvec")).observer(seen.clone());
+    let dest = dir.join("o.pvec");
+    let mut c = conv(&dest).observer(seen.clone());
     if spill {
         c = c.spill(SpillConfig {
             root: root.clone(),
