@@ -6,18 +6,16 @@
 //! `distinct_blocks` and `max_depth` are the new ones.
 #![cfg(feature = "pvec-normalized")]
 
-use libviprs::pvec::{ArrayGrid, RawEntity};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use libviprs::cad::{CadSource, ItemHandle};
 use libviprs::pvec::flatten::{BlockResolver, FlattenBounds, FlattenError, Flattened, LineageStore};
-use libviprs::pvec::provenance::{NoProvenance, ProvenanceStore};
-use libviprs::pvec::transform::ComposedTransform;
+use libviprs::pvec::provenance::ProvenanceStore;
 use libviprs::pvec::{
-    ArrayGrid, BlockRef, DwgProvider, EntityCursor, EntityScope, FidelityClass, InstancePath,
-    InstanceStep, LayerState, LayoutId, LayoutState, Limit, Normalized2DGeometry, ProvenanceStub,
-    ProviderCaps, ProviderError, RawEntity, RawGeometry, SourceLimits, SourceTransform,
+    ArrayGrid, BlockRef, DwgProvider, EntityCursor, EntityScope, InstancePath,
+    LayerState, LayoutId, LayoutState, ProvenanceStub, ProviderCaps, ProviderError, RawEntity,
+    RawGeometry, SourceTransform,
 };
 
 fn h(raw: u64) -> ItemHandle {
