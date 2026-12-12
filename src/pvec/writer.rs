@@ -50,8 +50,8 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-use super::bounds::{BoundsError, BoundsReport, bounds_inputs};
-use super::normalized::Normalized2DGeometry;
+use super::bounds::{BoundsError, BoundsReport, bounds_inputs, curve_bounds};
+use super::normalized::{NormalizeError, Normalized2DGeometry};
 use super::ordering::EntityId;
 use super::units::SourceUnit;
 use crate::cancel::CancelToken;
@@ -130,6 +130,13 @@ pub enum WriteError {
     /// A box or an id could not be produced.
     #[error("an entity's box or id could not be produced")]
     Bounds(#[source] BoundsError),
+    /// A streamed write was asked for without a spatial directory: PVec's streaming writer takes its bounds
+    /// from the index, so [`WriteConfig::leaves`] must be set.
+    #[error("a streamed write needs a spatial directory (WriteConfig::leaves)")]
+    StreamNeedsLeaves,
+    /// The source of a streamed write failed on an entity. Nothing is published.
+    #[error("the source failed on an entity")]
+    Source(#[source] NormalizeError),
     /// PVec's writer refused an entity, a stream or the artifact.
     #[error("PVec's writer refused: {0}")]
     Pvec(#[source] PvecError),
@@ -522,6 +529,126 @@ pub fn write_geometry_to<'a>(
 ) -> Result<StreamedArtifact, WriteError> {
     open_geometry(config, items, streams, None, Some(spill), cancel, on_chunk)?
         .seal_into(cancel, on_chunk, out)
+}
+
+/// As [`write_geometry_to`], but the entities are pulled from `items` as the writer goes, and the geometry of one
+/// is dropped once it is pushed, so what stays resident is the writer's budget and three small lists (the
+/// `source_ids` and the refusals) rather than the drawing (#1831). The pull is on the calling thread, so the
+/// backpressure is the call stack. `items` carries each entity's libviprs id; `streams` is called once the ids
+/// are known, with the libviprs id of each written entity (index = PVec id), and returns the component streams.
+///
+/// The bytes are the ones [`write_geometry`] gives for the same entities: ids are dense over what PVec accepts,
+/// and a curve it refuses is listed in `refused` with its rule. [`StreamedArtifact::bounds`] holds the drawing
+/// box and the counts and no per-entity entries. An `Err` from `items` stops the write with
+/// [`WriteError::Source`], and `out` may then hold nothing at all. `on_chunk(entities, 0)` follows each batch of
+/// [`CANCEL_EVERY`] entities pulled, and the flush reports as in [`write_geometry_to`].
+///
+/// # Errors
+///
+/// As [`write_geometry_to`], plus [`WriteError::StreamNeedsLeaves`] when [`WriteConfig::leaves`] is `None`
+/// and [`WriteError::Source`].
+pub fn write_geometry_streamed(
+    config: &WriteConfig,
+    items: impl IntoIterator<Item = Result<(EntityId, Normalized2DGeometry), NormalizeError>>,
+    streams: impl FnOnce(&[EntityId]) -> Vec<Stream>,
+    spill: &SpillConfig,
+    cancel: &CancelToken,
+    on_chunk: &mut dyn FnMut(u64, u64),
+    out: &mut dyn Write,
+) -> Result<StreamedArtifact, WriteError> {
+    // Pulls `items` into a streaming PVec writer one at a time, so no geometry is held once it is pushed. Each
+    // curve is checked with the writer's `accepts` and given the next dense id only if it passes; a refused one is
+    // recorded with its rule and takes none, so there is no second pass. The drawing box, the counts and the
+    // `source_ids` are taken at the push, and the manifest box is ignored by the streaming writer.
+    let metres_per_unit = metres_per_unit(config.unit)?;
+    let leaves = config.leaves.ok_or(WriteError::StreamNeedsLeaves)?;
+    let manifest = Manifest {
+        metres_per_unit,
+        // Ignored by a streaming writer, which seals the union of what it was given.
+        bounds: Bounds2 {
+            min: [0.0, 0.0],
+            max: [1.0, 1.0],
+        },
+        capabilities: Vec::new(),
+        producer_id: "libviprs".to_owned(),
+        producer_version: config
+            .producer_version
+            .unwrap_or(env!("CARGO_PKG_VERSION"))
+            .to_owned(),
+    };
+    let mut writer = PvecWriter::new_streaming(
+        manifest,
+        leaves.cell_capacity,
+        leaves.tier0_max_error,
+        &spill.root,
+        spill.budget,
+    )
+    .map_err(WriteError::Pvec)?;
+    let (mut bounds, mut skipped) = (BoundsReport::default(), 0u64);
+    let (mut source_ids, mut refused) = (Vec::new(), Vec::new());
+    let mut pulled = 0usize;
+    for item in items {
+        if pulled.is_multiple_of(CANCEL_EVERY) && cancel.is_cancelled() {
+            return Err(WriteError::Cancelled);
+        }
+        let (id, geometry) = item.map_err(WriteError::Source)?;
+        match geometry.geometry() {
+            None => skipped += 1,
+            Some(curve) => {
+                let (curve_box, method) = curve_bounds(curve).map_err(WriteError::Bounds)?;
+                match writer.accepts(curve) {
+                    Ok(()) => {
+                        let next = source_ids.len() as u64;
+                        let dense = u32::try_from(next)
+                            .ok()
+                            .and_then(|n| PvecEntityId::new(n).ok())
+                            .ok_or(WriteError::Bounds(BoundsError::IdOutOfRange(next)))?;
+                        writer.push(dense, curve).map_err(WriteError::Pvec)?;
+                        bounds
+                            .record(dense, curve_box, method, false)
+                            .map_err(WriteError::Bounds)?;
+                        source_ids.push(id);
+                    }
+                    Err(PvecError::Write { rule }) if rule == REFUSED_UNSTORABLE => {
+                        refused.push((id, rule));
+                    }
+                    Err(e) => return Err(WriteError::Pvec(e)),
+                }
+            }
+        }
+        pulled += 1;
+        if pulled.is_multiple_of(CANCEL_EVERY) {
+            on_chunk(source_ids.len() as u64, 0);
+            if cancel.is_cancelled() {
+                return Err(WriteError::Cancelled);
+            }
+        }
+    }
+    if !pulled.is_multiple_of(CANCEL_EVERY) {
+        on_chunk(source_ids.len() as u64, 0);
+        if cancel.is_cancelled() {
+            return Err(WriteError::Cancelled);
+        }
+    }
+    refused.sort_by_key(|(id, _): &(EntityId, String)| *id);
+    if source_ids.is_empty() {
+        return Err(if refused.is_empty() {
+            WriteError::NoGeometry
+        } else {
+            WriteError::AllRefused(refused)
+        });
+    }
+    let mut open = OpenArtifact {
+        writer,
+        bounds,
+        written: source_ids.len() as u64,
+        skipped,
+        source_ids,
+        refused,
+    };
+    let streams = streams(&open.source_ids);
+    open.components(streams, cancel)?;
+    open.seal_into(cancel, on_chunk, out)
 }
 
 /// Adds, replaces (`Some`) or removes (`None`) the calibration of the artifact at `path` (issue

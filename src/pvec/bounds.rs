@@ -123,10 +123,14 @@ impl EntityBounds {
 pub struct BoundsReport {
     entries: Vec<EntityBounds>,
     drawing: Option<SourceBounds>,
+    /// Counted where each box is taken, so a report that keeps no entry still has them.
+    exact: usize,
+    hull: usize,
 }
 
 impl BoundsReport {
-    /// Entries in input order.
+    /// Entries in input order. Empty for a streamed write, which keeps the counts and the drawing box and
+    /// no per-entity list.
     pub fn entries(&self) -> &[EntityBounds] {
         &self.entries
     }
@@ -134,13 +138,13 @@ impl BoundsReport {
     pub fn drawing_bounds(&self) -> Option<&SourceBounds> {
         self.drawing.as_ref()
     }
-    /// How many entries carry an exact box.
+    /// How many boxes were exact.
     pub fn exact_count(&self) -> usize {
-        self.count(BoundsMethod::Exact)
+        self.exact
     }
-    /// How many entries carry a hull box.
+    /// How many boxes were a hull.
     pub fn hull_count(&self) -> usize {
-        self.count(BoundsMethod::HullUpperBound)
+        self.hull
     }
     /// The entries whose box is only a hull.
     pub fn hull_entries(&self) -> impl Iterator<Item = &EntityBounds> {
@@ -149,8 +153,27 @@ impl BoundsReport {
             .filter(|e| e.method == BoundsMethod::HullUpperBound)
     }
 
-    fn count(&self, m: BoundsMethod) -> usize {
-        self.entries.iter().filter(|e| e.method == m).count()
+    /// Takes one box into the report: the counts and the drawing union always, the entry only when `keep`.
+    /// Called by [`bounds_inputs`] and by the streamed write, which keeps no entry (reuse).
+    pub(crate) fn record(
+        &mut self,
+        id: PvecEntityId,
+        bounds: SourceBounds,
+        method: BoundsMethod,
+        keep: bool,
+    ) -> Result<(), BoundsError> {
+        self.drawing = Some(match &self.drawing {
+            Some(d) => union(d, &bounds)?,
+            None => bounds,
+        });
+        match method {
+            BoundsMethod::Exact => self.exact += 1,
+            BoundsMethod::HullUpperBound => self.hull += 1,
+        }
+        if keep {
+            self.entries.push(EntityBounds { id, bounds, method });
+        }
+        Ok(())
     }
 }
 
@@ -208,11 +231,7 @@ pub fn bounds_inputs<'a>(
     let mut report = BoundsReport::default();
     for (id, curve) in items {
         let (bounds, method) = curve_bounds(curve)?;
-        report.drawing = Some(match &report.drawing {
-            Some(d) => union(d, &bounds)?,
-            None => bounds,
-        });
-        report.entries.push(EntityBounds { id, bounds, method });
+        report.record(id, bounds, method, true)?;
     }
     Ok(report)
 }

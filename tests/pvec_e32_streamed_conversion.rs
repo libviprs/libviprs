@@ -13,6 +13,8 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use libviprs::CancelToken;
+use libviprs::cad::ItemHandle;
+use libviprs::pvec::BoundsReport;
 use libviprs::pvec::publish::{StreamedPublishError, publish, publish_streamed, report_path};
 use libviprs::pvec::writer::{
     LeafConfig, SpillConfig, WriteConfig, WriteError, write_geometry, write_geometry_streamed,
@@ -21,7 +23,6 @@ use libviprs::pvec::{
     EntityId, EntityStyle, FidelityClass, InstancePath, NormalizeError, Normalized2DGeometry,
     OrderingPolicy, ProvenanceStub, RawEntity, RawGeometry, SourceUnit, order_entities,
 };
-use libviprs::cad::ItemHandle;
 use pvec_geometry::{Circle, Composite, Curve, Placement2, Point2, Polyline, Trimmed, Vector2};
 
 const EXACT: FidelityClass = FidelityClass::SupportedExact;
@@ -119,13 +120,21 @@ fn refusal() -> NormalizeError {
     .unwrap_err()
 }
 
+fn boxed(r: &BoundsReport) -> Option<[f64; 4]> {
+    r.drawing_bounds()
+        .map(|b| [b.min().x, b.min().y, b.max().x, b.max().y])
+}
+
 type Item = Result<(EntityId, Normalized2DGeometry), NormalizeError>;
 
 fn feed(ids: &[EntityId], geoms: Vec<Normalized2DGeometry>) -> impl Iterator<Item = Item> + '_ {
     ids.iter().copied().zip(geoms).map(Ok)
 }
 
-fn memory(geoms: &[Normalized2DGeometry], all: &[EntityId]) -> libviprs::pvec::writer::GeometryArtifact {
+fn memory(
+    geoms: &[Normalized2DGeometry],
+    all: &[EntityId],
+) -> libviprs::pvec::writer::GeometryArtifact {
     write_geometry(
         &indexed(),
         all.iter().copied().zip(geoms),
@@ -142,7 +151,10 @@ fn issue_1831_the_streamed_artifact_is_the_in_memory_one_for_every_budget() {
     let geoms = drawing(3000);
     let all = ids(geoms.len());
     let oracle = memory(&geoms, &all);
-    assert!(!oracle.refused.is_empty() && oracle.skipped > 0, "the drawing exercises both");
+    assert!(
+        !oracle.refused.is_empty() && oracle.skipped > 0,
+        "the drawing exercises both"
+    );
     for budget in [0u64, 1, 4096, 1 << 20, 64 << 20] {
         let root = tempfile::tempdir().unwrap();
         let mut sink = Vec::new();
@@ -158,19 +170,25 @@ fn issue_1831_the_streamed_artifact_is_the_in_memory_one_for_every_budget() {
         .unwrap();
         assert_eq!(sink, oracle.bytes, "budget {budget}");
         assert_eq!(streamed.length, sink.len() as u64);
-        assert_eq!((streamed.written, streamed.skipped), (oracle.written, oracle.skipped));
-        assert_eq!(streamed.source_ids, oracle.source_ids, "ids are dense over what PVec accepted");
+        assert_eq!(
+            (streamed.written, streamed.skipped),
+            (oracle.written, oracle.skipped)
+        );
+        assert_eq!(
+            streamed.source_ids, oracle.source_ids,
+            "ids are dense over what PVec accepted"
+        );
         assert_eq!(streamed.refused, oracle.refused);
         assert_eq!(
             (streamed.bounds.exact_count(), streamed.bounds.hull_count()),
             (oracle.bounds.exact_count(), oracle.bounds.hull_count()),
             "counted where each curve goes in, not from a list kept behind it"
         );
-        assert_eq!(
-            streamed.bounds.drawing_bounds().map(|b| (*b.min(), *b.max())),
-            oracle.bounds.drawing_bounds().map(|b| (*b.min(), *b.max()))
+        assert_eq!(boxed(&streamed.bounds), boxed(&oracle.bounds));
+        assert!(
+            streamed.bounds.entries().is_empty(),
+            "no per-entity list stays resident"
         );
-        assert!(streamed.bounds.entries().is_empty(), "no per-entity list stays resident");
         assert!(entries(root.path()).is_empty());
     }
 }
@@ -224,7 +242,10 @@ fn issue_1831_the_writer_pulls_one_batch_at_a_time_and_never_reads_ahead() {
     .unwrap();
     assert!(batches.len() >= 4, "{batches:?}");
     for (entities, pulled) in batches {
-        assert!(pulled <= entities + 1024 + 211, "{pulled} pulled for {entities} pushed");
+        assert!(
+            pulled <= entities + 1024 + 211,
+            "{pulled} pulled for {entities} pushed"
+        );
     }
 }
 
@@ -252,9 +273,16 @@ fn issue_1831_a_cancel_at_any_chunk_returns_cancelled_with_nothing_written_and_n
             },
             &mut sink,
         );
-        assert!(matches!(r, Err(WriteError::Cancelled)), "chunk {stop_at}: {r:?}");
+        assert!(
+            matches!(r, Err(WriteError::Cancelled)),
+            "chunk {stop_at}: {r:?}"
+        );
         assert!(sink.is_empty(), "chunk {stop_at}: nothing reached the sink");
-        assert!(entries(root.path()).is_empty(), "chunk {stop_at}: {:?}", entries(root.path()));
+        assert!(
+            entries(root.path()).is_empty(),
+            "chunk {stop_at}: {:?}",
+            entries(root.path())
+        );
     }
 }
 
@@ -304,9 +332,11 @@ fn issue_1831_a_source_that_fails_halfway_publishes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let dest = dir.path().join("plan.pvec");
-    let items = feed(&all, geoms).enumerate().map(move |(i, item)| {
-        if i == 1500 { Err(failing) } else { item }
-    });
+    let items = feed(&all, geoms).enumerate().map(
+        move |(i, item)| {
+            if i == 1500 { Err(failing) } else { item }
+        },
+    );
     let r = publish_streamed(&dest, &CancelToken::new(), &mut |_| {}, |out| {
         write_geometry_streamed(
             &indexed(),
@@ -337,7 +367,7 @@ fn issue_1831_a_failing_source_writes_nothing_to_the_sink() {
     let first = Normalized2DGeometry::polyline(&[[0.0, 0.0], [1.0, 1.0]], EXACT).unwrap();
     let r = write_geometry_streamed(
         &indexed(),
-        [Ok((all[0], first)), Err(failing)].into_iter(),
+        [Ok((all[0], first)), Err(failing)],
         |_| Vec::new(),
         &spill_in(root.path(), 4096),
         &CancelToken::new(),
@@ -355,7 +385,10 @@ fn issue_1831_nothing_to_write_and_all_refused_are_the_in_memory_errors() {
     let root = tempfile::tempdir().unwrap();
     let all = ids(4);
     let none = (0..4).map(|i| {
-        Ok((all[i], Normalized2DGeometry::without_geometry(FidelityClass::Unsupported).unwrap()))
+        Ok((
+            all[i],
+            Normalized2DGeometry::without_geometry(FidelityClass::Unsupported).unwrap(),
+        ))
     });
     let r = write_geometry_streamed(
         &indexed(),
@@ -390,10 +423,13 @@ fn issue_1831_a_plain_write_cannot_stream_because_the_bounds_come_from_the_index
     let root = tempfile::tempdir().unwrap();
     let all = ids(1);
     let one = Normalized2DGeometry::polyline(&[[0.0, 0.0], [1.0, 1.0]], EXACT).unwrap();
-    let plain = WriteConfig { leaves: None, ..indexed() };
+    let plain = WriteConfig {
+        leaves: None,
+        ..indexed()
+    };
     let r = write_geometry_streamed(
         &plain,
-        [Ok((all[0], one))].into_iter(),
+        [Ok((all[0], one))],
         |_| Vec::new(),
         &spill_in(root.path(), 4096),
         &CancelToken::new(),
