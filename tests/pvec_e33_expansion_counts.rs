@@ -6,16 +6,17 @@
 //! `distinct_blocks` and `max_depth` are the new ones.
 #![cfg(feature = "pvec-normalized")]
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use libviprs::cad::{CadSource, ItemHandle};
-use libviprs::pvec::flatten::{BlockResolver, FlattenBounds, FlattenError, Flattened, LineageStore};
+use libviprs::pvec::flatten::{
+    BlockResolver, FlattenBounds, FlattenError, Flattened, LineageStore,
+};
 use libviprs::pvec::provenance::ProvenanceStore;
 use libviprs::pvec::{
-    ArrayGrid, BlockRef, DwgProvider, EntityCursor, EntityScope, InstancePath,
-    LayerState, LayoutId, LayoutState, ProvenanceStub, ProviderCaps, ProviderError, RawEntity,
-    RawGeometry, SourceTransform,
+    ArrayGrid, BlockRef, DwgProvider, EntityCursor, EntityScope, InstancePath, LayerState,
+    LayoutId, LayoutState, ProvenanceStub, ProviderCaps, ProviderError, RawEntity, RawGeometry,
+    SourceTransform,
 };
 
 fn h(raw: u64) -> ItemHandle {
@@ -76,7 +77,6 @@ struct Mock {
     model: Vec<RawEntity>,
     blocks: BTreeMap<String, Vec<RawEntity>>,
     caps: ProviderCaps,
-    opened: Cell<u64>,
 }
 
 impl Mock {
@@ -88,7 +88,6 @@ impl Mock {
                 .map(|(n, e)| (n.to_string(), e))
                 .collect(),
             caps: ProviderCaps::new(),
-            opened: Cell::new(0),
         }
     }
 }
@@ -127,7 +126,6 @@ impl DwgProvider for Mock {
         &'a self,
         scope: &EntityScope,
     ) -> Result<Box<dyn EntityCursor + 'a>, ProviderError> {
-        self.opened.set(self.opened.get() + 1);
         let (items, path) = match scope {
             EntityScope::Layout(_) => (self.model.clone(), InstancePath::root()),
             EntityScope::BlockDefinition { name, reached_via } => (
@@ -150,10 +148,7 @@ impl DwgProvider for Mock {
     }
 }
 
-fn run(
-    mock: &Mock,
-    bounds: FlattenBounds,
-) -> Result<(Flattened, ProvenanceStore, LineageStore), FlattenError> {
+fn run(mock: &Mock, bounds: FlattenBounds) -> Result<Flattened, FlattenError> {
     let mut store = ProvenanceStore::new();
     let mut lineage = LineageStore::new();
     let out = BlockResolver::new(mock, bounds).flatten(
@@ -163,13 +158,8 @@ fn run(
         &mut store,
         &mut lineage,
     )?;
-    Ok((out, store, lineage))
+    Ok(out)
 }
-
-fn bits(p: [f64; 2]) -> [u64; 2] {
-    [p[0].to_bits(), p[1].to_bits()]
-}
-
 
 // nested-blocks-001 (same numbers as the N4.4 test): OUTER > MIDDLE > INNER, one line in INNER.
 #[test]
@@ -183,7 +173,7 @@ fn nested_blocks_001_counts() {
             ("INNER", vec![line(0x40, [0.5, 0.25], [3.75, 2.5])]),
         ],
     );
-    let (out, _, _) = run(&mock, FlattenBounds::default()).unwrap();
+    let out = run(&mock, FlattenBounds::default()).unwrap();
     assert_eq!(out.entities.len(), 1);
     assert_eq!(out.instances, 3);
     assert_eq!(out.distinct_blocks, 3);
@@ -196,7 +186,11 @@ fn nested_blocks_001_counts() {
 #[test]
 fn fan_out_counts() {
     let mock = Mock::new(
-        vec![insert(0x10, "A", ID), insert(0x11, "A", ID), insert(0x12, "A", ID)],
+        vec![
+            insert(0x10, "A", ID),
+            insert(0x11, "A", ID),
+            insert(0x12, "A", ID),
+        ],
         vec![
             (
                 "A",
@@ -210,7 +204,7 @@ fn fan_out_counts() {
             ("B", vec![line(0x30, [0.0, 0.0], [1.0, 1.0])]),
         ],
     );
-    let (out, _, _) = run(&mock, FlattenBounds::default()).unwrap();
+    let out = run(&mock, FlattenBounds::default()).unwrap();
     assert_eq!(out.entities.len(), 12);
     assert_eq!(out.instances, 9);
     assert_eq!(out.distinct_blocks, 2);
@@ -231,7 +225,7 @@ fn minsert_counts_rows_times_columns() {
         vec![insert_with(Some(0x10), "B", ID, [0.0, 0.0, 1.0], grid)],
         vec![("B", vec![line(0x30, [0.0, 0.0], [1.0, 1.0])])],
     );
-    let (out, _, _) = run(&mock, FlattenBounds::default()).unwrap();
+    let out = run(&mock, FlattenBounds::default()).unwrap();
     assert_eq!(out.entities.len(), 6);
     assert_eq!(out.instances, 6);
     assert_eq!(out.distinct_blocks, 1);
@@ -243,6 +237,14 @@ fn minsert_counts_rows_times_columns() {
 #[test]
 fn no_blocks_counts_zero() {
     let mock = Mock::new(vec![line(0x10, [0.0, 0.0], [1.0, 1.0])], vec![]);
-    let (out, _, _) = run(&mock, FlattenBounds::default()).unwrap();
-    assert_eq!((out.instances, out.distinct_blocks, out.prototype_leaves, out.max_depth), (0, 0, 0, 0));
+    let out = run(&mock, FlattenBounds::default()).unwrap();
+    assert_eq!(
+        (
+            out.instances,
+            out.distinct_blocks,
+            out.prototype_leaves,
+            out.max_depth
+        ),
+        (0, 0, 0, 0)
+    );
 }
