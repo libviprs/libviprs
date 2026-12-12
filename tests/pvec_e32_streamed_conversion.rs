@@ -470,3 +470,30 @@ fn issue_1831_a_failing_sink_is_a_pvec_error_and_leaves_no_spill() {
     assert!(matches!(r, Err(WriteError::Pvec(_))), "{r:?}");
     assert!(entries(root.path()).is_empty());
 }
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1831_a_curve_with_no_box_cannot_reach_either_write() {
+    // A bare line has no extent. The constructor refuses it, so neither path is ever handed a curve whose
+    // box cannot be taken, and a refused composite (which has a box) gives the same result in both.
+    let bare = Curve::Line(pvec_geometry::Line::new(p(0.0, 0.0), Vector2::new(1.0, 0.0)).unwrap());
+    assert!(Normalized2DGeometry::from_curve(bare, EXACT).is_err());
+    let geoms = vec![composite(), drawing(1).remove(0), composite()];
+    let all = ids(geoms.len());
+    let oracle = memory(&geoms, &all);
+    let root = tempfile::tempdir().unwrap();
+    let mut sink = Vec::new();
+    let streamed = write_geometry_streamed(
+        &indexed(),
+        feed(&all, geoms),
+        |_| Vec::new(),
+        &spill_in(root.path(), 4096),
+        &CancelToken::new(),
+        &mut |_, _| {},
+        &mut sink,
+    )
+    .unwrap();
+    assert_eq!(sink, oracle.bytes);
+    assert_eq!(streamed.refused, oracle.refused);
+    assert_eq!(streamed.refused.len(), 2);
+}

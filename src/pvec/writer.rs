@@ -595,6 +595,8 @@ pub fn write_geometry_streamed(
         match geometry.geometry() {
             None => skipped += 1,
             Some(curve) => {
+                // The box comes before the refusal check, as in the in-memory write, whose first pass
+                // takes the box of every curve (a refused one included) before anything is pushed.
                 let (curve_box, method) = curve_bounds(curve).map_err(WriteError::Bounds)?;
                 match writer.accepts(curve) {
                     Ok(()) => {
