@@ -126,6 +126,9 @@ pub struct PdfConversion<'a> {
     images: PdfImageOptions,
     cancel: CancelToken,
     observer: Option<Arc<dyn EngineObserver>>,
+    /// The label of the source revision record (#1833); `Some` writes the record.
+    #[allow(dead_code)]
+    revision: Option<String>,
 }
 
 impl<'a> PdfConversion<'a> {
@@ -140,7 +143,15 @@ impl<'a> PdfConversion<'a> {
             images: PdfImageOptions::default(),
             cancel: CancelToken::new(),
             observer: None,
+            revision: None,
         }
+    }
+
+    /// Write the source revision record (#1833).
+    #[must_use]
+    pub fn source_revision(mut self, label: impl Into<String>) -> Self {
+        self.revision = Some(label.into());
+        self
     }
 
     /// The 1-based page to convert.

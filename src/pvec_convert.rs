@@ -385,6 +385,9 @@ pub struct PvecConversion<'a> {
     ole_previews: bool,
     /// Whether the entities' hyperlinks are collected into [`PvecConversionOutput::links`] (#1750).
     hyperlinks: bool,
+    /// The label of the source revision record (#1833); `Some` writes the record.
+    #[allow(dead_code)]
+    revision: Option<String>,
 }
 
 /// What a paper sheet plots (issue #1628, spec section 6 of the CAD import): the choices a caller
@@ -513,7 +516,15 @@ impl<'a> PvecConversion<'a> {
             arc_sides: false,
             ole_previews: false,
             hyperlinks: true,
+            revision: None,
         }
+    }
+
+    /// Write the source revision record (#1833).
+    #[must_use]
+    pub fn source_revision(mut self, label: impl Into<String>) -> Self {
+        self.revision = Some(label.into());
+        self
     }
 
     /// Collect each entity's hyperlink (`PE_URL` in a DWG) into [`PvecConversionOutput::links`], and

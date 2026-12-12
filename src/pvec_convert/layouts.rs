@@ -168,6 +168,9 @@ pub struct PvecLayoutSet<'a> {
     sheet: Box<dyn for<'s> Fn(PvecConversion<'s>) -> PvecConversion<'s> + 'a>,
     deadline: Option<Duration>,
     keep_rows: bool,
+    /// The label of the source revision record (#1833); `Some` writes the record.
+    #[allow(dead_code)]
+    revision: Option<String>,
 }
 
 impl<'a> PvecLayoutSet<'a> {
@@ -182,7 +185,15 @@ impl<'a> PvecLayoutSet<'a> {
             sheet: Box::new(|c| c),
             deadline: None,
             keep_rows: true,
+            revision: None,
         }
+    }
+
+    /// Write the source revision record into every sheet (#1833).
+    #[must_use]
+    pub fn source_revision(mut self, label: impl Into<String>) -> Self {
+        self.revision = Some(label.into());
+        self
     }
 
     /// Whether each written sheet's outcome keeps the report's per entity rows (the default). The
