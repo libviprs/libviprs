@@ -1006,7 +1006,6 @@ annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_a_mesh_sha
 annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_a_path_filled_with_an_unread_pattern_keeps_its_stroke
 annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_a_radial_shading_plots_as_rings
 annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_a_rectangular_clip_cuts_pattern_fills
-annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_a_shading_painted_with_sh_says_it_is_not_drawn
 annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_a_soft_masked_pattern_fill_stays_a_note
 annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_a_tiling_fill_is_capped_at_4096_tiles
 annotated   fs-detected  tests/pvec_1742_pattern_fills.rs::issue_1742_an_axial_shading_plots_as_bands_across_its_axis
@@ -2107,3 +2106,7 @@ annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_the_miri_c
 annotated   fs-detected  tests/split_1826_acadsharp_companion.rs::issue_1826_the_changelog_says_it_breaks
 annotated   fs-detected  tests/split_1826_acadsharp_companion.rs::issue_1826_the_companion_carries_the_provider_and_is_never_published
 annotated   fs-detected  tests/package_size_1828.rs::issue_1828_the_package_fits_the_crates_io_limit_and_leaves_the_test_data_out
+annotated   fs-detected  tests/pvec_1844_sh_paint.rs::issue_1844_an_sh_paint_fills_its_clip_with_bands
+annotated   fs-detected  tests/pvec_1844_sh_paint.rs::issue_1844_an_sh_paint_with_no_clip_covers_the_page
+annotated   fs-detected  tests/pvec_1844_sh_paint.rs::issue_1844_a_radial_sh_paint_draws_rings
+annotated   fs-detected  tests/pvec_1844_sh_paint.rs::issue_1844_an_sh_paint_under_a_soft_mask_is_noted_and_not_drawn
