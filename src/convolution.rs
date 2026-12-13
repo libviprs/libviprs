@@ -297,6 +297,8 @@ use crate::pixel::{PixelFormat, SampleKind, read_sample_f64};
 use crate::raster::{Raster, RasterError, alloc_op_output, try_plane_len};
 use thiserror::Error;
 
+mod fixed;
+
 /// Don't allow the gaussmat/logmat mask radius to go over this
 /// (`MASK_SANITY` in `create/gaussmat.c`).
 const MASK_SANITY: u32 = 5000;
