@@ -2104,6 +2104,8 @@ annotated   fs-detected  tests/pvec_1844_left_out.rs::i1844_a_fill_under_a_glyph
 annotated   fs-detected  tests/pvec_1844_left_out.rs::i1844_a_mesh_shading_fill_is_left_out_with_its_note
 annotated   fs-detected  tests/pvec_1844_left_out.rs::i1844_a_function_shading_fill_is_left_out_with_its_note
 annotated   fs-detected  tests/pvec_1844_left_out.rs::i1844_a_plain_fill_and_plain_text_need_no_note
+annotated   fs-detected  tests/pvec_1844_left_out.rs::i1844_text_in_a_type3_font_is_left_out_with_its_note
+annotated   fs-detected  tests/pvec_1844_left_out.rs::i1844_text_shown_with_no_font_selected_is_left_out_with_its_note
 annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_matches_vips_oracle_on_impulse_masks
 annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_matches_vips_oracle_on_boxsum
 annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_equals_integer_path_on_every_kernel_and_image

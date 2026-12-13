@@ -1,7 +1,6 @@
 #![cfg(feature = "pvec-convert")]
 
 use std::fs;
-use std::path::{Path, PathBuf};
 
 use acadrust::entities::{Underlay, UnderlayDefinition, UnderlayType};
 use acadrust::objects::ObjectType;
@@ -16,42 +15,6 @@ use lopdf::content::Operation;
 use lopdf::{Dictionary, Document, Object, Stream, dictionary};
 
 const SHEET: &str = "Sheet A";
-const NOTE: &str = "underlay-content-not-drawn page.pdf";
-
-fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("libviprs-1844-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
-}
-
-fn drawing() -> Vec<u8> {
-    let mut doc = CadDocument::new();
-    let layout = doc.add_layout(SHEET).expect("layout");
-    let Some(ObjectType::Layout(l)) = doc.objects.get_mut(&layout) else {
-        panic!("the layout object");
-    };
-    l.paper_size = "ISO_A3_(420.00_x_297.00_MM)".into();
-    l.paper_width = 420.0;
-    l.paper_height = 297.0;
-    l.plot_paper_units = 1;
-    l.plot_type = 5;
-    l.plot_scale_numerator = 1.0;
-    l.plot_scale_denominator = 1.0;
-    l.plot_flags.print_lineweights = true;
-    let mut def = UnderlayDefinition::pdf("page.pdf", "1");
-    def.handle = doc.allocate_handle();
-    let handle = def.handle;
-    doc.objects
-        .insert(handle, ObjectType::UnderlayDefinition(def));
-    let mut e = Underlay::new(UnderlayType::Pdf);
-    e.definition_handle = handle;
-    e.insertion_point = Vector3::new(50.0, 50.0, 0.0);
-    e.set_scale(1.0);
-    doc.add_entity_to_layout(EntityType::Underlay(e), SHEET)
-        .expect("underlay");
-    DwgWriter::write_to_vec(&doc).expect("write")
-}
 
 struct Plotted {
     notes: Vec<String>,
@@ -60,7 +23,9 @@ struct Plotted {
 
 impl Plotted {
     fn noted(&self) -> bool {
-        self.notes.iter().any(|n| n == NOTE)
+        self.notes
+            .iter()
+            .any(|n| n == "underlay-content-not-drawn page.pdf")
     }
 
     fn count(&self, operators: &[&str]) -> usize {
@@ -95,13 +60,35 @@ fn plot_page(
     );
     let catalog = doc.add_object(dictionary! {"Type" => "Catalog", "Pages" => pages});
     doc.trailer.set("Root", catalog);
-    let dir = scratch(tag);
+    let dir = std::env::temp_dir().join(format!("libviprs-1844-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
     doc.save(dir.join("page.pdf")).unwrap();
-    plot_dir(&dir)
-}
-
-fn plot_dir(dir: &Path) -> Plotted {
-    let bytes = drawing();
+    let mut doc = CadDocument::new();
+    let layout = doc.add_layout(SHEET).expect("layout");
+    let Some(ObjectType::Layout(l)) = doc.objects.get_mut(&layout) else {
+        panic!("the layout object");
+    };
+    l.paper_size = "ISO_A3_(420.00_x_297.00_MM)".into();
+    l.paper_width = 420.0;
+    l.paper_height = 297.0;
+    l.plot_paper_units = 1;
+    l.plot_type = 5;
+    l.plot_scale_numerator = 1.0;
+    l.plot_scale_denominator = 1.0;
+    l.plot_flags.print_lineweights = true;
+    let mut def = UnderlayDefinition::pdf("page.pdf", "1");
+    def.handle = doc.allocate_handle();
+    let handle = def.handle;
+    doc.objects
+        .insert(handle, ObjectType::UnderlayDefinition(def));
+    let mut e = Underlay::new(UnderlayType::Pdf);
+    e.definition_handle = handle;
+    e.insertion_point = Vector3::new(50.0, 50.0, 0.0);
+    e.set_scale(1.0);
+    doc.add_entity_to_layout(EntityType::Underlay(e), SHEET)
+        .expect("underlay");
+    let bytes = DwgWriter::write_to_vec(&doc).expect("write");
     let dest = dir.join("out.pdf");
     let out = PdfPlot::new(CadSource::Bytes(&bytes), &dest)
         .unit(SourceUnit::Millimeters)
@@ -174,6 +161,32 @@ fn i1844_text_in_a_font_with_no_unicode_map_is_left_out_with_its_note() {
         });
         dictionary! {"Font" => dictionary! {"F1" => font}}
     });
+    assert!(p.noted(), "{:?}", p.notes);
+    assert_eq!(p.count(&["Tj", "TJ"]), 0, "{:?}", p.ops);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn i1844_text_in_a_type3_font_is_left_out_with_its_note() {
+    let p = plot_page("type3", "BT /F1 12 Tf 10 10 Td (A) Tj ET", |doc| {
+        let font = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type3",
+            "FontBBox" => vec![0.into(), 0.into(), 1.into(), 1.into()],
+            "FontMatrix" => vec![1.into(), 0.into(), 0.into(), 1.into(), 0.into(), 0.into()],
+            "CharProcs" => dictionary! {},
+            "Encoding" => dictionary! {"Type" => "Encoding", "Differences" => vec![65.into(), "a".into()]},
+            "FirstChar" => 65, "LastChar" => 65, "Widths" => vec![1.into()],
+        });
+        dictionary! {"Font" => dictionary! {"F1" => font}}
+    });
+    assert!(p.noted(), "{:?}", p.notes);
+    assert_eq!(p.count(&["Tj", "TJ"]), 0, "{:?}", p.ops);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn i1844_text_shown_with_no_font_selected_is_left_out_with_its_note() {
+    let p = plot_page("no-tf", "BT 10 10 Td (A) Tj ET", |_| dictionary! {});
     assert!(p.noted(), "{:?}", p.notes);
     assert_eq!(p.count(&["Tj", "TJ"]), 0, "{:?}", p.ops);
 }
