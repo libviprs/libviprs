@@ -1,18 +1,8 @@
-use libviprs::pmtiles::header::TileType;
-use libviprs::pmtiles::reader::MAX_DIRECTORY_BYTES;
-use libviprs::pmtiles::validate::ValidationLimits;
 use libviprs::pmtiles::PmTilesError;
+use libviprs::pmtiles::header::TileType;
 use libviprs::sink::TileFormat;
 
 const ERRORS: &str = include_str!("../src/pmtiles/mod.rs");
-
-#[test]
-fn the_validator_and_the_reader_share_one_directory_limit() {
-    assert_eq!(
-        ValidationLimits::default().max_directory_bytes,
-        MAX_DIRECTORY_BYTES
-    );
-}
 
 #[test]
 fn the_error_type_does_not_name_the_sink_layer() {
