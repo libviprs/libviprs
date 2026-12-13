@@ -812,3 +812,16 @@ let decoder: Box<dyn CadDecoder> =
 
 `ProviderKind::AcadSharp` is gone, so `decoder_for` and `default_decoder` only build acadrust.
 Everything that takes a `CadDecoder` or a `CadDrawing` takes the ACadSharp one as before.
+
+## `PmTilesError::UnsupportedTileFormat` names the format as text (issue #1853)
+
+The `format` field is a `&'static str` now (`"raw"`), where it was a `sink::TileFormat`. The PMTiles error type no
+longer reaches into the sink layer.
+
+```rust
+// 0.7.x
+Err(PmTilesError::UnsupportedTileFormat { format: TileFormat::Raw }) => {}
+
+// 0.8.0
+Err(PmTilesError::UnsupportedTileFormat { format: "raw" }) => {}
+```

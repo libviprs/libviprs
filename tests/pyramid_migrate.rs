@@ -1,64 +1,3 @@
-//! Turning a `{z}/{x}/{y}` tree into a PMTiles archive, and the one mistake
-//! that route invites (issue #1118).
-//!
-//! `DirectoryPyramidReader` reads a tree through [`PyramidPlan::tile_path`]
-//! and `Writer` takes tiles in any order, so a migration is a walk from one
-//! into the other and the code for it is short. The tests are not short, and
-//! the reason is worth stating before any of them.
-//!
-//! # The comparison that cannot fail
-//!
-//! `DirectoryPyramidReader::try_open` refuses to infer a plan, because a
-//! directory of tiles does not say what its level indices mean, how big a tile
-//! is or which layout placed it. A migration tool is exactly the place someone
-//! adds a `--guess`, and a guess has four independent ways to be wrong: the
-//! layout, the level base, the tile size and the row axis. Every one of them
-//! produces a **structurally perfect archive**. `pmtiles verify` passes it,
-//! the header counts are right, the directory is sorted and clustered, and
-//! every tile sits at the wrong tile id.
-//!
-//! A round trip through our own reader cannot see any of that. The migration
-//! reads through `plan.tile_path` and writes through `tile_coord_to_zxy`, so
-//! reading the result back with the same plan un-applies whatever permutation
-//! the wrong plan applied and every tile compares equal. The comparison is
-//! sitting on the identity element of the operation under test, which is the
-//! shape `.epicF/oracle/discrimination/` recorded.
-//!
-//! It is also why `leaves-z0z7.pmtiles` appears nowhere below. Its 21845 tiles
-//! alternate between two payloads by `(x + y) % 2`, and a transposition, a
-//! y-flip and a level shift all preserve that parity at every zoom, so all of
-//! its cells come back identical under four wrong conventions.
-//! `distinct-z0z7.pmtiles` is used instead: 19843 distinct payloads, each a
-//! self-describing record carrying its own zoom, x and y, so a tile at the
-//! wrong id is a payload whose embedded coordinate disagrees with where it
-//! sits.
-//!
-//! # So nothing here reads an archive back through a `PyramidReader`
-//!
-//! Every cell stands on one of three legs instead.
-//!
-//! 1. **Absolute tile ids from an independent source.**
-//!    `tests/fixtures/pmtiles/vectors/tileid.json` is 162 `(z,x,y)` to tile id
-//!    pairs, every one of them the return value of `pmtiles.ZxyToID` in
-//!    go-pmtiles v1.31.2. Its rows cover all 85 coordinates of a full
-//!    `z0..z3` pyramid, which is what
-//!    [`every_migrated_tile_sits_at_the_tile_id_go_pmtiles_gives_its_coordinate`]
-//!    pins, one assertion per tile.
-//! 2. **Bytes from an archive we did not write.**
-//!    [`the_distinct_golden_comes_back_at_the_ids_and_bytes_it_arrived_with`]
-//!    unpacks `distinct-z0z7.pmtiles` into a tree using each payload's own
-//!    embedded coordinate, migrates it, and requires every tile to land at the
-//!    id go-pmtiles had it at, carrying the bytes go-pmtiles had there.
-//! 3. **Discrimination on the plan itself.** A suite that only ever runs the
-//!    right plan cannot tell whether the function reads the plan at all, so
-//!    [`the_same_tree_migrates_differently_under_a_guessed_layout`] runs a
-//!    wrong one and requires the output to move.
-//!
-//! And before any of that, [`a_wrong_plan_reads_a_real_tile_from_the_wrong_coordinate`]
-//! puts the hazard itself in the repository. It passes against the code as it
-//! was before this module existed, which is the point: the trap is a property
-//! of the reader and the plan, not a bug the migration introduced.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -82,15 +21,6 @@ use libviprs::{EngineBuilder, FsSink, PixelFormat, Raster};
 #[path = "common/pmtiles_oracle.rs"]
 mod oracle;
 
-// ---------------------------------------------------------------------------
-// Trees to migrate
-// ---------------------------------------------------------------------------
-
-/// A source whose every 256-pixel tile differs from every other.
-///
-/// A flat fill would make the cells that use it vacuous in the quietest
-/// possible way: identical tiles are identical under every permutation, so a
-/// transposed, shifted or flipped archive compares equal to a correct one.
 fn gradient(w: u32, h: u32) -> Raster {
     let mut data = vec![0u8; w as usize * h as usize * 3];
     for y in 0..h {
@@ -104,8 +34,6 @@ fn gradient(w: u32, h: u32) -> Raster {
     Raster::new(w, h, PixelFormat::Rgb8, data).expect("a gradient raster is well formed")
 }
 
-/// Run a real engine into a real `FsSink`, which is how every tree that exists
-/// in the wild was made.
 fn generate_tree(root: &Path, plan: &PyramidPlan) {
     let src = gradient(plan.image_width, plan.image_height);
     EngineBuilder::new(&src, plan.clone(), FsSink::new(root, plan.clone()))
@@ -113,13 +41,6 @@ fn generate_tree(root: &Path, plan: &PyramidPlan) {
         .expect("the engine writes the tree");
 }
 
-/// Write a tree by hand, at the paths `plan` puts tiles at, from a function of
-/// the coordinate.
-///
-/// Returning `None` leaves a hole, which is a thing a real pyramid has and
-/// which the migration has to count rather than fail on. The assertion that
-/// something was written is the positive control: an empty tree migrates to an
-/// empty archive, and every comparison made against an empty archive passes.
 fn write_tree(
     root: &Path,
     plan: &PyramidPlan,
@@ -145,13 +66,6 @@ fn write_tree(
     written
 }
 
-/// A plan whose levels are the full `2^z` grids PMTiles addresses.
-///
-/// `Layout::Google` is what produces them. `Layout::Xyz` halves the image down
-/// to one pixel, so a 2048-pixel image puts its 8x8 grid at level 11 and gives
-/// the nine levels under it a 1x1 grid each. The oracle's vectors cover whole
-/// grids at z2 and z3, and a cell that pins every tile of a pyramid against
-/// them needs the pyramid's levels to *be* those grids.
 fn quad_plan(levels: u32) -> PyramidPlan {
     let edge = 256u32 << (levels - 1);
     let plan = PyramidPlanner::new(edge, edge, 256, 0, Layout::Google)
@@ -173,16 +87,6 @@ fn quad_plan(levels: u32) -> PyramidPlan {
     plan
 }
 
-// ---------------------------------------------------------------------------
-// Self-describing payloads
-// ---------------------------------------------------------------------------
-
-/// The record shape `distinct-z0z7.pmtiles`' payloads use: `T`, the zoom, then
-/// x and y as big-endian `u16`s, then coordinate-derived padding.
-///
-/// Writing the same shape for this suite's own trees means one decoder serves
-/// both, and it means a tile that ends up at the wrong id is caught by the
-/// tile itself rather than by a bookkeeping map alongside it.
 fn self_describing(z: u8, x: u32, y: u32) -> Vec<u8> {
     let mut out = vec![b'T', z];
     out.extend_from_slice(
@@ -195,9 +99,6 @@ fn self_describing(z: u8, x: u32, y: u32) -> Vec<u8> {
             .expect("y fits in a u16 here")
             .to_be_bytes(),
     );
-    // Varying length as well as varying content, so an entry whose `length`
-    // came from the wrong tile is wrong in the directory and not only in the
-    // payload.
     let pad = 1 + (usize::from(z) * 7 + x as usize * 3 + y as usize) % 11;
     for i in 0..pad {
         out.push(
@@ -209,13 +110,6 @@ fn self_describing(z: u8, x: u32, y: u32) -> Vec<u8> {
     out
 }
 
-/// What a self-describing payload says it is, or `None` for a payload that is
-/// not one.
-///
-/// `distinct-z0z7.pmtiles` carries sixteen addressed tiles whose payload is
-/// the literal `BLANK-TILE` rather than a record, which is how its generator
-/// put holes and dedupe into the same fixture. They are the reason this
-/// answers `Option` rather than asserting.
 fn described_coord(bytes: &[u8]) -> Option<(u8, u32, u32)> {
     if bytes.first() != Some(&b'T') || bytes.len() < 6 {
         return None;
@@ -227,17 +121,6 @@ fn described_coord(bytes: &[u8]) -> Option<(u8, u32, u32)> {
     ))
 }
 
-// ---------------------------------------------------------------------------
-// The oracle's tile ids
-// ---------------------------------------------------------------------------
-
-/// Every `(z, x, y)` to tile id pair in `vectors/tileid.json`, as a map.
-///
-/// The out-of-range section is left out on purpose: `ZxyToID` masks an
-/// out-of-range coordinate into a different valid tile instead of refusing, so
-/// those rows are a record of a reference bug rather than a target. Every row
-/// that is loaded is asserted to have round-tripped, which is the same
-/// statement made from the file's own data.
 fn oracle_tile_ids() -> BTreeMap<(u8, u32, u32), u64> {
     let vectors = oracle::tileid_vectors();
     let mut out = BTreeMap::new();
@@ -272,14 +155,8 @@ fn oracle_tile_ids() -> BTreeMap<(u8, u32, u32), u64> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// Reading an archive without asking a PyramidReader
-// ---------------------------------------------------------------------------
-
-/// An archive, parsed with nothing but `flate2` and the format module.
 struct Archive {
     header: Header,
-    /// Root and leaf entries concatenated, leaf pointers resolved.
     entries: Vec<Entry>,
     bytes: Vec<u8>,
 }
@@ -298,14 +175,6 @@ fn slice(bytes: &[u8], offset: u64, length: u64) -> &[u8] {
     &bytes[start..end]
 }
 
-/// Parse an archive and check the parse against the three counts the archive
-/// states about itself.
-///
-/// The self-check is the positive control. Everything downstream reads
-/// `entries`, so a parse that produced nothing would make all of it vacuous,
-/// and requiring the parse to reproduce `addressed_tiles_count`,
-/// `tile_entries_count` and `tile_contents_count` means a silent mis-parse
-/// fails here instead of passing everywhere.
 fn parse_archive(bytes: Vec<u8>, what: &str) -> Archive {
     let header = Header::try_decode(&bytes[..HEADER_BYTES])
         .unwrap_or_else(|e| panic!("{what} has a decodable header: {e}"));
@@ -357,7 +226,6 @@ fn parse_archive(bytes: Vec<u8>, what: &str) -> Archive {
 }
 
 impl Archive {
-    /// One `(tile_id, payload)` per addressed tile, runs expanded, ascending.
     fn tiles(&self) -> Vec<(u64, &[u8])> {
         let mut out = Vec::new();
         for entry in &self.entries {
@@ -380,17 +248,6 @@ fn read_archive(path: &Path, what: &str) -> Archive {
     parse_archive(bytes, what)
 }
 
-// ---------------------------------------------------------------------------
-// A reader that knows nothing about itself
-// ---------------------------------------------------------------------------
-
-/// The shape a foreign archive has: tiles, and no description worth the name.
-///
-/// It exists for two refusals. `describe()` fails outright, which is how a
-/// backend that carries none of the plan behaves, so a migration that gated on
-/// `describe().layout` would fail here with the wrong error or wave a DeepZoom
-/// plan through on a `None`. And `tile_format` is configurable, so the
-/// "nobody said what these bytes are" refusal has something to refuse.
 struct ForeignReader {
     tiles: BTreeMap<(u32, u32, u32), Vec<u8>>,
     format: Option<TileFormat>,
@@ -432,7 +289,6 @@ fn scratch() -> tempfile::TempDir {
     tempfile::tempdir().expect("a scratch directory")
 }
 
-/// The `SinkError` behind a refusal, or a panic naming what came instead.
 fn refusal(error: MigrateError) -> SinkError {
     match error {
         MigrateError::Refused(e) => e,
@@ -440,30 +296,6 @@ fn refusal(error: MigrateError) -> SinkError {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The hazard, before there is anything to migrate
-// ---------------------------------------------------------------------------
-
-/**
- * Tests that a directory reader opened with the wrong layout answers a real
- * tile from the wrong coordinate, with no error anywhere (issue #1118).
- *
- * This is the whole argument for the plan being a parameter rather than
- * something a migration infers, and it is the reason the cells below never
- * compare an archive against our own reader.
- *
- * `Layout::Xyz` writes `{z}/{x}/{y}.png` and `Layout::Google` writes
- * `{z}/{y}/{x}.png`. The two plans differ in that one field and in nothing
- * else here, so a reader handed the Google one walks an Xyz tree and finds a
- * file at every coordinate it asks for: not a missing tile, not a decode
- * failure, a valid PNG of the transposed tile. Anything downstream that treats
- * `Ok(Some(bytes))` as confirmation that the plan was right is confirming
- * nothing.
- *
- * The positive control is the assertion that the two tiles differ before the
- * swap is made. On a flat image they would not, and the test would pass
- * without the bug.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_wrong_plan_reads_a_real_tile_from_the_wrong_coordinate() {
@@ -475,8 +307,6 @@ fn a_wrong_plan_reads_a_real_tile_from_the_wrong_coordinate() {
         .plan();
     generate_tree(&tree, &plan);
 
-    // The top level is the only one with more than one tile, and it is square,
-    // so a transposition stays inside the grid instead of falling off it.
     let top = plan.levels.last().expect("a plan has levels").clone();
     assert_eq!(
         (top.cols, top.rows),
@@ -521,27 +351,6 @@ fn a_wrong_plan_reads_a_real_tile_from_the_wrong_coordinate() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Leg one: absolute tile ids from go-pmtiles
-// ---------------------------------------------------------------------------
-
-/**
- * Tests that every migrated tile lands at the tile id go-pmtiles gives its
- * coordinate (issue #1118).
- *
- * This is the only leg that can catch a level shift or a y-flip. Both of those
- * permute a full square grid onto itself, so the *set* of tile ids in the
- * archive is unchanged and an assertion over the set passes; what moves is
- * which payload sits at which id. So the assertion is per tile and it is on
- * the pair: the payload says which coordinate it is, `vectors/tileid.json`
- * says which id go-pmtiles puts that coordinate at, and the entry has to be
- * there.
- *
- * A full `z0..z3` pyramid is 85 coordinates and the vectors cover all 85 of
- * them, across four sections, so nothing here is a sample. The cell asserts
- * that coverage before it migrates anything, because a lookup that quietly
- * found nothing would skip the tile rather than fail it.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn every_migrated_tile_sits_at_the_tile_id_go_pmtiles_gives_its_coordinate() {
@@ -618,30 +427,6 @@ fn every_migrated_tile_sits_at_the_tile_id_go_pmtiles_gives_its_coordinate() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Leg two: bytes from an archive we did not write
-// ---------------------------------------------------------------------------
-
-/**
- * Tests that `distinct-z0z7.pmtiles` unpacked into a tree and migrated back
- * comes out at the ids and with the bytes it arrived with (issue #1118).
- *
- * Nothing in this cell computes a tile id. The tree is written at each
- * payload's **own** embedded coordinate, the expected id for that coordinate
- * is the id go-pmtiles had the payload at, and the expected bytes are the
- * bytes go-pmtiles had there. A transposition, a level shift or a y-flip in
- * the migration moves a payload to an id the golden had a different payload at
- * and the comparison fails per tile.
- *
- * `distinct-z0z7` rather than `leaves-z0z7` for the reason in this file's
- * header: the latter's two alternating payloads are invariant under every
- * plausible mistake.
- *
- * The sixteen `BLANK-TILE` payloads are left out of the tree and counted, so
- * they cannot be quietly dropped by a classification bug and read as a pass.
- * What is left is 19842 tiles over 21845 planned coordinates, which is also
- * the only cell here with real holes in it.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_distinct_golden_comes_back_at_the_ids_and_bytes_it_arrived_with() {
@@ -733,25 +518,6 @@ fn the_distinct_golden_comes_back_at_the_ids_and_bytes_it_arrived_with() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Leg three: discrimination on the plan
-// ---------------------------------------------------------------------------
-
-/**
- * Tests that migrating one tree under two layouts produces two different
- * archives (issue #1118).
- *
- * Every other cell runs the right plan, and a function that ignored the plan
- * entirely, or read the layout off the reader's `describe()`, would pass all
- * of them. This is the one that says the plan is an input.
- *
- * The two plans differ in the layout field and in nothing else, so both
- * enumerate the same 93 coordinates and both find a file at every one of them:
- * every level of a square Xyz pyramid has a square grid, so a transposition
- * stays inside it. That equality is asserted, and it is what makes the
- * inequality of the two archives mean what it says. Two archives that differ
- * because one of them is empty would prove nothing.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_same_tree_migrates_differently_under_a_guessed_layout() {
@@ -807,34 +573,6 @@ fn the_same_tree_migrates_differently_under_a_guessed_layout() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Counts
-// ---------------------------------------------------------------------------
-
-/**
- * Tests that a tree of duplicated tiles migrates to the counts go-pmtiles
- * measured for the same tiles (issue #1118).
- *
- * `dupes-z0z3.pmtiles` is 85 addressed tiles over 63 distinct payloads, and
- * go-pmtiles collapsed them into 67 entries: all four z1 tiles are one green
- * PNG and all sixteen z2 tiles are one red PNG, which are consecutive in tile
- * id space and become runs.
- *
- * That 67 is the trap. A migration written as a walk over the source
- * archive's *entries* rather than over the plan's coordinates visits 67
- * coordinates and silently drops the 18 tiles hiding in run tails, and what it
- * produces is a perfectly valid archive with `addressed_tiles_count == 67`.
- * So both 85s are asserted: the one the migration reports and the one the
- * finished archive states.
- *
- * `tile_entries_count` is deliberately not asserted. Our writer re-derives
- * runs from the tiles it was given, so the entry count is a property of the
- * writer's run-forming and not of the migration, and pinning it here would
- * make this cell fail for a reason it is not about.
- *
- * The tree is laid out using go-pmtiles' own ids, inverted: no coordinate in
- * it was computed by this crate.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_tree_of_duplicated_tiles_keeps_every_tile_and_stores_each_payload_once() {
@@ -899,16 +637,6 @@ fn a_tree_of_duplicated_tiles_keeps_every_tile_and_stores_each_payload_once() {
     );
 }
 
-/**
- * Tests that a tree of identical tiles costs one stored payload however many
- * tiles reference it (issue #1118).
- *
- * This is the case the whole "a mostly blank pyramid is nearly free as an
- * archive" claim rests on, and it is the case a count of stored bytes cannot
- * tell from a migration that dropped everything: both produce a small archive.
- * So the two counts are asserted against each other. One payload, and all 21
- * coordinates still addressed.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_tree_of_identical_tiles_is_one_payload_addressed_by_all_of_them() {
@@ -936,22 +664,6 @@ fn a_tree_of_identical_tiles_is_one_payload_addressed_by_all_of_them() {
     assert_eq!(ours.header.tile_contents_count, 1);
 }
 
-/**
- * Tests that a small sort buffer really reaches the writer's external merge
- * (issue #1118).
- *
- * The migration claims bounded memory, and it inherits that from the writer,
- * which sorts index records in `sort_buffer_records` batches and spills each
- * batch to a log. A test that sets the buffer small and then only checks the
- * output cannot tell whether it exercised the merge or whether the whole index
- * fitted in one batch anyway, and those two runs produce the same archive. So
- * `MigrateReport::spilled_run_count` is asserted in both directions: above zero
- * with a small buffer, and zero with the default, which is what says the option
- * was read rather than defaulted.
- *
- * The two archives are also required to be byte identical, because the sort
- * buffer is an internal knob and not a format choice.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_small_sort_buffer_spills_runs_and_produces_the_same_archive() {
@@ -995,27 +707,6 @@ fn a_small_sort_buffer_spills_runs_and_produces_the_same_archive() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The four refusals
-// ---------------------------------------------------------------------------
-
-/**
- * Tests that a layout PMTiles cannot address is refused by name, with the
- * sink's own sentence, whatever the reader thinks (issue #1118).
- *
- * DeepZoom, Zoomify and IIIF are not addressed by `(z, x, y)`, so there is no
- * tile id for one of their coordinates to go to and an archive built from one
- * would be addressable and render nonsense. `PmTilesSink::build` already says
- * so, and this refuses with the same error and the same words rather than a
- * second wording of the same fact.
- *
- * The gate is on `plan.layout`, and the second half of this cell is why.
- * `PyramidDescription::layout` is an `Option` and it is `None` for a backend
- * that carries no plan, so a gate reading the description would either wave a
- * DeepZoom plan through on a `None` or fail with the wrong error on a reader
- * whose `describe()` does not answer at all. `ForeignReader` is the second of
- * those, and it still has to be refused for its layout.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_layout_pmtiles_cannot_address_is_refused_by_name() {
@@ -1046,11 +737,6 @@ fn a_layout_pmtiles_cannot_address_is_refused_by_name() {
     }
     assert!(!out.exists(), "the refusal left an archive behind");
 
-    // The sentence above is a literal, and a literal drifts. So it is also
-    // compared against the one the sink raises for the same plan, which is the
-    // statement that matters: two routes into one format saying two things
-    // about the same refusal is how a caller ends up handling one and not the
-    // other.
     let from_the_sink = PmTilesSink::builder(dir.path().join("sink.pmtiles"))
         .plan(plan.clone())
         .build()
@@ -1061,8 +747,6 @@ fn a_layout_pmtiles_cannot_address_is_refused_by_name() {
         "the sink and the migration refuse the same layout in different words"
     );
 
-    // The same refusal for a reader that cannot describe itself at all, which
-    // is what a foreign archive looks like.
     let foreign = foreign(&plan, Some(TileFormat::Png));
     assert!(
         foreign.describe().is_err(),
@@ -1079,21 +763,6 @@ fn a_layout_pmtiles_cannot_address_is_refused_by_name() {
     assert!(!foreign_out.exists());
 }
 
-/**
- * Tests that raw tiles are refused because PMTiles has no type for them
- * (issue #1118).
- *
- * A PMTiles tile is a self-describing image blob and raw pixel bytes are not
- * one: nothing in the format records the width, the height or the pixel layout
- * that would make them decodable.
- *
- * The refusal is not a `match` on `Raw` here. It comes out of
- * `TileType::try_from_tile_format`, the same call `PmTilesSinkBuilder::build`
- * makes, so the day a `Webp` variant lands there is one place that decides
- * what a PMTiles archive can hold rather than two that can disagree. That is
- * why this asserts the error the conversion raises rather than a sentence of
- * its own.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn raw_tiles_are_refused_because_the_format_cannot_describe_them() {
@@ -1113,28 +782,13 @@ fn raw_tiles_are_refused_because_the_format_cannot_describe_them() {
     );
     match &error {
         SinkError::PmTiles(PmTilesError::UnsupportedTileFormat { format }) => {
-            assert_eq!(*format, TileFormat::Raw);
+            assert_eq!(*format, "raw");
         }
         other => panic!("expected the tile-type conversion's own refusal, got {other:?}"),
     }
     assert!(!out.exists(), "the refusal left an archive behind");
 }
 
-/**
- * Tests that resume and verify are refused by name, before a byte moves
- * (issue #1118).
- *
- * Neither has a meaning here. `Verify` reads a pyramid back by stat-ing one
- * file per coordinate, which a single-file archive has no seam for, and
- * `Resume` would need the writer's staging to be reconstructible from a
- * checkpoint, which it is not. An interrupted migration restarts from the
- * beginning instead, and that is safe rather than merely tolerable: the writer
- * stages elsewhere and publishes with a rename, so a half-done run never wears
- * the finished archive's name.
- *
- * "Before a byte moves" is the assertion that nothing exists at the
- * destination afterwards.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn resume_and_verify_are_refused_by_name() {
@@ -1165,22 +819,6 @@ fn resume_and_verify_are_refused_by_name() {
     }
 }
 
-/**
- * Tests that a reader which will not say what its tiles are is refused rather
- * than guessed at (issue #1118).
- *
- * `PyramidReader::tile_format` is an `Option` because the two backends know
- * different things, and a foreign archive may commit to nothing. Defaulting to
- * PNG there writes a `tile_type` byte nobody measured into an archive that
- * every viewer opening it will believe, and the bytes it describes might be
- * JPEG.
- *
- * So it is `SinkError::MissingField`, naming the option the caller should have
- * set, which is the same shape `PmTilesSinkBuilder::build` uses for a missing
- * plan. The positive control is the second half: the same reader with the same
- * tiles migrates once the caller says what they are, so the refusal is about
- * the missing answer and not about the reader.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_reader_that_will_not_say_what_its_tiles_are_is_refused_rather_than_guessed() {
@@ -1210,8 +848,6 @@ fn a_reader_that_will_not_say_what_its_tiles_are_is_refused_rather_than_guessed(
     assert_eq!(report.tiles_written, 21);
     assert_eq!(report.tile_format, TileFormat::Png);
 
-    // And the reader's own answer is taken when there is one, which is what
-    // makes the override an override rather than the only way in.
     let speaking = foreign(&plan, Some(TileFormat::Png));
     let spoken = dir.path().join("spoken.pmtiles");
     let report = migrate_to_pmtiles(&speaking, &plan, &spoken, MigrateOptions::default())
@@ -1224,15 +860,6 @@ fn a_reader_that_will_not_say_what_its_tiles_are_is_refused_rather_than_guessed(
     );
 }
 
-/**
- * Tests that `migrate_directory_to_pmtiles` uses the plan the reader was
- * opened with (issue #1118).
- *
- * The convenience wrapper exists so a caller who has already supplied a plan
- * does not supply a second one that can differ from it. That is only true if
- * it really reads the reader's plan, so this runs both entry points over one
- * tree and requires the archives to be byte identical.
- */
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_directory_entry_point_migrates_through_the_plan_its_reader_holds() {
@@ -1260,8 +887,6 @@ fn the_directory_entry_point_migrates_through_the_plan_its_reader_holds() {
         "the wrapper is not migrating through the reader's own plan"
     );
 
-    // The report says where it put the archive, and the two calls disagree
-    // about that and nothing else.
     assert_eq!(a.out_path, PathBuf::from(&wrapped));
     assert_eq!(b.out_path, PathBuf::from(&explicit));
 }
