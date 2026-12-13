@@ -1,5 +1,5 @@
 use libviprs::cad::ItemHandle;
-use libviprs::pvec::identity::{entity_key, SCHEME_DWG_HANDLE};
+use libviprs::pvec::identity::{SCHEME_DWG_HANDLE, entity_key};
 use libviprs::pvec::{InstancePath, ProvenanceStub};
 
 fn h(raw: u64) -> ItemHandle {
@@ -42,12 +42,7 @@ fn every_field_of_the_key_changes_the_bytes() {
     let handle = entity_key(None, &stub(Some(0x4b), &root), 0, 0);
     let generator = entity_key(None, &stub(Some(0x4a), &root), 1, 0);
     let part = entity_key(None, &stub(Some(0x4a), &root), 0, 1);
-    let nested = entity_key(
-        None,
-        &stub(Some(0x4a), &root.child("B", h(0x90))),
-        0,
-        0,
-    );
+    let nested = entity_key(None, &stub(Some(0x4a), &root.child("B", h(0x90))), 0, 0);
     let all = [base, viewport, handle, generator, part, nested];
     for i in 0..all.len() {
         for j in i + 1..all.len() {
@@ -70,7 +65,12 @@ fn a_block_placed_twice_gives_its_members_different_keys() {
 fn the_block_name_is_not_part_of_the_key() {
     let root = InstancePath::root();
     let a = entity_key(None, &stub(Some(0x50), &root.child("DOOR", h(0x100))), 0, 0);
-    let b = entity_key(None, &stub(Some(0x50), &root.child("PORTE", h(0x100))), 0, 0);
+    let b = entity_key(
+        None,
+        &stub(Some(0x50), &root.child("PORTE", h(0x100))),
+        0,
+        0,
+    );
     assert_eq!(a, b);
 }
 
