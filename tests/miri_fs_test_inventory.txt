@@ -80,7 +80,7 @@ annotated   fs-detected  src/engine_builder.rs::verify_dedupe_still_runs
 annotated   fs-detected  src/engine_builder.rs::verify_through_opaque_wrapper_requires_and_honors_explicit_root
 annotated   fs-detected  src/engine_builder.rs::with_skip_blanks_writes_strictly_fewer_files_through_the_builder
 annotated   fs-detected  src/exr.rs::the_fuzz_corpus_decodes_or_fails_exactly_as_named
-annotated   fs-detected  src/fits.rs::the_fuzz_corpus_decodes_or_fails_exactly_as_named
+annotated   fs-detected  src/fits.rs::the_embedded_corpus_lists_every_seed_file
 annotated   fs-detected  src/gif.rs::every_save_entry_point_writes_the_same_bytes
 annotated   fs-detected  src/imageio.rs::decode_file_sets_filename
 annotated   fs-detected  src/imageio.rs::save_error_lists_exactly_the_wired_extensions
@@ -89,7 +89,7 @@ annotated   fs-detected  src/imageio.rs::save_jxl_round_trips_losslessly_and_car
 annotated   fs-detected  src/imageio.rs::save_png_and_unknown_extension
 annotated   fs-detected  src/imageio.rs::save_v_and_stripped
 annotated   fs-detected  src/imageio.rs::save_webp_round_trips_losslessly_and_honours_strip
-annotated   fs-detected  src/jxl.rs::the_fuzz_corpus_decodes_or_fails_exactly_as_named
+annotated   fs-detected  src/jxl.rs::the_embedded_corpus_lists_every_seed_file
 annotated   fs-detected  src/jxl.rs::without_the_feature_every_entry_point_is_a_typed_refusal
 annotated   fs-detected  src/loom_checkpoint_dedupe.rs::loom_resume_seeding_reconstructs_identical_placement
 annotated   fs-detected  src/manifest.rs::write_to_atomically_replaces_a_read_only_manifest
@@ -134,7 +134,7 @@ annotated   fs-detected  src/pyramid_reader.rs::a_missing_tile_and_an_impossible
 annotated   fs-detected  src/pyramid_reader.rs::a_reader_that_cannot_count_its_tiles_refuses_rather_than_guessing
 annotated   fs-detected  src/pyramid_reader.rs::opening_a_path_that_is_not_a_directory_is_refused
 annotated   fs-detected  src/radiance.rs::save_radiance_writes_a_file_decode_radiance_reads_back
-annotated   fs-detected  src/radiance.rs::the_fuzz_corpus_decodes_or_fails_exactly_as_named
+annotated   fs-detected  src/radiance.rs::the_embedded_corpus_lists_every_seed_file
 annotated   fs-detected  src/resample.rs::thumbnail_crop_free_fn_fills_and_crops_the_box
 annotated   fs-detected  src/resample.rs::thumbnail_file_and_buffer_agree
 annotated   fs-detected  src/resample.rs::thumbnail_free_fn_fits_the_width_box
@@ -241,11 +241,7 @@ annotated   fs-detected  tests/crate_doc_matches_the_crate.rs::every_multi_page_
 annotated   fs-detected  tests/crate_doc_matches_the_crate.rs::no_doc_example_under_src_carries_ignore
 annotated   fs-detected  tests/dependency_policy.rs::hayro_ccitt_is_in_every_cell_and_is_plain_rust
 annotated   fs-detected  tests/dependency_policy.rs::vendored_native_code_is_only_the_documented_crates
-annotated   fs-detected  tests/exr_ported_surface.rs::channel_names_and_compression_are_readable_downstream
-annotated   fs-detected  tests/exr_ported_surface.rs::decode_exr_is_public_and_returns_float_bands
-annotated   fs-detected  tests/exr_ported_surface.rs::decode_limits_apply_to_exr_downstream
 annotated   fs-detected  tests/exr_ported_surface.rs::the_sniff_route_reaches_the_exr_codec_from_both_entry_points
-annotated   fs-detected  tests/exr_ported_surface.rs::the_typed_error_is_matchable_downstream
 annotated   fs-detected  tests/fits_ported_surface.rs::encode_and_save_round_trip_from_outside_the_crate
 annotated   fs-detected  tests/fits_ported_surface.rs::the_shared_dispatch_carries_a_fits_row
 annotated   fs-detected  tests/fixture_paths_are_committed.rs::every_embedded_fixture_is_committed_under_the_name_the_source_uses
@@ -344,6 +340,7 @@ annotated   fs-detected  tests/pmtiles_benchmarks.rs::every_read_scenario_report
 annotated   fs-detected  tests/pmtiles_benchmarks.rs::pmtiles_versus_directory
 annotated   fs-detected  tests/pmtiles_benchmarks.rs::the_brink_cells_root_stops_just_under_the_writers_cutoff
 annotated   fs-detected  tests/pmtiles_benchmarks.rs::the_cold_split_accounts_for_the_whole_combined_row
+annotated   fs-detected  tests/pmtiles_api_cleanups_1853.rs::the_fallible_constructors_drop_the_try_prefix
 annotated   fs-detected  tests/pmtiles_bounded_memory.rs::an_archive_past_four_gibibytes_finalizes_in_bounded_memory
 annotated   fs-detected  tests/pmtiles_bounded_memory.rs::issue_1263_a_large_pyramid_still_hits_the_same_cap
 annotated   fs-detected  tests/pmtiles_bounded_memory.rs::issue_1263_a_mid_size_pyramid_with_the_default_budget_stays_proportionate
@@ -1276,16 +1273,6 @@ annotated   fs-detected  tests/spike_transform_matrix.rs::ac5_a_mirrored_arc_is_
 annotated   fs-detected  tests/spike_transform_matrix.rs::ac5_arm64_results_are_recorded_and_the_verdicts_are_architecture_independent
 annotated   fs-detected  tests/spike_transform_matrix.rs::ac5_reflection_rows_agree_with_their_records
 annotated   fs-detected  tests/spike_transform_matrix.rs::ac5_reflection_states_orientation_and_parameter_direction
-annotated   fs-detected  tests/uhdr_ported_surface.rs::a_smaller_gain_map_is_resampled_linearly_and_not_by_nearest
-annotated   fs-detected  tests/uhdr_ported_surface.rs::an_ordinary_jpeg_stays_jpeg_and_a_uhdr_file_does_not
-annotated   fs-detected  tests/uhdr_ported_surface.rs::degenerate_metadata_reproduces_the_captured_zeros_and_nans
-annotated   fs-detected  tests/uhdr_ported_surface.rs::is_uhdr_agrees_with_the_loader_vips_chose_on_every_fixture
-annotated   fs-detected  tests/uhdr_ported_surface.rs::mpf_graft_is_the_positive_control_for_the_negative_direction
-annotated   fs-detected  tests/uhdr_ported_surface.rs::the_loaded_header_matches_the_captured_vipsheader_output
-annotated   fs-detected  tests/uhdr_ported_surface.rs::the_mono_path_reproduces_the_oracle_floats_exactly
-annotated   fs-detected  tests/uhdr_ported_surface.rs::the_three_band_path_linearises_the_gain_map_and_the_mono_path_does_not
-annotated   fs-detected  tests/uhdr_ported_surface.rs::the_two_powf_cases_are_within_a_measured_ulp_bound
-annotated   fs-detected  tests/uhdr_ported_surface.rs::v2y_8_matches_the_pinned_oracle_table
 annotated   fs-detected  tests/unsafe_inventory.rs::only_the_named_files_carry_the_crates_own_unsafe
 annotated   fs-detected  tests/unsafe_inventory.rs::the_jbig2_filter_has_no_unsafe_and_the_decoder_is_taken_without_simd
 annotated   fs-detected  tests/vector_1031_archive.rs::a_raster_archive_is_not_asked_for_vector_layers

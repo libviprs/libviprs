@@ -52,7 +52,7 @@ so the history stays comparable:
 | `read_cold_lookup` | the binary search and the one `pread` for the tile |
 
 The phases are walked by hand through the same public API in the same order
-`Reader::try_new` uses, rather than by instrumenting the reader, because #1021
+`Reader::new` uses, rather than by instrumenting the reader, because #1021
 is a measurement issue and nothing on the product's hot path should change to
 be measured. What makes that honest is that the phases have to be the same work:
 `the_cold_split_accounts_for_the_whole_combined_row` runs the split's own steps
@@ -888,6 +888,8 @@ cannot quietly start paying for it again. The run:
 That row is the sink with a plain writer, which keeps the encoded tiles until `finish` and builds the artifact in memory: the working set plus about two artifacts, 560 MiB against a 512 MiB budget. With a writer opened with `with_spill` (pvec#235) the sink streams the artifact into its staging file through the writer's `finish_to` and never builds it in a `Vec` (issue #1850). On the same sheet the engine phase peaks at the PMTiles sink's 360 MiB, and finishing adds 65 MiB on top of what was live, against the 106 MiB artifact; that 65 MiB is bounded by the writer's 64 MiB raster chunk and does not grow with the artifact. `tests/pvec_1850_flat_peak.rs` pins it (arm64, one run in a container on the MacBook, `LIBVIPRS_1331_SCAN=a0`). The x86_64 run is a measurement for the benchmark queue and is not recorded here yet.
 
 Size the memory for a PVec run as the PMTiles run's plus one writer chunk when the writer spills, and plus two artifacts when it does not.
+
+Decision (#1850): `PvecSink::new` takes the caller's `PvecWriter` and does not open one, so the sink cannot make a writer spill and I did not change that. A caller that converts a sheet the size of the A0 scan opens the writer with `with_spill` on a root it owns (the sink empties it on every exit path); a caller with small artifacts can keep the plain writer, whose cost is the two artifacts above. Forcing a spill root on every caller would add a directory to every call for artifacts that fit in memory, and the sink has no memory budget of its own to decide with.
 
 The `libviprs-bench` `storage` family carries the same comparison as a repeated, attested, archived sweep (`pvec-sink`): the PVec sink, the PMTiles sink, GDAL and libvips on one scan, in fresh processes, x86_64 only. The arm64 run was not done (no arm64 host with a usable docker was available), and the row says so in its provenance rather than leaving the architecture out.
 
