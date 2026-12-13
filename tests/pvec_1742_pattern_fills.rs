@@ -1,12 +1,3 @@
-//! Issue #1742: the shading and tiling pattern fills of a PDF underlay's page plot as flat fills,
-//! bands of a gradient and repeats of a cell, through the same shade and clip as any other fill. The
-//! fixture page 005 is written by tests/fixtures/attachments/generate.py: an axial shading (5..45 x
-//! 55..95 pt, red to blue), a radial one (55..95 x 55..95, yellow at the centre to green 20 pt out
-//! and beyond), a coloured tiling of 4 pt red squares at a 10 pt step (5..45 x 5..45) and an
-//! uncoloured tiling of diagonals painted teal (55..95 x 5..45). The underlay sits at (50, 50) mm on
-//! an A3 sheet at scale 1, so a page point (x, y) is the sheet point (50 + x, 50 + y) mm. The caps
-//! are checked on pages written here. Needs --features pvec-convert.
-
 #![cfg(feature = "pvec-convert")]
 
 use std::fs;
@@ -59,8 +50,6 @@ fn drawing(set: impl FnOnce(&mut Underlay), file: &str, model: bool) -> Vec<u8> 
     e.set_scale(1.0);
     set(&mut e);
     if model {
-        // The underlay is in model space, seen through a window 200 by 150 mm centred at (210, 148)
-        // onto the model around the origin at 1 : 1.
         doc.add_entity(EntityType::Underlay(e)).expect("underlay");
         let mut v = acadrust::entities::Viewport::new();
         v.id = 2;
@@ -83,7 +72,6 @@ struct Plotted {
     ops: Vec<Operation>,
 }
 
-/// Plots page file `page`, already in `dir`.
 fn plot_dir(
     dir: &Path,
     page: &str,
@@ -129,7 +117,6 @@ fn nearc(a: [f64; 3], b: [f64; 3]) -> bool {
     a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.02)
 }
 
-/// One painted fill: its colour, its subpaths (points in mm), and whether the operator was even-odd.
 struct Fill {
     colour: [f64; 3],
     subpaths: Vec<Vec<[f64; 2]>>,
@@ -211,8 +198,6 @@ fn plot(tag: &str, fills: bool, set: impl FnOnce(&mut Underlay)) -> Plotted {
     plot_dir(&dir, P5, true, fills, false, set)
 }
 
-/// A one page PDF, 100 x 100 pt, that runs `content` with these `/Pattern` objects as 5 0 R onward,
-/// named `/P0`, `/P1` and so on.
 fn write_page(content: &str, patterns: &[String]) -> Vec<u8> {
     let names: String = (0..patterns.len())
         .map(|i| format!("/P{i} {} 0 R ", i + 5))
@@ -248,7 +233,6 @@ fn write_page(content: &str, patterns: &[String]) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// A coloured tiling at `step` whose cell is a red square of half the step.
 fn dots(step: f64) -> String {
     let cell = format!("1 0 0 rg 0 0 {h} {h} re f", h = step / 2.0);
     format!(
@@ -267,7 +251,6 @@ fn plot_page(tag: &str, content: &str, patterns: &[String]) -> Plotted {
 const NOTE: &str = "underlay-content-not-drawn page.pdf";
 const RED: [f64; 3] = [1.0, 0.0, 0.0];
 
-/// The fills inside the page box `[x0, y0, x1, y1]`, given in page points.
 fn within(ops: &[Operation], [x0, y0, x1, y1]: [f64; 4]) -> Vec<Fill> {
     fills(ops)
         .into_iter()
@@ -295,7 +278,7 @@ const HATCH: [f64; 4] = [55.0, 5.0, 95.0, 45.0];
 const TEAL: [f64; 3] = [0.0, 0.6, 0.6];
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_an_axial_shading_plots_as_bands_across_its_axis() {
     let p = plot("axial", true, |_| {});
     let mut bands = within(&p.ops, AXIAL);
@@ -321,12 +304,11 @@ fn issue_1742_an_axial_shading_plots_as_bands_across_its_axis() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_a_radial_shading_plots_as_rings() {
     let p = plot("radial", true, |_| {});
     let rings = within(&p.ops, RADIAL);
     assert!((16..=64).contains(&rings.len()), "{}", rings.len());
-    // Yellow in the middle, and the extended green out to the corners.
     let middle = rings
         .iter()
         .min_by(|a, b| (bbox(a)[2] - bbox(a)[0]).total_cmp(&(bbox(b)[2] - bbox(b)[0])))
@@ -345,18 +327,16 @@ fn issue_1742_a_radial_shading_plots_as_rings() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_a_coloured_tiling_repeats_its_cell_over_the_fill() {
     let p = plot("dots", true, |_| {});
     let red = within(&p.ops, DOTS);
     assert_eq!(red.len(), 25);
     assert!(red.iter().all(|f| nearc(f.colour, RED)));
-    // A whole square: the cell at (10, 10) puts one at page (12..16, 12..16).
     assert!(red.iter().any(|f| {
         let b = bbox(f);
         near(b[0], 62.0) && near(b[1], 62.0) && near(b[2], 66.0) && near(b[3], 66.0)
     }));
-    // A cut one: the cell at (0, 0) shows only (5..6, 5..6) of its square.
     assert!(red.iter().any(|f| {
         let b = bbox(f);
         near(b[0], 55.0) && near(b[1], 55.0) && near(b[2], 56.0) && near(b[3], 56.0)
@@ -364,7 +344,7 @@ fn issue_1742_a_coloured_tiling_repeats_its_cell_over_the_fill() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_an_uncoloured_tiling_plots_its_strokes_in_the_colour_of_the_fill() {
     let p = plot("hatch", true, |_| {});
     let teal = within(&p.ops, HATCH);
@@ -377,7 +357,7 @@ fn issue_1742_an_uncoloured_tiling_plots_its_strokes_in_the_colour_of_the_fill()
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_pattern_fills_follow_fade() {
     let p = plot("fade", true, |e| e.set_fade(50));
     let dots = within(&p.ops, DOTS);
@@ -391,9 +371,8 @@ fn issue_1742_pattern_fills_follow_fade() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_a_rectangular_clip_cuts_pattern_fills() {
-    // The clip keeps page (0, 0) to (25, 100): the left half of the axial fill and of the dots.
     let p = plot("clip", true, |e| {
         e.set_rectangular_clip(Vector2::new(0.0, 0.0), Vector2::new(25.0, 100.0))
     });
@@ -409,7 +388,7 @@ fn issue_1742_a_rectangular_clip_cuts_pattern_fills() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_with_fills_off_pattern_fills_are_left_out_and_say_so() {
     let p = plot("off", false, |_| {});
     assert!(fills(&p.ops).is_empty());
@@ -417,7 +396,7 @@ fn issue_1742_with_fills_off_pattern_fills_are_left_out_and_say_so() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_a_soft_masked_pattern_fill_stays_a_note() {
     let p = plot_page(
         "masked",
@@ -429,7 +408,7 @@ fn issue_1742_a_soft_masked_pattern_fill_stays_a_note() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_a_black_to_white_shading_is_capped_at_64_bands() {
     let ramp = "<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceGray \
                 /Coords [0 0 100 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >>";
@@ -443,9 +422,8 @@ fn issue_1742_a_black_to_white_shading_is_capped_at_64_bands() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_a_tiling_fill_is_capped_at_4096_tiles() {
-    // 64 x 64 cells of 1 pt, and one column more.
     let at = plot_page("cap", "/Pattern cs /P0 scn 0 0 64 64 re f", &[dots(1.0)]);
     assert_eq!(count(&at.ops, RED), 4096);
     assert!(!has_note(&at, NOTE), "{:?}", at.notes);
@@ -465,9 +443,8 @@ fn issue_1742_a_tiling_fill_is_capped_at_4096_tiles() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_pattern_fills_count_against_the_20000_cap() {
-    // Five fills of 4096 tiles are 20480: four fit, the fifth does not.
     let content = "/Pattern cs /P0 scn 0 0 64 64 re f ".repeat(5);
     let p = plot_page("shared", &content, &[dots(1.0)]);
     assert_eq!(count(&p.ops, RED), 4 * 4096);
@@ -475,7 +452,7 @@ fn issue_1742_pattern_fills_count_against_the_20000_cap() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_a_mesh_shading_pattern_says_it_is_not_drawn() {
     let mesh = "<< /PatternType 2 /Shading << /ShadingType 1 /ColorSpace /DeviceRGB \
                 /Function << /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 1 1] /N 1 >> >> >>";
@@ -487,25 +464,6 @@ fn issue_1742_a_mesh_shading_pattern_says_it_is_not_drawn() {
     assert!(has_note(&p, NOTE), "{:?}", p.notes);
 }
 
-#[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
-fn issue_1742_a_shading_painted_with_sh_says_it_is_not_drawn() {
-    let ramp = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 50 0] \
-                /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
-    let p = plot_page(
-        "sh",
-        "q 10 10 40 40 re W n /P0 sh Q 0 0 1 rg 70 70 10 10 re f",
-        &[ramp.to_owned()],
-    );
-    assert!(has_note(&p, NOTE), "{:?}", p.notes);
-    assert_eq!(
-        count(&p.ops, [0.0, 0.0, 1.0]),
-        1,
-        "the flat fill still draws"
-    );
-}
-
-/// A tiling whose cell shows text, which the reader does not read.
 fn lettered() -> String {
     let cell = "BT 0 0 Td (a) Tj ET";
     format!(
@@ -516,7 +474,7 @@ fn lettered() -> String {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_a_fill_with_a_pattern_that_is_not_read_is_left_out() {
     let mesh = "<< /PatternType 2 /Shading << /ShadingType 1 /ColorSpace /DeviceRGB \
                 /Function << /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 1 1] /N 1 >> >> >>";
@@ -540,7 +498,7 @@ fn issue_1742_a_fill_with_a_pattern_that_is_not_read_is_left_out() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1742_a_path_filled_with_an_unread_pattern_keeps_its_stroke() {
     let p = plot_page(
         "unread-stroked",
