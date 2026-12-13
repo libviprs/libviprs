@@ -39,6 +39,24 @@ fn the_fallible_constructors_drop_the_try_prefix() {
 }
 
 #[test]
+fn add_tile_hashes_the_payload_itself_and_the_trusted_digest_has_its_own_name() {
+    let dir = std::env::temp_dir().join("lv-1853-add-tile");
+    let payload = b"one payload, two tiles";
+    let mut hashed = Writer::new(std::io::Cursor::new(Vec::new()), &dir, WriterOptions::default()).unwrap();
+    hashed.add_tile(1, 0, 0, payload).unwrap();
+    hashed.add_tile(1, 1, 0, payload).unwrap();
+    let hashed = hashed.finish().unwrap();
+    let mut trusted = Writer::new(std::io::Cursor::new(Vec::new()), &dir, WriterOptions::default()).unwrap();
+    let digest = libviprs::pmtiles::writer::content_hash(payload);
+    trusted.add_tile_with_hash(1, 0, 0, payload, digest).unwrap();
+    trusted.add_tile_with_hash(1, 1, 0, payload, digest).unwrap();
+    let trusted = trusted.finish().unwrap();
+    assert_eq!(hashed.header, trusted.header);
+    assert_eq!(hashed.header.addressed_tiles_count, 2);
+    assert_eq!(hashed.header.tile_contents_count, 1);
+}
+
+#[test]
 fn the_validator_and_the_reader_share_one_directory_limit() {
     assert_eq!(
         ValidationLimits::default().max_directory_bytes,
