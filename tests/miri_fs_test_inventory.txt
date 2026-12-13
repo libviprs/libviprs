@@ -79,6 +79,7 @@ annotated   fs-detected  src/engine_builder.rs::run_releases_the_lock_when_it_fi
 annotated   fs-detected  src/engine_builder.rs::verify_dedupe_still_runs
 annotated   fs-detected  src/engine_builder.rs::verify_through_opaque_wrapper_requires_and_honors_explicit_root
 annotated   fs-detected  src/engine_builder.rs::with_skip_blanks_writes_strictly_fewer_files_through_the_builder
+annotated   fs-detected  src/exr.rs::the_fuzz_corpus_decodes_or_fails_exactly_as_named
 annotated   fs-detected  src/fits.rs::the_fuzz_corpus_decodes_or_fails_exactly_as_named
 annotated   fs-detected  src/gif.rs::every_save_entry_point_writes_the_same_bytes
 annotated   fs-detected  src/imageio.rs::decode_file_sets_filename
