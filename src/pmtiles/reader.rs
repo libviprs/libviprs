@@ -1252,4 +1252,32 @@ mod tests {
         assert!(reader.cached_leaf(at(0)).is_some());
         assert!(reader.cached_leaf(at(1)).is_none());
     }
+
+    #[test]
+    fn a_leaf_hit_does_not_wait_for_a_shared_holder_1854() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let entries = [Entry {
+            tile_id: 0,
+            offset: 0,
+            length: 4,
+            run_length: 1,
+        }];
+        let reader = Arc::new(
+            Reader::try_new(Sized(archive(&entries, b"TILE"), true)).expect("opens"),
+        );
+        reader.remember_leaf(at(0), Arc::new(Vec::new()));
+
+        let held = reader.lock_leaves();
+        let (tx, rx) = mpsc::channel();
+        let other = Arc::clone(&reader);
+        let worker = std::thread::spawn(move || {
+            tx.send(other.cached_leaf(at(0)).is_some()).unwrap();
+        });
+        let got = rx.recv_timeout(Duration::from_millis(1000));
+        drop(held);
+        worker.join().unwrap();
+        assert_eq!(got, Ok(true));
+    }
 }
