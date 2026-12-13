@@ -839,3 +839,5 @@ Nothing infallible sits next to these, so the prefix said nothing. Renamed, same
 
 `ValidationLimits::default().max_directory_bytes` is `reader::MAX_DIRECTORY_BYTES` (4 MiB), where it was 16 MiB, so the
 validator no longer passes a directory the reader refuses. Set it back with `with_max_directory_bytes` if you need the old ceiling.
+
+`Writer::add_tile(z, x, y, bytes)` hashes the payload itself. The old five-argument form, where you hand in the digest you already computed, is now `Writer::add_tile_with_hash(z, x, y, bytes, digest)`. A call that passed `content_hash(bytes)` can drop the last argument.

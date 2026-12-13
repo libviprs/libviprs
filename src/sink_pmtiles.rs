@@ -333,7 +333,7 @@ impl TileSink for PmTilesSink {
         let digest = content_digest_for(strategy, &bytes).1;
 
         self.with_writer(tile.raster.format(), |writer| {
-            writer.add_tile(z, x, y, &bytes, digest)
+            writer.add_tile_with_hash(z, x, y, &bytes, digest)
         })
     }
 

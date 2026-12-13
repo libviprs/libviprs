@@ -1,20 +1,10 @@
-//! The vector PMTiles writer and reader (issue #1031).
-//!
-//! The container is the EPIC F one, so most of what could go wrong is a seam
-//! rather than a bug: a tile labelled gzip that is not, metadata a client
-//! cannot read, a reader that only works because the writer shares its
-//! mistake. Every test here that could pass on such a shared mistake also has
-//! a counterpart that does not (the bytes are inflated by a different gzip
-//! implementation path, the archive goes through the structural validator,
-//! `tests/vector_1031_interop.sh`-style tooling is run by the gate).
-
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use libviprs::pmtiles::range::{FileRangeReader, RangeReader};
 use libviprs::pmtiles::validate::{Finding, ValidationLimits, validate_bytes};
-use libviprs::pmtiles::writer::{Writer, WriterOptions, content_hash};
+use libviprs::pmtiles::writer::{Writer, WriterOptions};
 use libviprs::pmtiles::{Compression, Metadata, PmTilesError, TileType};
 use libviprs::vector::mvt::{DecodeLimits, Feature, Geometry, Layer, Point, Polygon, Tile, Value};
 use libviprs::vector::{
@@ -36,7 +26,6 @@ fn square(x: i32, y: i32, s: i32) -> Vec<Point> {
     vec![[x, y], [x + s, y], [x + s, y + s], [x, y + s]]
 }
 
-/// A tile that uses all three layers, shifted by `n` so no two are equal.
 fn sample_tile(n: i32) -> Tile {
     Tile {
         layers: vec![
@@ -85,7 +74,6 @@ fn write_archive(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
         .with_bounds_degrees([-10.0, -10.0, 10.0, 10.0])
         .with_center_degrees(0.0, 0.0);
     let mut w = VectorArchiveWriter::create(&path, &options).unwrap();
-    // z0: one tile, z1: four, z2: a sparse few.
     assert!(w.add_tile(0, 0, 0, &sample_tile(0)).unwrap());
     for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
         assert!(
@@ -113,7 +101,7 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn the_archive_is_labelled_what_it_is() {
     let dir = scratch("labels");
     let path = write_archive(&dir, "a.pmtiles");
@@ -128,7 +116,7 @@ fn the_archive_is_labelled_what_it_is() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn the_header_and_root_sit_inside_the_first_16_kib() {
     let dir = scratch("first16k");
     let path = write_archive(&dir, "a.pmtiles");
@@ -143,8 +131,6 @@ fn the_header_and_root_sit_inside_the_first_16_kib() {
         "root ends at {}",
         h.root_offset + h.root_length
     );
-    // And the claim is about bytes, not about arithmetic: the root really
-    // inflates out of those first 16384 bytes alone.
     let root = &first[h.root_offset as usize..(h.root_offset + h.root_length) as usize];
     let inflated = Compression::Gzip.decompress(root, 1 << 20).unwrap();
     assert!(!inflated.is_empty());
@@ -153,14 +139,13 @@ fn the_header_and_root_sit_inside_the_first_16_kib() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn tiles_are_really_gzip_and_inflate_to_the_mvt_that_went_in() {
     let dir = scratch("gzip");
     let path = write_archive(&dir, "a.pmtiles");
     let archive = VectorArchive::try_open(&path).unwrap();
     let stored = archive.stored_tile(1, 1, 0).unwrap().unwrap();
     assert_eq!(&stored[..2], &[0x1f, 0x8b], "gzip magic");
-    // Inflate with flate2's reader directly, not through the archive.
     let mut raw = Vec::new();
     flate2::read::GzDecoder::new(stored.as_slice())
         .read_to_end(&mut raw)
@@ -172,7 +157,7 @@ fn tiles_are_really_gzip_and_inflate_to_the_mvt_that_went_in() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn metadata_carries_a_valid_vector_layers() {
     let dir = scratch("meta");
     let path = write_archive(&dir, "a.pmtiles");
@@ -189,7 +174,7 @@ fn metadata_carries_a_valid_vector_layers() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn the_structural_validator_passes_a_vector_archive() {
     let dir = scratch("validate");
     let path = write_archive(&dir, "a.pmtiles");
@@ -199,8 +184,6 @@ fn the_structural_validator_passes_a_vector_archive() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// An archive written straight through the container with the MVT type and the
-/// given metadata, which is what the validator has to be able to catch.
 fn raw_mvt_archive(metadata: Metadata) -> Vec<u8> {
     let dir = scratch("raw");
     let path = dir.join("raw.pmtiles");
@@ -212,7 +195,7 @@ fn raw_mvt_archive(metadata: Metadata) -> Vec<u8> {
     let tile = Compression::Gzip
         .compress(&sample_tile(0).encode().unwrap())
         .unwrap();
-    w.add_tile(0, 0, 0, &tile, content_hash(&tile)).unwrap();
+    w.add_tile(0, 0, 0, &tile).unwrap();
     w.finish().unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let _ = std::fs::remove_dir_all(dir);
@@ -226,7 +209,7 @@ fn findings(bytes: &[u8]) -> Vec<Finding> {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn an_mvt_archive_without_vector_layers_is_reported() {
     let f = findings(&raw_mvt_archive(Metadata::default()));
     assert!(
@@ -237,7 +220,7 @@ fn an_mvt_archive_without_vector_layers_is_reported() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn malformed_vector_layers_are_each_reported() {
     use serde_json::json;
     let cases = [
@@ -271,14 +254,13 @@ fn malformed_vector_layers_are_each_reported() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn a_raster_archive_is_not_asked_for_vector_layers() {
     let dir = scratch("raster");
     let path = dir.join("r.pmtiles");
     let options = WriterOptions::default().with_tile_type(TileType::Png);
     let mut w = Writer::create(&path, options).unwrap();
-    w.add_tile(0, 0, 0, b"png-ish", content_hash(b"png-ish"))
-        .unwrap();
+    w.add_tile(0, 0, 0, b"png-ish").unwrap();
     w.finish().unwrap();
     let bytes = std::fs::read(&path).unwrap();
     assert!(findings(&bytes).is_empty());
@@ -290,7 +272,7 @@ fn a_raster_archive_is_not_asked_for_vector_layers() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn the_reader_refuses_an_mvt_archive_with_no_vector_layers() {
     let dir = scratch("nolayers");
     let path = dir.join("n.pmtiles");
@@ -303,7 +285,7 @@ fn the_reader_refuses_an_mvt_archive_with_no_vector_layers() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn the_writer_stays_inside_its_declared_schema() {
     let dir = scratch("schema");
     let options = VectorArchiveOptions::new(schema());
@@ -337,7 +319,7 @@ fn the_writer_stays_inside_its_declared_schema() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn an_invalid_declaration_is_refused_before_any_file_exists() {
     let dir = scratch("badschema");
     for layers in [
@@ -354,7 +336,7 @@ fn an_invalid_declaration_is_refused_before_any_file_exists() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn an_empty_tile_is_not_stored() {
     let dir = scratch("empty");
     let mut w =
@@ -377,7 +359,7 @@ fn an_empty_tile_is_not_stored() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn the_same_input_gives_the_same_archive() {
     let dir = scratch("determinism");
     let a = std::fs::read(write_archive(&dir, "a.pmtiles")).unwrap();
@@ -387,7 +369,7 @@ fn the_same_input_gives_the_same_archive() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn an_encoded_tile_is_checked_before_it_is_stored() {
     let dir = scratch("encoded");
     let mut w =
@@ -403,10 +385,8 @@ fn an_encoded_tile_is_checked_before_it_is_stored() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn a_tile_bomb_is_stopped_at_the_ceiling() {
-    // A tile that inflates to far more than the reader allows, in an archive
-    // that is otherwise valid.
     let dir = scratch("bomb");
     let mut meta = Metadata::default();
     meta.extra.insert(
@@ -421,7 +401,7 @@ fn a_tile_bomb_is_stopped_at_the_ceiling() {
     let mut w = Writer::create(&path, options).unwrap();
     let bomb = Compression::Gzip.compress(&vec![0u8; 8 << 20]).unwrap();
     assert!(bomb.len() < 64 << 10);
-    w.add_tile(0, 0, 0, &bomb, content_hash(&bomb)).unwrap();
+    w.add_tile(0, 0, 0, &bomb).unwrap();
     w.finish().unwrap();
     let archive = VectorArchive::try_open(&path)
         .unwrap()
@@ -438,13 +418,6 @@ fn a_tile_bomb_is_stopped_at_the_ceiling() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-// ---------------------------------------------------------------------------
-// Local and Range readers return the same bytes
-// ---------------------------------------------------------------------------
-
-/// A reader that answers ranges from memory and counts the requests, so the
-/// test can say how many round trips opening and reading cost. It is the
-/// stand-in for a transport: a trait object nobody can mistake for a file.
 struct CountingReader {
     bytes: Vec<u8>,
     requests: AtomicUsize,
@@ -467,7 +440,7 @@ impl RangeReader for CountingReader {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn local_and_range_readers_return_the_same_tile_bytes() {
     let dir = scratch("same");
     let path = write_archive(&dir, "a.pmtiles");
@@ -500,7 +473,7 @@ fn local_and_range_readers_return_the_same_tile_bytes() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn opening_and_fetching_one_tile_costs_few_round_trips() {
     let dir = scratch("trips");
     let path = write_archive(&dir, "a.pmtiles");
@@ -510,7 +483,6 @@ fn opening_and_fetching_one_tile_costs_few_round_trips() {
     };
     let archive = VectorArchive::try_new(reader).unwrap();
     let after_open = archive.pmtiles().source().requests.load(Ordering::SeqCst);
-    // header, root, metadata (read to check vector_layers).
     assert!(after_open <= 3, "{after_open} requests to open");
     archive.tile_bytes(1, 0, 0).unwrap().unwrap();
     let after_tile = archive.pmtiles().source().requests.load(Ordering::SeqCst);
@@ -520,7 +492,7 @@ fn opening_and_fetching_one_tile_costs_few_round_trips() {
 
 #[cfg(feature = "object-store-sink")]
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn an_object_store_range_reader_agrees_with_the_file() {
     use libviprs::pmtiles::range::ObjectStoreRangeReader;
     use libviprs::sink_object_store::DirectoryObjectStore;
@@ -544,7 +516,7 @@ fn an_object_store_range_reader_agrees_with_the_file() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn the_file_range_reader_and_the_validator_agree_on_the_size() {
     let dir = scratch("size");
     let path = write_archive(&dir, "a.pmtiles");
@@ -557,19 +529,8 @@ fn the_file_range_reader_and_the_validator_agree_on_the_size() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-// ---------------------------------------------------------------------------
-// Interop: bytes for somebody else's tools
-// ---------------------------------------------------------------------------
-
-/// Writes `golden.pmtiles` and `expected.json` into `$LIBVIPRS_VECTOR_GOLDEN_DIR`
-/// and does nothing when the variable is unset.
-///
-/// `tests/vector_1031_interop.sh` runs this, then points go-pmtiles and a
-/// Python MVT decoder at the archive. Those are the independent readers: this
-/// crate's own decoder agreeing with its own encoder proves nothing about a
-/// shared misreading of the spec.
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn write_the_interop_golden_when_asked() {
     let Some(dir) = std::env::var_os("LIBVIPRS_VECTOR_GOLDEN_DIR") else {
         return;
@@ -577,7 +538,6 @@ fn write_the_interop_golden_when_asked() {
     let dir = std::path::PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
     let archive = dir.join("golden.pmtiles");
-    // Overwritten, not appended to, so the tool run sees this run's bytes.
     let _ = std::fs::remove_file(&archive);
     let options = VectorArchiveOptions::new(schema())
         .with_name("interop golden")

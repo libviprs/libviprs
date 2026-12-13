@@ -1,7 +1,3 @@
-//! PMTiles per sheet from a plot (#1676): the plotted page as a raster pyramid, one archive per
-//! sheet. The drawings are hand-built, as in #1636, so every frame is pinned exactly. Needs
-//! `--features pvec-convert,pdfium` (libpdfium at runtime).
-
 #![cfg(all(feature = "pvec-convert", feature = "pdfium"))]
 
 use std::cell::RefCell;
@@ -18,17 +14,12 @@ use libviprs::pvec::{
 };
 use libviprs::pvec_convert::{PmTilesPlot, PmTilesPlotError, PmTilesPlotOutput, RasterLimits};
 
-// ---- a hand-built provider ------------------------------------------------------------
-
-/// A drawing served from memory: model space (layout 0) and paper layouts 1.. in order.
 #[derive(Clone)]
 struct Mock {
-    /// One per paper layout: its name, its plot settings and what it draws.
     sheets: Vec<(String, LayoutPlot, Vec<RawEntity>)>,
 }
 
 thread_local! {
-    /// The drawing every `open` on this thread hands out (a plot opens the drawing twice).
     static NEXT: RefCell<Option<Mock>> = const { RefCell::new(None) };
 }
 
@@ -110,7 +101,6 @@ impl DwgProvider for Mock {
     }
 }
 
-/// A line of `weight` hundredths of a millimetre in AutoCAD colour `aci`.
 fn line(handle: u64, a: [f64; 2], b: [f64; 2], aci: u8, weight: u16) -> RawEntity {
     RawEntity {
         style: EntityStyle {
@@ -131,7 +121,6 @@ fn line(handle: u64, a: [f64; 2], b: [f64; 2], aci: u8, weight: u16) -> RawEntit
     }
 }
 
-/// Paper of `width` by `height` millimetres, nothing else off its default.
 fn plot(width: f64, height: f64, rotation: i16) -> LayoutPlot {
     LayoutPlot {
         paper_size: "TEST_SHEET".into(),
@@ -176,7 +165,6 @@ fn horizontal() -> Mock {
     )
 }
 
-/// 200 x 100 mm: at 254 dpi that is 2000 x 1000 px, four tiles across at 256.
 fn wide() -> Mock {
     one_sheet(
         plot(200.0, 100.0, 0),
@@ -208,7 +196,6 @@ fn files(dir: &Path) -> Vec<String> {
     v
 }
 
-/// The RGB of pixel (x, y) of a tile's PNG.
 fn tile_pixel(archive: &Path, z: u8, x: u32, y: u32, px: u32, py: u32) -> [u8; 3] {
     let reader = Reader::open(archive).unwrap();
     let png = reader
@@ -226,8 +213,6 @@ fn is_dark(p: [u8; 3]) -> bool {
 fn is_white(p: [u8; 3]) -> bool {
     p.iter().all(|&c| c > 200)
 }
-
-// ---- the archive ----------------------------------------------------------------------------
 
 #[test]
 #[cfg_attr(miri, ignore)]
@@ -270,8 +255,6 @@ fn issue_1676_the_header_is_a_png_pyramid_of_the_sheet() {
 fn issue_1676_the_zoom_range_runs_from_one_tile_to_the_full_resolution() {
     let (out, dir) = plot_tiles("zoom", wide(), |p| p.dpi(254));
     let sheet = out.unwrap().sheets.remove(0);
-    // The pyramid halves down to one pixel: 2000 px sits on a 2048 canvas, so zoom 0 (one pixel,
-    // one tile) to zoom 11 (eight tiles across).
     assert_eq!((sheet.min_zoom, sheet.max_zoom), (0, 11));
     let reader = Reader::open(&sheet.file).unwrap();
     assert_eq!((reader.min_zoom(), reader.max_zoom()), (0, 11));
@@ -284,12 +267,9 @@ fn issue_1676_the_zoom_range_runs_from_one_tile_to_the_full_resolution() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1676_a_sample_tile_has_the_line_where_the_sheet_puts_it() {
-    // 100 x 50 mm at 127 dpi is 500 x 250 px on a 512 canvas, so two tiles across at zoom 9. The line is at
-    // 25 mm from the bottom, which is 125 px from the top, from x = 50 px to x = 450 px.
     let (out, dir) = plot_tiles("pixels", horizontal(), |p| p.dpi(127));
     let sheet = out.unwrap().sheets.remove(0);
     assert_eq!(sheet.max_zoom, 9);
-    // A 0.25 mm pen is 1.25 px wide at 127 dpi, so the line is anti-aliased over rows 124 and 125.
     let on_line = |y| tile_pixel(&sheet.file, 9, 0, 0, 100, y);
     assert!(is_dark(on_line(124)) || is_dark(on_line(125)));
     assert!(is_white(tile_pixel(&sheet.file, 9, 0, 0, 100, 60)));
@@ -303,7 +283,6 @@ fn issue_1676_a_stem_that_is_not_a_plain_file_name_is_refused_and_touches_nothin
     for stem in ["../x", "", "a/b", "a\\b", ".", "..", "a\0b", "/abs"] {
         let base = scratch("stem");
         let out = base.join("out");
-        // What a "../x" stem would reach: the scratch directory's name beside the destination.
         let bystander = base.join("x.plot-work");
         fs::create_dir_all(&bystander).unwrap();
         fs::write(bystander.join("keep"), b"keep").unwrap();
@@ -345,7 +324,6 @@ fn issue_1676_a_plot_that_fails_leaves_an_archive_that_was_already_there() {
     };
     let dir = scratch("keep-old");
     fs::write(dir.join("drawing.01-a.pmtiles"), b"keep").unwrap();
-    // The second sheet's archive cannot be written: a directory has its name.
     fs::create_dir(dir.join("drawing.02-b.pmtiles")).unwrap();
     NEXT.with(|n| *n.borrow_mut() = Some(mock));
     let err = PmTilesPlot::new(CadSource::Bytes(b"mock"), &dir)
@@ -363,8 +341,6 @@ fn issue_1676_a_plot_that_fails_leaves_an_archive_that_was_already_there() {
     );
     let _ = fs::remove_dir_all(dir);
 }
-
-// ---- hostile input --------------------------------------------------------------------------
 
 #[test]
 #[cfg_attr(miri, ignore)]
@@ -384,7 +360,6 @@ fn issue_1676_a_page_longer_than_the_limit_is_refused_before_anything_is_drawn()
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1676_a_page_that_renders_to_too_many_pixels_is_refused_before_it_is_rendered() {
-    // 100 x 50 mm at 600 dpi is 2362 x 1181 px, about 2.8 million pixels.
     let (out, dir) = plot_tiles("pixels-limit", horizontal(), |p| {
         p.dpi(600).limits(RasterLimits {
             max_pixels: 1_000_000,

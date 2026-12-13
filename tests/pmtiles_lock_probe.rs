@@ -1,65 +1,3 @@
-//! Where the concurrent p99 tail on the leaf-bearing archive goes (issue #1021).
-//!
-//! #1021 reports that at eight threads on `8192x8192@64`, the one cell whose
-//! archive has leaf directories, the PMTiles reader has a p99 the directory
-//! backend does not: 62.08 / 38.67 / 43.58 us against 7.62 / 8.50 / 9.08,
-//! while the p50 still goes the other way at 2.21 against 4.00. It names a
-//! suspect, the `Mutex` around the leaf cache, and it is careful to say the
-//! suspect is unproved because it measured **latency** and not **lock wait**.
-//!
-//! A latency number cannot tell those apart. So this measures both, on the
-//! same lookups, and attributes each lookup's time.
-//!
-//! # Why attribution rather than another A/B
-//!
-//! The harness has a measured noise floor and it is savage on exactly this
-//! statistic: both benchmark profiles walk `2048x2048@256`, so the committed
-//! sweep measures one cell twice on an idle host with identical code, and
-//! across that replicate pair p99 moves by up to 74.5% (wall 10.7%, p50 7.1%,
-//! peak RSS 0.05%). Any finding of the form "config A's p99 is bigger than
-//! config B's" has to clear that, and a single pair clears nothing.
-//!
-//! The way out is to stop comparing runs. Every lookup here carries its own
-//! total latency, the nanoseconds it spent blocked on the leaf-cache mutex,
-//! the nanoseconds it spent holding it and the nanoseconds it spent inside
-//! `RangeReader::read_range`. So the question "what is the tail made of" is
-//! answered **inside one run**, by taking the slowest 1% of lookups and adding
-//! up where their microseconds went. Run-to-run dispersion cannot move a share
-//! that is computed from the same lookups it describes, and the replicate
-//! rounds below are there to show the share itself is stable rather than to
-//! carry the argument.
-//!
-//! # The four arms
-//!
-//! * `pm-shared`: one `Reader`, N threads, which is exactly what
-//!   `concurrent_pass` in `tests/pmtiles_benchmarks.rs` does and therefore the
-//!   configuration the issue measured.
-//! * `pm-perthread`: N threads, N `Reader`s over the same file. Same reads,
-//!   same decode, same allocation, and every mutex is private to one thread so
-//!   it can never be contended. This is the ablation: if the tail is the lock,
-//!   it has to go away here.
-//! * `dir`: the directory backend, for the baseline the tail is defined
-//!   against.
-//! * `pm-deep`: a second archive built to hold about sixty leaf directories
-//!   instead of six, so the cache fills to its `MAX_CACHED_LEAVES` bound and
-//!   the linear scan and the `remove` plus `insert(0)` reorder run at their
-//!   full length. The shipped default is not touched: the *archive* changes,
-//!   not the constant. This is the honest way to ask what the 16-to-64 cache
-//!   sizing did to the reorder, because on the real cell the cache never holds
-//!   more than six slots and so never reaches the 64 the claim is about.
-//!
-//! # Running it
-//!
-//! ```text
-//! LIBVIPRS_PROBE_DIR=/work/probe LIBVIPRS_PROBE_OUT=/work/probe/out.jsonl \
-//!   cargo test --release --test pmtiles_lock_probe -- --ignored --nocapture
-//! ```
-//!
-//! With `RUSTFLAGS='--cfg pmtiles_lock_probe'` the blocked and held columns
-//! are real; without it they are zero and the run still produces the latency
-//! and `read_range` columns, which is the control that the instrumentation is
-//! not itself making the tail.
-
 use std::cell::Cell;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -72,23 +10,13 @@ use libviprs::sink::TileFormat;
 use libviprs::sink_pmtiles::{PmTilesSink, tile_coord_to_zxy};
 use libviprs::{EngineBuilder, FsSink, PixelFormat, Raster};
 
-/// The leaf-bearing cell, the only one of the sweep's four whose archive has
-/// leaf directories at all and the only one the tail shows up on.
 const CELL: (u32, u32, u32) = (8192, 8192, 64);
 
-/// What the large profile's read scenarios sample, from `Profile::read_samples`.
 const READ_SAMPLES: usize = 20_000;
 
-/// The seed `read_scenarios` uses for its random coordinate list, so this walks
-/// the same coordinates in the same order as the row being investigated.
 const RANDOM_SEED: u64 = 0x5EED_1234_ABCD_0001;
 
-// ---------------------------------------------------------------------------
-// Timing a lookup's reads from outside the crate
-// ---------------------------------------------------------------------------
-
 thread_local! {
-    /// `(calls, nanoseconds)` this thread has spent inside `read_range`.
     static READS: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
 }
 
@@ -96,12 +24,6 @@ fn reads_snapshot() -> (u64, u64) {
     READS.with(Cell::get)
 }
 
-/// A `RangeReader` that times the real one.
-///
-/// This is the half of the attribution that needs no product code at all: the
-/// transport is a public trait and `Reader::new` takes any implementation
-/// of it, so the pread can be timed from a test. The lock cannot, which is why
-/// the other half is `cfg`-gated instrumentation inside `reader.rs`.
 struct TimedSource(FileRangeReader);
 
 impl RangeReader for TimedSource {
@@ -121,11 +43,6 @@ impl RangeReader for TimedSource {
     }
 }
 
-// ---------------------------------------------------------------------------
-// One measured lookup
-// ---------------------------------------------------------------------------
-
-/// Everything one lookup cost, split by where it went.
 #[derive(Clone, Copy, Default)]
 struct Rec {
     lat_ns: u64,
@@ -141,8 +58,6 @@ fn lock_snapshot() -> libviprs::pmtiles::reader::lock_probe::Stats {
     libviprs::pmtiles::reader::lock_probe::snapshot()
 }
 
-/// What the lock probe saw, as `(blocked_ns, held_ns, acquisitions)`, or zeros
-/// in a build that does not carry it.
 #[cfg(pmtiles_lock_probe)]
 fn lock_delta(
     before: libviprs::pmtiles::reader::lock_probe::Stats,
@@ -155,11 +70,6 @@ fn lock_delta(
     )
 }
 
-/// The stand-in for a snapshot in a build with no probe in it.
-///
-/// A named zero-sized type rather than `()`, because `let before = f();` on a
-/// unit-returning function is `clippy::let_unit_value` and the lint job denies
-/// warnings. The call sites then read identically under both cfgs.
 #[cfg(not(pmtiles_lock_probe))]
 #[derive(Clone, Copy)]
 struct NoLockStats;
@@ -174,24 +84,12 @@ fn lock_delta(_before: NoLockStats, _after: NoLockStats) -> (u64, u64, u64) {
     (0, 0, 0)
 }
 
-/// What the leaf cache looked like while a pass ran.
-///
-/// This is the half of the hypothesis that is a claim about a *shape* rather
-/// than about time: "a hit memmoves up to 64 slots". `max_depth` is how many
-/// slots the cache ever held, `scanned` is how many it walked to find a hit
-/// and `reordered` is how many the `remove` plus `insert(0)` shifted.
 #[derive(Clone, Copy, Default)]
 struct Shape {
     max_depth: u64,
     scanned: u64,
     reordered: u64,
     hits: u64,
-    /// Times a worker thread gave up its CPU of its own accord, summed over
-    /// the threads of one pass. An uncontended `std::sync::Mutex` is a pair of
-    /// atomics and no syscall, so a thread only parks when it really has to
-    /// wait, which makes this an independent witness on the lock that owes
-    /// nothing to the instrumentation and is therefore readable in the
-    /// uninstrumented build too.
     voluntary: u64,
     involuntary: u64,
 }
@@ -208,13 +106,6 @@ impl Shape {
         }
     }
 
-    /// This thread's own switch counts.
-    ///
-    /// `/proc/thread-self` and not `/proc/self`: the latter answers for the
-    /// thread group leader, which in this test is the thread that spawned the
-    /// workers and then blocked in `join`, so it reported zero for every arm
-    /// including the ones that were parking thousands of times. A zero that
-    /// cannot move is not a measurement.
     fn with_thread_switches(mut self) -> Self {
         if let Ok(status) = std::fs::read_to_string("/proc/thread-self/status") {
             for line in status.lines() {
@@ -246,8 +137,6 @@ fn shape_now() -> Shape {
     Shape::default()
 }
 
-/// Run `coords` over `threads` threads, one object per thread taken from
-/// `targets` (a one-element slice shares one object with every thread).
 fn timed_pass<T: Sync>(
     targets: &[T],
     coords: &[TileCoord],
@@ -283,9 +172,6 @@ fn timed_pass<T: Sync>(
                             acquisitions,
                         });
                     }
-                    // Read after the loop: a scoped thread starts with its
-                    // thread-locals at zero, so this is this pass's own total
-                    // rather than a running one.
                     (out, shape_now().with_thread_switches())
                 })
             })
@@ -304,12 +190,6 @@ fn timed_pass<T: Sync>(
     (recs, shape)
 }
 
-// ---------------------------------------------------------------------------
-// Statistics
-// ---------------------------------------------------------------------------
-
-/// Nearest-rank percentile, the same rule `percentile_micros_at` uses in the
-/// benchmark harness, so a number here is comparable with a number there.
 fn percentile(sorted: &[u64], p: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
@@ -338,12 +218,6 @@ fn mean_us(values: impl Iterator<Item = u64>, count: usize) -> f64 {
     values.sum::<u64>() as f64 / count as f64 / 1000.0
 }
 
-/// The line one replicate contributes.
-///
-/// The tail block is the finding: the slowest 1% of lookups, and what their
-/// microseconds were spent on. `blocked_share` is the fraction of the tail's
-/// total latency that went into waiting for the leaf-cache mutex, which is the
-/// number the hypothesis lives or dies on.
 fn summarise(
     arm: &str,
     threads: usize,
@@ -423,10 +297,6 @@ fn summarise(
     )
 }
 
-// ---------------------------------------------------------------------------
-// The pyramids
-// ---------------------------------------------------------------------------
-
 fn plan_for(width: u32, height: u32, tile_size: u32) -> PyramidPlan {
     PyramidPlanner::new(width, height, tile_size, 0, Layout::Xyz)
         .expect("a plan is valid")
@@ -449,9 +319,6 @@ fn coordinates(plan: &PyramidPlan) -> Vec<TileCoord> {
     out
 }
 
-/// The benchmark harness's `Splitmix`, repeated here rather than imported so
-/// this file does not build on `tests/common/pmtiles_bench.rs`, which another
-/// lane is editing for the same issue.
 struct Splitmix(u64);
 
 impl Splitmix {
@@ -482,11 +349,6 @@ fn gradient(width: u32, height: u32) -> Raster {
     Raster::new(width, height, PixelFormat::Rgb8, data).expect("a gradient raster is well formed")
 }
 
-/// Build the archive and the tree the sweep builds, once, and keep them.
-///
-/// Generation is the expensive half and it produces the same bytes every time,
-/// so it is cached in the probe directory. Both builds of this test, the plain
-/// one and the instrumented one, then measure the identical files.
 fn ensure_pyramids(dir: &Path, plan: &PyramidPlan) -> (PathBuf, PathBuf) {
     let archive = dir.join("pyramid.pmtiles");
     let tree = dir.join("tree");
@@ -515,15 +377,6 @@ fn ensure_pyramids(dir: &Path, plan: &PyramidPlan) -> (PathBuf, PathBuf) {
     (archive, tree)
 }
 
-/// A second archive over the same coordinates whose leaves are small enough
-/// that there are about sixty of them.
-///
-/// The point is the cache depth and nothing else: `MAX_CACHED_LEAVES` is 64,
-/// the real cell has six leaves and therefore never fills more than six slots,
-/// and the claim under investigation is about a hit memmoving up to 64. So the
-/// archive moves and the constant does not. Payloads are distinct by
-/// construction so nothing is deduplicated and the entry count is the tile
-/// count, which makes the leaf count predictable.
 fn ensure_deep_archive(dir: &Path, coords: &[TileCoord], leaf_entries: usize) -> PathBuf {
     let archive = dir.join(format!("deep-{leaf_entries}.pmtiles"));
     if archive.is_file() {
@@ -540,16 +393,12 @@ fn ensure_deep_archive(dir: &Path, coords: &[TileCoord], leaf_entries: usize) ->
         let mut hash = [0u8; 32];
         hash[..8].copy_from_slice(&(index as u64).to_le_bytes());
         writer
-            .add_tile(z, x, y, &payload, hash)
+            .add_tile_with_hash(z, x, y, &payload, hash)
             .expect("a tile is added");
     }
     writer.finish().expect("the deep archive finishes");
     archive
 }
-
-// ---------------------------------------------------------------------------
-// Host conditions
-// ---------------------------------------------------------------------------
 
 fn loadavg() -> String {
     std::fs::read_to_string("/proc/loadavg")
@@ -561,10 +410,6 @@ fn loadavg() -> String {
         })
         .unwrap_or_else(|_| "unknown".to_string())
 }
-
-// ---------------------------------------------------------------------------
-// The probe
-// ---------------------------------------------------------------------------
 
 fn env_usize(name: &str, fallback: usize) -> usize {
     std::env::var(name)
@@ -603,8 +448,6 @@ fn the_concurrent_tail_is_attributed() {
 
     let (archive, tree) = ensure_pyramids(&dir, &plan);
 
-    // Say what shape the thing being measured actually is, because the whole
-    // hypothesis is a claim about how many slots the cache holds.
     let shape = Reader::open(&archive).expect("the archive opens");
     let root = shape.root_entries();
     let leaf_pointers = root.iter().filter(|entry| entry.is_leaf()).count();
@@ -630,7 +473,6 @@ fn the_concurrent_tail_is_attributed() {
 
     let mut lines: Vec<String> = Vec::new();
 
-    // The shared reader, timed transport: the harness's configuration.
     let shared = Reader::new(TimedSource(
         FileRangeReader::open(&archive).expect("the archive opens for ranged reads"),
     ))
@@ -643,7 +485,6 @@ fn the_concurrent_tail_is_attributed() {
             .map_or(0, |bytes| bytes.len())
     };
 
-    // One reader per thread: the same work with every mutex private.
     let per_thread: Vec<Reader<TimedSource>> = (0..*thread_counts.iter().max().unwrap_or(&8))
         .map(|_| {
             Reader::new(TimedSource(
@@ -683,9 +524,6 @@ fn the_concurrent_tail_is_attributed() {
         None
     };
 
-    // Warm every cache the way the harness does before its concurrent row: the
-    // reader it hands to `concurrent_pass` has already served a cold pass, a
-    // warm pass, a sequential pass and a random pass.
     let warm = all.clone();
     for _ in 0..2 {
         let _ = timed_pass(std::slice::from_ref(&shared), &warm, 1, &shared_lookup);
@@ -698,8 +536,6 @@ fn the_concurrent_tail_is_attributed() {
         }
     }
 
-    // Rounds on the outside, arms on the inside, so host drift lands on every
-    // arm rather than on whichever one ran last.
     for round in 0..rounds {
         for &threads in &thread_counts {
             if wants("pm-shared") {
@@ -764,9 +600,6 @@ fn the_concurrent_tail_is_attributed() {
 
 #[test]
 fn the_percentile_rule_is_the_harness_rule() {
-    // Nearest rank over 100 samples: p50 is the 50th, p99 the 99th, p100 the
-    // last. A probe whose statistics disagree with the harness's would be
-    // comparing two different numbers and calling the difference a finding.
     let sorted: Vec<u64> = (1..=100).map(|n| n * 1000).collect();
     assert_eq!(percentile(&sorted, 0.50), 50.0);
     assert_eq!(percentile(&sorted, 0.99), 99.0);
