@@ -185,7 +185,14 @@ Things to read in the table:
 - **`spline_heavy` gets no index and no Tier 0.** Its spatial index and Tier 0 columns are zero. That is consistent with PVec's container rule that an advanced curve is never given a spatial cell (`docs/CONTAINER.md` in `libviprs/pvec`): a drawing of B-splines is one flat geometry stream. I measured the effect and did not change anything.
 - **`block_heavy` is 4.5 times its source.** A DWG stores a block once and PVec stores the flattened leaves, so a drawing that is mostly INSERTs grows. That is the cost of the visible flattened drawing (N1.4), not of the writer.
 - **Determinism holds** on every cell: two writes are byte identical.
-- **EPIC L.** No cell has both a PVec artifact and an EPIC L tile derivative: the L numbers in `docs/vector-performance-report.md` are on the g13 drawings, which are not in this corpus. So no side by side is printed here, and no verdict; N8.7 owns that decision.
+- **EPIC L.** The side by side now has a harness (`tests/pvec_1852_side_by_side.rs`, #1852): one synthetic cell is converted to a PVec artifact (`PvecConversion`) and to an EPIC L derivative (the DWG to PMTiles vector tiler on the acadrust decoder, model space, default `TilerConfig`, zoom 12), and the sizes are printed by the `sizes` test. The generation times are a separate `timing` test for the benchmark queue (three runs, the median) and are not in this file yet. Sizes, same cells (debug build on the NAS, amd64, nothing timed):
+
+  | cell | PVec artifact bytes | PMTiles bytes | PMTiles tiles |
+  |---|---|---|---|
+  | simple | 33,520 | 15,464,585 | 186,261 |
+  | paper_space | 64,568 | 16,280,866 | 321,464 |
+
+  The tiler default writes every zoom to 12 for these small synthetic drawings, so the derivative is about 460 and 250 times the PVec artifact. That is a property of the cells (a few thousand entities spread over a large extent) and of the default zoom, not a verdict: a drawing with real extent would tile far fewer levels. `LIBVIPRS_1852_CELLS` picks other cells. The verdict stays with N8.7.
 
 ## Bounded-memory generation (N8.4, #1440)
 
