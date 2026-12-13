@@ -248,6 +248,7 @@ from here for exactly one commit.
 | `stream_verify` | Verify pyramid output against the original source |
 | `geo` | Affine geo-transform, GCP solving, bounding box computation |
 | `observe` | Progress events, lifecycle observers, memory tracking |
+| `wire` | `JobDescriptor` and `TileBatch`, the JSON envelope an out-of-process caller sends (feature `serde`) |
 
 ### Formats and containers
 
