@@ -70,7 +70,7 @@ const ANCHOR_FILES: &[&str] = &[
 ];
 
 const EXPECTED_SRC_ANNOTATIONS: usize = 268;
-const EXPECTED_SRC_MODULES: usize = 31;
+const EXPECTED_SRC_MODULES: usize = 32;
 
 const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 73;
 
