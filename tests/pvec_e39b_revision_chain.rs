@@ -158,3 +158,14 @@ fn issue_1865_a_dynamic_block_parameter_change_keeps_the_insert_and_retires_its_
     assert_eq!(insert, entity_key(None, &stub(0x500), 0, 0));
     assert!(members_before.iter().all(|k| !members_after.contains(k)));
 }
+
+#[test]
+fn issue_1865_scheme_one_key_bytes_are_the_same_on_every_architecture() {
+    let k = keys(&revision(&[(0x100, 0.0)]));
+    let expected: Vec<u8> = vec![
+        1, 0, 0, 0, 0, 0, 1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    assert_eq!(k.len(), 1);
+    assert_eq!(k[0].1.bytes, expected);
+    assert!(!k[0].1.weak);
+}
