@@ -137,6 +137,7 @@ use crate::pvec::flatten::{
     SkippedInsert, UnplacedLeaf,
 };
 use crate::pvec::mapping::{kind_of, row_for};
+use crate::pvec::normalized::NormalizeError;
 use crate::pvec::ordering::key_cmp;
 use crate::pvec::polyline_width::{self, Widths};
 use crate::pvec::provenance::NoProvenance;
@@ -155,7 +156,7 @@ use crate::pvec::style::{
 use crate::pvec::transform::{ComposedTransform, promote};
 use crate::pvec::writer::{
     CapabilityId, LeafConfig, OpenArtifact, SpillConfig, WriteConfig, WriteError, metres_per_unit,
-    open_geometry,
+    open_geometry, open_streamed,
 };
 use crate::pvec::{
     Annotation, AttachmentKind, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity,
@@ -4338,16 +4339,30 @@ impl<'a> PvecConversion<'a> {
             ),
             PvecConvertError,
         > {
-            let opened = open_geometry(
-                &config,
-                geometries.iter().map(|(id, g)| (*id, g)),
-                Vec::new(),
-                open_area,
-                spill,
-                &cancel,
-                on_chunk,
-            );
-            drop(geometries);
+            // A spilled, indexed write with no area of its own pulls the entities, and each one's geometry goes
+            // once it is pushed (#1831). Any other write needs the drawing's box first and takes the vector.
+            let opened = match spill {
+                Some(spill) if config.leaves.is_some() && open_area.is_none() => open_streamed(
+                    &config,
+                    geometries.into_iter().map(Ok::<_, NormalizeError>),
+                    spill,
+                    &cancel,
+                    on_chunk,
+                ),
+                _ => {
+                    let opened = open_geometry(
+                        &config,
+                        geometries.iter().map(|(id, g)| (*id, g)),
+                        Vec::new(),
+                        open_area,
+                        spill,
+                        &cancel,
+                        on_chunk,
+                    );
+                    drop(geometries);
+                    opened
+                }
+            };
             let mut open = opened.map_err(write_error)?;
             // PVec sorts the calibration block after every other kind, so it can go in first.
             if let Some(c) = &calibration {

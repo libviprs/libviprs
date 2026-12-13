@@ -571,6 +571,27 @@ pub fn write_geometry_streamed(
     on_chunk: &mut dyn FnMut(u64, u64),
     out: &mut dyn Write,
 ) -> Result<StreamedArtifact, WriteError> {
+    let mut open = open_streamed(config, items, spill, cancel, on_chunk)?;
+    let streams = streams(&open.source_ids);
+    open.components(streams, cancel)?;
+    open.seal_into(cancel, on_chunk, out)
+}
+
+/// The pull of [`write_geometry_streamed`] up to the seal: the entities are pushed as `items` yields them and the
+/// artifact is handed back open, so a conversion can add its rasters, calibration and component streams (built
+/// from `source_ids`) before it seals. Both callers use it (reuse). The manifest box is the union of what was
+/// pushed, so a caller with an `area` of its own beyond the entities keeps to [`open_geometry`].
+///
+/// # Errors
+///
+/// As [`write_geometry_streamed`], without the seal's.
+pub(crate) fn open_streamed(
+    config: &WriteConfig,
+    items: impl IntoIterator<Item = Result<(EntityId, Normalized2DGeometry), NormalizeError>>,
+    spill: &SpillConfig,
+    cancel: &CancelToken,
+    on_chunk: &mut dyn FnMut(u64, u64),
+) -> Result<OpenArtifact, WriteError> {
     // Pulls `items` into a streaming PVec writer one at a time, so no geometry is held once it is pushed. Each
     // curve is checked with the writer's `accepts` and given the next dense id only if it passes; a refused one is
     // recorded with its rule and takes none, so there is no second pass. The drawing box, the counts and the
@@ -655,17 +676,14 @@ pub fn write_geometry_streamed(
             WriteError::AllRefused(refused)
         });
     }
-    let mut open = OpenArtifact {
+    Ok(OpenArtifact {
         writer,
         bounds,
         written: source_ids.len() as u64,
         skipped,
         source_ids,
         refused,
-    };
-    let streams = streams(&open.source_ids);
-    open.components(streams, cancel)?;
-    open.seal_into(cancel, on_chunk, out)
+    })
 }
 
 /// Adds, replaces (`Some`) or removes (`None`) the calibration of the artifact at `path` (issue
