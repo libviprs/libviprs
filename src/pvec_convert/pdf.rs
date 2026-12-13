@@ -10,6 +10,7 @@ use crate::cad::CadSource;
 use crate::observe::{EngineEvent, EngineObserver};
 use crate::pvec::fidelity::{Classification, FidelityReport, ReasonCode, Tally, TallyError};
 use crate::pvec::fill_policy::FillReport;
+use crate::pvec::identity::{SCHEME_PDF_CONTENT, pdf_entity_key};
 use crate::pvec::mapping::{kind_of, row_for};
 use crate::pvec::ordering::EntityId;
 use crate::pvec::pdf_bezier::{PdfNormalizedEntity, normalize_page};
@@ -23,7 +24,9 @@ use crate::pvec::report::{
     ReportError, ViewSummary, XrefSummary,
 };
 use crate::pvec::units::SourceUnit;
-use crate::pvec::writer::{WriteConfig, WriteError, open_geometry};
+use crate::pvec::writer::{
+    KeyedInput, WriteConfig, WriteError, open_geometry, open_geometry_keyed,
+};
 use crate::raster_pvec::container::RasterWriteError;
 
 use super::calibration::{
@@ -64,6 +67,7 @@ pub struct PdfConversionOutput {
     pub images: PdfImageReport,
     pub fills: FillReport,
     pub calibration: Calibration,
+    pub id_map: Option<Vec<u8>>,
 }
 
 pub struct PdfConversion<'a> {
@@ -75,6 +79,7 @@ pub struct PdfConversion<'a> {
     cancel: CancelToken,
     observer: Option<Arc<dyn EngineObserver>>,
     revision: Option<pvec_facade::unstable::SourceRevision>,
+    identity: Option<Option<(Vec<u8>, Vec<u8>)>>,
 }
 
 impl<'a> PdfConversion<'a> {
@@ -89,18 +94,34 @@ impl<'a> PdfConversion<'a> {
             cancel: CancelToken::new(),
             observer: None,
             revision: None,
+            identity: None,
         }
     }
 
     #[must_use]
+    pub fn identity(mut self, previous: Option<(Vec<u8>, Vec<u8>)>) -> Self {
+        if self.revision.is_none() {
+            self.revision = Some(pvec_facade::unstable::SourceRevision::new(
+                [0; 32],
+                0,
+                [0; 32],
+                0,
+                String::new(),
+            ));
+        }
+        self.identity = Some(previous);
+        self
+    }
+
+    #[must_use]
     pub fn source_revision(mut self, label: impl Into<String>) -> Self {
-        self.revision = Some(pvec_facade::unstable::SourceRevision {
-            source_digest: [0; 32],
-            source_length: 0,
-            producer_params: [0; 32],
-            source_kind: 0,
-            label: label.into(),
-        });
+        self.revision = Some(pvec_facade::unstable::SourceRevision::new(
+            [0; 32],
+            0,
+            [0; 32],
+            0,
+            label.into(),
+        ));
         self
     }
 
@@ -440,16 +461,47 @@ impl<'a> PdfConversion<'a> {
             .enumerate()
             .map(|(n, e)| (EntityId::at(n as u64), &e.geometry));
         let area = [0.0, 0.0, page.width, page.height];
-        let mut open = open_geometry(
-            &config,
-            items,
-            Vec::new(),
-            Some(area),
-            None,
-            &self.cancel,
-            &mut |_, _| {},
-        )
-        .map_err(|e| match e {
+        let seed = revision.as_ref().map_or([0u8; 32], |r| r.source_digest);
+        let id_keys: BTreeMap<EntityId, Vec<u8>> = {
+            let mut seen: BTreeMap<Vec<u8>, u32> = BTreeMap::new();
+            stored
+                .iter()
+                .enumerate()
+                .filter_map(|(n, e)| {
+                    let curve = e.geometry.geometry()?;
+                    let base = pdf_entity_key(self.page as u32, curve, 0).bytes;
+                    let duplicate = seen.entry(base.clone()).or_insert(0);
+                    let key = pdf_entity_key(self.page as u32, curve, *duplicate).bytes;
+                    *duplicate += 1;
+                    Some((EntityId::at(n as u64), key))
+                })
+                .collect()
+        };
+        let opened = match &self.identity {
+            Some(previous) => open_geometry_keyed(
+                &config,
+                items,
+                Some(area),
+                &KeyedInput {
+                    scheme: SCHEME_PDF_CONTENT,
+                    keys: &id_keys,
+                    seed: &seed,
+                    previous: previous.as_ref().map(|(b, m)| (b.as_slice(), m.as_slice())),
+                },
+                &self.cancel,
+                &mut |_, _| {},
+            ),
+            None => open_geometry(
+                &config,
+                items,
+                Vec::new(),
+                Some(area),
+                None,
+                &self.cancel,
+                &mut |_, _| {},
+            ),
+        };
+        let mut open = opened.map_err(|e| match e {
             WriteError::NoGeometry | WriteError::AllRefused(_) => PdfConvertError::NoGeometry,
             WriteError::Cancelled => PdfConvertError::Cancelled,
             other => PdfConvertError::Write(other),
@@ -468,7 +520,12 @@ impl<'a> PdfConversion<'a> {
             r.producer_params = <sha2::Sha256 as sha2::Digest>::digest(text.as_bytes()).into();
             open.source_revision(&r).map_err(PdfConvertError::Write)?;
         }
-        let artifact = open.finish().map_err(PdfConvertError::Write)?;
+        let (artifact, id_map) = if self.identity.is_some() {
+            let (artifact, map) = open.finish_keyed().map_err(PdfConvertError::Write)?;
+            (artifact, Some(map))
+        } else {
+            (open.finish().map_err(PdfConvertError::Write)?, None)
+        };
         tell(EngineEvent::ConversionArtifactWritten {
             entities: artifact.written,
             bytes: artifact.bytes.len() as u64,
@@ -569,6 +626,7 @@ impl<'a> PdfConversion<'a> {
             images: bake.report,
             fills,
             calibration,
+            id_map,
         })
     }
 }

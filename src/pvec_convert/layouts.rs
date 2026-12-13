@@ -203,13 +203,7 @@ impl<'a> PvecLayoutSet<'a> {
         let Some(label) = &self.revision else {
             return Ok((open(self.source).map_err(LayoutSetError::Open)?, None));
         };
-        let mut record = super::SourceRevision {
-            source_digest: [0; 32],
-            source_length: 0,
-            producer_params: [0; 32],
-            source_kind: 0,
-            label: label.clone(),
-        };
+        let mut record = super::SourceRevision::new([0; 32], 0, [0; 32], 0, label.clone());
         let bytes = super::read_revision(self.source, 1, &mut record).map_err(|e| {
             LayoutSetError::Open(crate::pvec::ProviderError::Open {
                 provider: "source",

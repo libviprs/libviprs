@@ -72,6 +72,8 @@ pub enum WriteError {
     MissingKey(EntityId),
     #[error("the previous revision is not a PVec artifact with an identity")]
     PreviousRevision,
+    #[error("a write that keeps its pushes in files cannot carry an identity yet (pvec IDENT-08)")]
+    IdentityNeedsMemory,
 }
 
 pub(crate) fn metres_per_unit(unit: SourceUnit) -> Result<f64, WriteError> {
@@ -95,7 +97,15 @@ pub(crate) struct OpenArtifact {
     refused: Vec<(EntityId, String)>,
 }
 
+pub(crate) struct KeyedInput<'a> {
+    pub(crate) scheme: u8,
+    pub(crate) keys: &'a BTreeMap<EntityId, Vec<u8>>,
+    pub(crate) seed: &'a [u8],
+    pub(crate) previous: Option<(&'a [u8], &'a [u8])>,
+}
+
 struct KeyedWrite<'a> {
+    scheme: u8,
     keys: &'a BTreeMap<EntityId, Vec<u8>>,
     seed: &'a [u8],
     previous: Option<(&'a IdentityHeader, [u8; 32], &'a [u8])>,
@@ -179,7 +189,7 @@ fn prepare<'a>(
         if let Some(k) = keyed {
             writer
                 .identity(
-                    u16::from(super::identity::SCHEME_DWG_HANDLE),
+                    u16::from(k.scheme),
                     k.seed,
                     k.previous.map(|(header, artifact_digest, map)| Previous {
                         header,
@@ -267,7 +277,31 @@ pub fn write_geometry_keyed<'a>(
     cancel: &CancelToken,
     on_chunk: &mut dyn FnMut(u64, u64),
 ) -> Result<(GeometryArtifact, Vec<u8>), WriteError> {
-    let parent = match previous {
+    open_geometry_keyed(
+        config,
+        items,
+        None,
+        &KeyedInput {
+            scheme: super::identity::SCHEME_DWG_HANDLE,
+            keys,
+            seed,
+            previous,
+        },
+        cancel,
+        on_chunk,
+    )?
+    .finish_keyed()
+}
+
+pub(crate) fn open_geometry_keyed<'a>(
+    config: &WriteConfig,
+    items: impl IntoIterator<Item = (EntityId, &'a Normalized2DGeometry)>,
+    area: Option<[f64; 4]>,
+    input: &KeyedInput<'_>,
+    cancel: &CancelToken,
+    on_chunk: &mut dyn FnMut(u64, u64),
+) -> Result<OpenArtifact, WriteError> {
+    let parent = match input.previous {
         Some((bytes, map)) => {
             let reader = pvec_facade::PvecReader::open(bytes.to_vec())
                 .map_err(|_| WriteError::PreviousRevision)?;
@@ -285,23 +319,12 @@ pub fn write_geometry_keyed<'a>(
         None => None,
     };
     let keyed = KeyedWrite {
-        keys,
-        seed,
+        scheme: input.scheme,
+        keys: input.keys,
+        seed: input.seed,
         previous: parent.as_ref().map(|(h, d, m)| (h, *d, *m)),
     };
-    let open = prepare(config, items, None, None, Some(&keyed), cancel, on_chunk)?;
-    let (bytes, id_map) = open.writer.finish_with_id_map().map_err(WriteError::Pvec)?;
-    Ok((
-        GeometryArtifact {
-            bytes,
-            bounds: open.bounds,
-            written: open.written,
-            skipped: open.skipped,
-            source_ids: open.source_ids,
-            refused: open.refused,
-        },
-        id_map,
-    ))
+    prepare(config, items, area, None, Some(&keyed), cancel, on_chunk)
 }
 
 impl OpenArtifact {
@@ -354,6 +377,21 @@ impl OpenArtifact {
             source_ids: self.source_ids,
             refused: self.refused,
         })
+    }
+
+    pub(crate) fn finish_keyed(self) -> Result<(GeometryArtifact, Vec<u8>), WriteError> {
+        let (bytes, id_map) = self.writer.finish_with_id_map().map_err(WriteError::Pvec)?;
+        Ok((
+            GeometryArtifact {
+                bytes,
+                bounds: self.bounds,
+                written: self.written,
+                skipped: self.skipped,
+                source_ids: self.source_ids,
+                refused: self.refused,
+            },
+            id_map,
+        ))
     }
 
     pub(crate) fn seal_into(
