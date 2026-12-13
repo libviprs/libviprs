@@ -962,3 +962,38 @@ fn n1742b_a_page_that_clips_to_the_shapes_of_its_text_says_so() {
     );
     assert!(!has_note(&q, CONTENT), "{:?}", q.notes);
 }
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn i1844_a_text_clip_over_only_text_says_so() {
+    let p = plot_page(
+        "i1844-clip-text",
+        "q BT 7 Tr /F1 20 Tf 10 10 Td (A) Tj ET BT 0 Tr /F1 6 Tf 20 60 Td (hello) Tj ET Q",
+        |_| {},
+    );
+    assert!(has_note(&p, CONTENT), "{:?}", p.notes);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn i1844_a_text_clip_over_only_a_picture_says_so() {
+    let p = plot_page(
+        "i1844-clip-picture",
+        "q BT 7 Tr /F1 20 Tf 10 10 Td (A) Tj ET 20 0 0 20 60 60 cm /Im1 Do Q",
+        |_| {},
+    );
+    assert!(has_note(&p, CONTENT), "{:?}", p.notes);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+fn i1844_text_and_pictures_outside_a_text_clip_need_no_note() {
+    let p = plot_page(
+        "i1844-clip-outside",
+        "BT /F1 6 Tf 20 60 Td (before) Tj ET q 20 0 0 20 60 60 cm /Im1 Do Q \
+         q BT 7 Tr /F1 20 Tf 10 10 Td (A) Tj ET Q \
+         BT /F1 6 Tf 20 30 Td (after) Tj ET q 20 0 0 20 60 30 cm /Im1 Do Q",
+        |_| {},
+    );
+    assert!(!has_note(&p, CONTENT), "{:?}", p.notes);
+}
