@@ -1,7 +1,7 @@
 #![cfg(feature = "pvec-convert")]
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use acadrust::entities::{Line, Viewport};
 use acadrust::objects::ObjectType;
@@ -76,13 +76,6 @@ fn segments(ops: &[lopdf::content::Operation]) -> Vec<[[f64; 2]; 2]> {
     out
 }
 
-fn verticals(ops: &[lopdf::content::Operation]) -> Vec<[[f64; 2]; 2]> {
-    segments(ops)
-        .into_iter()
-        .filter(|s| (s[0][0] - s[1][0]).abs() < 1e-3 && (s[0][1] - s[1][1]).abs() > 1e-3)
-        .collect()
-}
-
 fn fonts_dir(tag: &str, with_shape_file: bool) -> PathBuf {
     let d = scratch(tag);
     if with_shape_file {
@@ -90,7 +83,6 @@ fn fonts_dir(tag: &str, with_shape_file: bool) -> PathBuf {
     }
     d
 }
-
 
 fn drawing(view_height: f64, psltscale: bool) -> Vec<u8> {
     let mut doc = CadDocument::new();
@@ -168,7 +160,10 @@ fn box_sides_mm(tag: &str, view_height: f64, psltscale: bool) -> Vec<f64> {
 
 fn all_near(sides: &[f64], want: f64) {
     for s in sides {
-        assert!((s - want).abs() < 0.02, "sides {sides:?}, expected {want} mm");
+        assert!(
+            (s - want).abs() < 0.02,
+            "sides {sides:?}, expected {want} mm"
+        );
     }
 }
 
