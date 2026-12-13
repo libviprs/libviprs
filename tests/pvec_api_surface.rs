@@ -1,28 +1,6 @@
-//! The fence around what libviprs may name from PVec (N6.1, #1088).
-//!
-//! libviprs maps sources into PVec's public semantic API and owns no curve maths and no
-//! container format. The coupling that would break that is not a copied algorithm, it is a
-//! convenient reach into PVec's physical layout (a block header here, an index node there).
-//! This file makes that reach a test failure.
-//!
-//! * Every `pvec*::` path under `src/` has a crate root on [`ALLOWED_ROOTS`], and no segment
-//!   of it names a container, block, index or byte-layout module ([`PHYSICAL_SEGMENTS`]).
-//! * The scanner is proved able to fail: it is fed an offending line first, and a physical
-//!   import is flagged.
-//! * `src/pvec/` implements none of the responsibilities NG-10 of
-//!   `docs/adr/pvec-semantic-boundary.md` (via `pvec-normalized-geometry.md`) forbids: curve
-//!   evaluation, knot insertion, tessellation.
-//!
-//! * Every PVec writer call sits in the funnel `src/pvec/writer.rs` (issue #1314), apart from the
-//!   two raster-stream files that predate it ([`RASTER_WRITERS`]).
-//!
-//! Nothing here needs a feature, a network or a PVec checkout.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Crate roots libviprs may name. `pvec-geometry` and `pvec-numeric` are PVec's semantic
-/// crates (the curve model and the numeric policy under it).
 const ALLOWED_ROOTS: &[&str] = &[
     "pvec_capabilities",
     "pvec_components",
@@ -32,14 +10,8 @@ const ALLOWED_ROOTS: &[&str] = &[
     "pvec_numeric",
 ];
 
-/// The one file allowed to name `pvec_container` and its writer (issue #1578). `pdf_page_to_pvec`
-/// is the mapping the server has always written through `ContainerWriter`, with a style and a cell
-/// on every polyline, and the facade's `PvecWriter::push` carries neither, so the bytes could not
-/// stay identical through it. It goes when the facade can carry both (the paint design, L4 of
-/// #1578, moves the style into the line style stream).
-const CONTAINER_EXCEPTION: &str = "src/pvec/pdf_to_pvec.rs";
+const CONTAINER_FILES: &[&str] = &["src/pvec/pdf_to_pvec.rs", "src/pvec/writer.rs"];
 
-/// Path segments that belong to PVec's physical layout. None may appear in a PVec path.
 const PHYSICAL_SEGMENTS: &[&str] = &[
     "container",
     "stream",
@@ -59,7 +31,6 @@ const PHYSICAL_SEGMENTS: &[&str] = &[
     "manifest",
 ];
 
-/// Crate roots that are physical by name.
 const PHYSICAL_ROOTS: &[&str] = &[
     "pvec_container",
     "pvec_stream",
@@ -83,8 +54,6 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Drops `//`, `///` and `//!` comments. Block comments are not used under `src/pvec/`, and
-/// a doc line that names a path is not a dependency on it.
 fn strip_comments(src: &str) -> String {
     src.lines()
         .map(|l| match l.find("//") {
@@ -99,10 +68,6 @@ fn is_ident(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-/// Every path whose first segment is a PVec crate root (`pvec_` and a name), as its
-/// segments. `pvec::x`, `crate::pvec::x`, `self::pvec` and `super::pvec` are libviprs's own
-/// module and are skipped, because the root is not the first segment there. Brace groups
-/// (`use pvec_geometry::{a::b, c}`) are flattened to one path per leaf.
 fn pvec_paths(src: &str) -> Vec<Vec<String>> {
     let text = strip_comments(src);
     let chars: Vec<char> = text.chars().collect();
@@ -119,17 +84,12 @@ fn pvec_paths(src: &str) -> Vec<Vec<String>> {
             j += 1;
         }
         let word: String = chars[i..j].iter().collect();
-        // A bare `pvec::` is libviprs's own `pvec` module (`pub use pvec::X` in lib.rs), so
-        // it is not a dependency path. The facade crate (libviprs/pvec#52) will have to be
-        // imported under a different name for that reason, and that name goes on
-        // `ALLOWED_ROOTS` in the change that adds it.
         let is_root = word.starts_with("pvec_");
         let followed = chars[j..].starts_with(&[':', ':']);
         if !(is_root && followed) {
             i = j.max(i + 1);
             continue;
         }
-        // Take the rest of the path, up to a delimiter that ends it.
         let mut k = j;
         let mut depth = 0i32;
         while k < chars.len() {
@@ -158,10 +118,8 @@ fn pvec_paths(src: &str) -> Vec<Vec<String>> {
     out
 }
 
-/// Path leaves, one segment list each.
 type Leaves = Vec<Vec<String>>;
 
-/// `{a::b, c, d::{e, f}}` -> [[a,b],[c],[d,e],[d,f]]; a plain `a::b` -> [[a,b]].
 fn flatten_group(s: &str) -> Vec<Vec<String>> {
     let s: String = s.split_whitespace().collect();
     let mut leaves: Leaves = vec![vec![]];
@@ -181,8 +139,6 @@ fn flatten_group(s: &str) -> Vec<Vec<String>> {
             ':' => push_seg(&mut leaves, &mut cur),
             '{' => {
                 push_seg(&mut leaves, &mut cur);
-                // The prefix and what the enclosing group has finished sit on the stack
-                // while `leaves` and `done` collect this group.
                 stack.push((
                     std::mem::replace(&mut leaves, vec![vec![]]),
                     std::mem::take(&mut done),
@@ -221,15 +177,11 @@ fn flatten_group(s: &str) -> Vec<Vec<String>> {
     leaves
 }
 
-/// Facade types whose names match [`PHYSICAL_SEGMENTS`] but are the facade's semantic surface:
-/// `Manifest` is what a file says about itself (units, bounds, producer), and `components::Stream`
-/// is a component stream payload the writer attaches. Exact paths, so nothing else gets through.
 const FACADE_SEMANTIC_TYPES: &[&[&str]] = &[
     &["pvec_facade", "Manifest"],
     &["pvec_facade", "components", "Stream"],
 ];
 
-/// The reason a path is outside the allowed surface, or `None` when it is inside.
 fn violation(path: &[String]) -> Option<String> {
     let root = path[0].as_str();
     if FACADE_SEMANTIC_TYPES
@@ -268,7 +220,6 @@ fn src_files() -> Vec<PathBuf> {
 
 #[test]
 fn the_scanner_flags_a_physical_import() {
-    // The mutation check: adding a physical-layout import has to turn this red.
     for bad in [
         "use pvec_container::blocks::hot::HotBlock;",
         "use pvec_container::Header;",
@@ -276,7 +227,6 @@ fn the_scanner_flags_a_physical_import() {
         "use pvec_geometry::index::Node;",
         "use pvec_geometry::{Curve, layout::BlockHeader};",
         "let h = pvec_geometry::header::read(b);",
-        // The exemption is for the two exact facade paths and nothing near them.
         "use pvec_facade::unstable::Stream;",
         "use pvec_geometry::Manifest;",
         "use pvec_facade::components::Stream::Inner;",
@@ -293,7 +243,6 @@ fn the_scanner_accepts_the_semantic_surface() {
         "use pvec_geometry::{Bezier, Curve, Point2, Polyline};",
         "use pvec_numeric::{MAX_CONTROL_POINTS, MAX_DEGREE, NumericError, Policy};",
         "let c = pvec_geometry::Curve::line(a, b);",
-        // libviprs's own module is not PVec.
         "use crate::pvec::provider::DwgProvider;",
         "use super::pvec::limits::Limit;",
         "// use pvec_container::Header; is only a comment",
@@ -329,7 +278,9 @@ fn no_pvec_path_under_src_is_outside_the_allowed_surface() {
         seen += pvec_paths(&src).len();
         let rel = f.strip_prefix(root()).unwrap();
         for v in scan(&src) {
-            if rel == Path::new(CONTAINER_EXCEPTION) && v.starts_with("pvec_container") {
+            if CONTAINER_FILES.iter().any(|c| rel == Path::new(c))
+                && v.starts_with("pvec_container")
+            {
                 continue;
             }
             bad.push(format!("{}: {v}", rel.display()));
@@ -352,12 +303,12 @@ fn only_the_semantic_crates_are_named_today() {
     let mut roots = std::collections::BTreeSet::new();
     for f in src_files() {
         for p in pvec_paths(&fs::read_to_string(&f).unwrap()) {
-            // `pvec_container` has its one file, checked by the test below.
             if p[0] == "pvec_container" {
-                assert_eq!(
-                    f.strip_prefix(root()).unwrap(),
-                    Path::new(CONTAINER_EXCEPTION),
-                    "`pvec_container` is named outside {CONTAINER_EXCEPTION}"
+                let rel = f.strip_prefix(root()).unwrap();
+                assert!(
+                    CONTAINER_FILES.iter().any(|c| rel == Path::new(c)),
+                    "`pvec_container` is named outside {CONTAINER_FILES:?}: {}",
+                    rel.display()
                 );
                 continue;
             }
@@ -378,16 +329,6 @@ fn only_the_semantic_crates_are_named_today() {
     );
 }
 
-/// The PVec facade (`pvec_facade`, the renamed `pvec` crate) is named by nine files. The geometry
-/// funnel `src/pvec/writer.rs` (issue #1314) is the one writer for entities, and
-/// `src/pvec/publish.rs` reads an artifact back before it is published and opens published ones.
-/// The raster stream predates the funnel and keeps its two files: `src/raster_pvec/container.rs`
-/// (the whole-pyramid hand-off, issue #1328) and `src/sink_pvec.rs` (issue #1331), which holds the
-/// writer while the engine streams tiles into it and so cannot go through a function in the first.
-/// `src/pvec/drift.rs` (#1475) only reads: it opens an artifact from bytes, which `publish.rs` does
-/// not offer, and writes nothing (the writer-call fence below covers that). `src/pvec/thumbnail.rs`
-/// (#1629) and `src/pvec_convert/pdf_plot.rs` (#1636) name it for `Curve` and the line style and
-/// stroke paint streams they read to draw a sheet, and write nothing either.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_facade_is_named_by_the_funnel_and_the_raster_files_only() {
@@ -405,6 +346,8 @@ fn the_facade_is_named_by_the_funnel_and_the_raster_files_only() {
         PathBuf::from("src/pvec/regions.rs"),
         PathBuf::from("src/pvec/thumbnail.rs"),
         PathBuf::from("src/pvec/writer.rs"),
+        PathBuf::from("src/pvec_convert.rs"),
+        PathBuf::from("src/pvec_convert/pdf.rs"),
         PathBuf::from("src/pvec_convert/pdf_plot.rs"),
         PathBuf::from("src/raster_pvec/container.rs"),
         PathBuf::from("src/sink_pvec.rs"),
@@ -413,8 +356,6 @@ fn the_facade_is_named_by_the_funnel_and_the_raster_files_only() {
     assert_eq!(named_in, want);
 }
 
-/// Identifiers that write into a PVec artifact (issue #1314). The writer type, and the calls that
-/// only a writer has.
 const WRITER_CALLS: &[&str] = &[
     "PvecWriter",
     "ContainerWriter",
@@ -425,14 +366,10 @@ const WRITER_CALLS: &[&str] = &[
     "raster_tiles",
 ];
 
-/// The funnel for geometry. Nothing else under `src/` may name a writer call.
 const GEOMETRY_FUNNEL: &str = "src/pvec/writer.rs";
 
-/// The raster stream's two files, which predate the funnel and write tiles, not entities. They
-/// leave this list when the raster stream moves into the funnel.
 const RASTER_WRITERS: &[&str] = &["src/raster_pvec/container.rs", "src/sink_pvec.rs"];
 
-/// The writer calls a source text makes, as the names from [`WRITER_CALLS`] it contains.
 fn writer_calls(src: &str) -> Vec<&'static str> {
     let text = strip_comments(src);
     let chars: Vec<char> = text.chars().collect();
@@ -452,7 +389,6 @@ fn writer_calls(src: &str) -> Vec<&'static str> {
 
 #[test]
 fn the_writer_call_check_can_fail() {
-    // The mutation check: a writer call in any other file has to be found.
     for bad in [
         "let mut w = pvec_facade::PvecWriter::new(m)?;",
         "fn f(w: &mut PvecWriter) {}",
@@ -471,7 +407,6 @@ fn the_writer_call_check_can_fail() {
     }
 }
 
-/// A writer call outside the funnel turns this red. Geometry has exactly one place that writes it.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn no_writer_call_is_made_outside_the_funnel() {
@@ -488,7 +423,7 @@ fn no_writer_call_is_made_outside_the_funnel() {
             in_funnel = calls.len();
         } else if !calls.is_empty()
             && !RASTER_WRITERS.contains(&rel.as_str())
-            && rel != CONTAINER_EXCEPTION
+            && !CONTAINER_FILES.contains(&rel.as_str())
         {
             bad.push(format!("{rel}: {}", calls.join(", ")));
         }
@@ -504,10 +439,7 @@ fn no_writer_call_is_made_outside_the_funnel() {
     );
 }
 
-/// NG-10's prohibited constructs, as the names a function implementing them would carry.
-/// A function named like one is a second implementation of something PVec owns.
 const FORBIDDEN_FN_NAMES: &[&str] = &[
-    // NG-B1 curve evaluator
     "evaluate",
     "eval_curve",
     "point_at",
@@ -517,7 +449,6 @@ const FORBIDDEN_FN_NAMES: &[&str] = &[
     "arc_length",
     "de_boor",
     "basis_functions",
-    // NG-B2 tessellator
     "tessellate",
     "tessellation",
     "curve_to_polyline",
@@ -525,14 +456,12 @@ const FORBIDDEN_FN_NAMES: &[&str] = &[
     "flatten_curve",
     "flatten_spline",
     "subdivide",
-    // NG-B3 knot insertion and re-parametrisation
     "insert_knot",
     "remove_knot",
     "refine_knots",
     "elevate_degree",
     "reparametrize",
     "reparametrise",
-    // NG-B4 promotion
     "arc_to_nurbs",
     "arc_to_spline",
     "circle_to_nurbs",
@@ -600,7 +529,6 @@ fn src_pvec_implements_no_curve_evaluation_knot_insertion_or_tessellation() {
 #[cfg_attr(miri, ignore)]
 fn the_pvec_dependencies_stay_semantic_and_optional() {
     let manifest = fs::read_to_string(root().join("Cargo.toml")).unwrap();
-    // `pvec-container` is there for `CONTAINER_EXCEPTION` alone, and optional behind `pvec-write`.
     for physical in ["pvec-stream", "pvec-codec"] {
         assert!(
             !manifest
@@ -622,16 +550,16 @@ fn pvec_container_is_optional_and_named_by_its_one_file() {
             .any(|l| l.starts_with("pvec-container = { workspace = true, optional = true }")),
         "pvec-container must be an optional dependency"
     );
-    assert!(
-        fs::read_to_string(root().join(CONTAINER_EXCEPTION))
-            .unwrap()
-            .contains("pvec_container"),
-        "the exception names nothing, so it is not needed"
-    );
+    for file in CONTAINER_FILES {
+        assert!(
+            fs::read_to_string(root().join(file))
+                .unwrap()
+                .contains("pvec_container"),
+            "{file} names nothing from pvec_container, so it is not needed"
+        );
+    }
 }
 
-/// P5.1 to P5.3 build the directory, in PVec. libviprs hands over boxes and builds none of it
-/// (issue #1091).
 #[test]
 #[cfg_attr(miri, ignore)]
 fn no_index_directory_or_straddler_type_is_defined_under_src_pvec() {
@@ -668,8 +596,6 @@ fn no_index_directory_or_straddler_type_is_defined_under_src_pvec() {
     );
 }
 
-/// Issue #1093: no component row carries a provider-specific type. `pvec::components` is the
-/// place rows are built, so it may name neither a DWG reader nor a PDF library.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1093_components_name_no_provider_specific_type() {

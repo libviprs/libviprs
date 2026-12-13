@@ -16,7 +16,7 @@ once for four repositories. Panel finding 1 of the epic review says that must no
 is the specification that forbids it, and it lands before any code.
 
 What I read, and pinned: `docs/ISO_PROFILE.md` and `docs/NUMERIC_POLICY.md` in `libviprs/pvec` at
-revision `fdf87de` (main after P3.7, #83; the profile and policy came in with P1.1 and P1.2, ADR 0001 and 0002 there, and P3.8 added the promotion table to the profile). Every name and rule number
+revision `8eca036` (the 0.2.0 line, #1835; the ADR pinned `fdf87de`, main after P3.7, #83, before that; the profile and policy came in with P1.1 and P1.2, ADR 0001 and 0002 there, and P3.8 added the promotion table to the profile). Every name and rule number
 below is theirs. When that revision moves, the citations in NG-03 and NG-09 are re-checked in the
 same change that moves the pin, and not before.
 
@@ -64,7 +64,7 @@ the table below still uses the profile's construct names, not Rust type names.
 ### NG-03 The semantic type mapping
 
 The type column is the ISO 10303-42 construct name that `ISO_PROFILE.md` gives the PVec capability
-(libviprs/pvec@fdf87de), and the section column is the profile section that defines it. A source
+(libviprs/pvec@8eca036), and the section column is the profile section that defines it. A source
 shape that has no row maps to nothing and is classified under NG-07, never tessellated.
 
 | source shape | PVec semantic type | profile sections | how a source value becomes one |
@@ -309,6 +309,6 @@ boundary. Evidence: [docs/spikes/dwg-mapping.md](../spikes/dwg-mapping.md).
   open items below under Status are settled by N1.3 (a closed polyline arrives as a flag with its
   first vertex copied, and PVec's bounds exist for every kind).
 - NG-12 is not frozen: P3.9 (libviprs/pvec#84) is open, so the side-table rules stay proposed.
-- The PVec pin in NG-03 and NG-09 is still `fdf87de`. N1.3 and N1.5 measured later revisions, and the
-  citations are re-checked in the change that moves the pin.
+- The PVec pin in NG-03 and NG-09 moved from `fdf87de` to `8eca036` (the 0.2.0 line, #1835). I re-read the
+  section numbers and names of `ISO_PROFILE.md` sections 4 to 13 against it: none moved, so the citations hold.
 - Numeric questions are P1.2's, and libviprs defines no epsilon of its own.
