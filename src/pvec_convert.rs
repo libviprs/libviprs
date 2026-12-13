@@ -342,6 +342,7 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
+    /// On by default; `hyperlinks(false)` switches it off.
     #[must_use]
     pub fn hyperlinks(mut self, on: bool) -> Self {
         self.hyperlinks = on;
@@ -531,6 +532,14 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
+    /// ```compile_fail,E0599
+    /// use std::path::Path;
+    /// use libviprs::cad::CadSource;
+    /// use libviprs::pvec_convert::PvecConversion;
+    ///
+    /// let _ = PvecConversion::new(CadSource::Bytes(b""), Path::new("o.pvec"))
+    ///     .control_points([[0.0, 0.0]]);
+    /// ```
     #[must_use]
     pub fn calibration(mut self, calibration: Calibration) -> Self {
         self.calibration = Some(calibration);
