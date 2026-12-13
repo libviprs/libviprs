@@ -185,7 +185,10 @@ fn issue_1831_the_spilled_artifact_is_the_in_memory_one() {
     let (spilled, written, _) = run("spilled", true);
     let (memory, written_memory, _) = run("memory", false);
     assert_eq!(written, written_memory);
-    assert_eq!(spilled, memory, "the bytes do not depend on how the writer is fed");
+    assert_eq!(
+        spilled, memory,
+        "the bytes do not depend on how the writer is fed"
+    );
 }
 
 #[test]
@@ -205,7 +208,12 @@ fn issue_1831_the_refusal_is_still_one_row_against_its_own_entity() {
         .reasons()
         .filter(|(r, _, _)| r.code().contains("pvec") || r.code().contains("storable"))
         .count();
-    assert_eq!(refused, 1, "{:?}", out.fidelity.reasons().collect::<Vec<_>>());
+    assert_eq!(
+        refused,
+        1,
+        "{:?}",
+        out.fidelity.reasons().collect::<Vec<_>>()
+    );
     for d in [dir, root] {
         let _ = fs::remove_dir_all(d);
     }

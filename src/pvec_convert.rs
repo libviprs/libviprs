@@ -135,9 +135,9 @@ use crate::pvec::flatten::{
     SkippedInsert, UnplacedLeaf,
 };
 use crate::pvec::mapping::{kind_of, row_for};
+use crate::pvec::normalized::NormalizeError;
 use crate::pvec::ordering::key_cmp;
 use crate::pvec::polyline_width::{self, Widths};
-use crate::pvec::normalized::NormalizeError;
 use crate::pvec::provenance::NoProvenance;
 use crate::pvec::publish::{PublishError, StreamedPublishError, publish_streamed_with};
 use crate::pvec::regions::{
