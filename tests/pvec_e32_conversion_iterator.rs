@@ -1,4 +1,3 @@
-
 #![cfg(feature = "pvec-convert")]
 
 use std::fs;
@@ -218,7 +217,9 @@ impl EngineObserver for Order {
     fn on_event(&self, event: EngineEvent) {
         match event {
             EngineEvent::ConversionBatchNormalized { .. } => self.0.lock().unwrap().push('N'),
-            EngineEvent::ConversionChunkWritten { bytes: 0, .. } => self.0.lock().unwrap().push('P'),
+            EngineEvent::ConversionChunkWritten { bytes: 0, .. } => {
+                self.0.lock().unwrap().push('P')
+            }
             _ => {}
         }
     }
