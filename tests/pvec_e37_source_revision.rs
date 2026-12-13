@@ -1,11 +1,3 @@
-//! Issue #1833 (E3.7): the artifact says which bytes it was compiled from and with which settings.
-//!
-//! The record (libviprs/pvec#346, capability 29) is written only when the caller asks for it with
-//! `source_revision`. The digest is SHA-256 over the source exactly as the provider read it, and
-//! `producer_params` is SHA-256 over the canonical conversion parameters, so one byte of the source, one
-//! setting or one xref moves the record, and two machines that convert the same thing write the same
-//! record. Needs `--features pvec-convert,pvec-raster`.
-
 #![cfg(all(feature = "pvec-convert", feature = "pvec-raster"))]
 
 #[path = "common/pdf_images.rs"]
@@ -42,12 +34,10 @@ fn sha(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-/// The record of the artifact at `dest`, or none when it carries no record.
 fn record(dest: &Path) -> Option<SourceRevision> {
     open_published(dest).unwrap().descriptor().unwrap().source
 }
 
-/// A DXF with one line from the origin to (10, `y`): two of them differ in one digit.
 fn dxf(y: f64) -> Vec<u8> {
     let mut doc = CadDocument::new();
     doc.add_entity(EntityType::Line(Line::from_coords(
@@ -72,8 +62,6 @@ fn convert<'a>(
             .producer_version("e37"),
     )
 }
-
-// ---- DWG through acadrust ----
 
 #[test]
 #[cfg_attr(miri, ignore)]
@@ -286,8 +274,6 @@ fn issue_1833_each_paper_layout_has_the_same_digest_and_its_own_parameters() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-// ---- PDF ----
-
 fn pdf() -> Vec<u8> {
     use fixture::*;
     one(
@@ -345,8 +331,6 @@ fn issue_1833_a_pdf_page_names_its_bytes_and_a_changed_setting_moves_only_the_pa
     let _ = changed;
     let _ = fs::remove_dir_all(&dir);
 }
-
-// ---- the xref mock, as in tests/pvec_1631_xref.rs ----
 
 #[derive(Clone, Default)]
 struct Drawing {

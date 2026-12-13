@@ -1,28 +1,3 @@
-//! One `.pvec` per paper layout (issue #1564, slice 5 of #1557).
-//!
-//! [`PvecLayoutSet`] opens the drawing once, walks its paper layouts in tab order and converts each
-//! one under [`ViewProfile::print_profile`] with the same `run` a [`PvecConversion`] uses, so a sheet
-//! of the set and a sheet converted on its own are the same bytes. Each sheet is published atomically
-//! at `<stem>.<NN>-<slug>.pvec` with its report beside it; the set is not atomic, and
-//! `<stem>.sheets.json` is written last, so its presence says the run finished.
-//!
-//! `NN` is the layout's 1-based position among all the drawing's paper layouts, zero padded to the
-//! width of their count and at least two digits, so a directory listing is the sheet order and two
-//! files of one set never collide. The slug is the layout name with every byte outside
-//! `[A-Za-z0-9._-]` turned into `-`, runs of `-` collapsed, leading and trailing `-` and `.` trimmed,
-//! at most 64 bytes, and `layout` when nothing is left.
-//!
-//! A layout with no paper-space entity other than its viewports, and no viewport that is on, plotted
-//! and has a view, is [`SheetSkip::Empty`]: listed, nothing written. One whose kept content writes
-//! nothing is [`SheetSkip::EmptyAfterView`], and so is a layout whose only such viewport is its
-//! paper view (number 1, showing paper space 1:1 centred on itself, the conversion's own rule),
-//! which is not converted at all (#1583). Either way a file an earlier run left at that sheet's
-//! path is removed. Any other failure of one sheet is
-//! [`SheetSkip::Failed`], its path is left as it was, and the others go on. A drawing with no paper
-//! layout writes nothing at all and does not fall back to model space: [`PvecConversion::convert`] is
-//! the call for that. An index an earlier run left is removed before the first sheet, so a run that
-//! stops part way never leaves one that says it finished.
-
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -43,45 +18,31 @@ use crate::pvec::{
     ViewProfile, ViewportEntity,
 };
 
-/// Why a whole set failed. One sheet failing is not this: it is a [`SheetSkip::Failed`] row.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum LayoutSetError {
-    /// The destination is not an existing directory.
     #[error("{0} is not a directory")]
     NotADirectory(PathBuf),
-    /// The source is bytes and no [`stem`](PvecLayoutSet::stem) was given, or the stem is empty or
-    /// not a plain file name.
     #[error("the sheets need a file stem: give one, as a plain file name, with `stem`")]
     StemRequired,
-    /// The drawing could not be opened.
     #[error("the source could not be opened")]
     Open(#[source] ProviderError),
-    /// The drawing's layouts could not be listed.
     #[error("the drawing's layouts could not be listed")]
     Layouts(#[source] ProviderError),
-    /// A layout named in [`layouts`](PvecLayoutSet::layouts) is not one of the drawing's paper layouts.
     #[error("paper layout {requested:?} not found, the paper layouts that exist are {available:?}")]
     LayoutNotFound {
-        /// Asked for.
         requested: String,
-        /// The paper layouts that exist, in tab order.
         available: Vec<String>,
     },
-    /// The set index could not be written. The sheets before it were published.
     #[error("the set index could not be written")]
     Index(#[source] io::Error),
-    /// The cancel token fired. Sheets published before it stay; no index is written.
     #[error("cancelled")]
     Cancelled,
-    /// The set's deadline passed (#1674). Sheets published before it stay; no index is written.
     #[error("the deadline passed")]
     Deadline,
 }
 
 impl LayoutSetError {
-    /// A stable, upper snake code for this failure (#1674), for a caller that has to tell one from
-    /// another without reading the message.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -98,8 +59,6 @@ impl LayoutSetError {
 }
 
 impl SheetSkip {
-    /// A stable, upper snake code for why this sheet has no file (#1674): `EMPTY`,
-    /// `EMPTY_AFTER_VIEW`, or the code of the conversion error that failed it.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -110,47 +69,33 @@ impl SheetSkip {
     }
 }
 
-/// Why a sheet has no file.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum SheetSkip {
-    /// The layout has nothing on it to print.
     Empty,
-    /// The layout has content, and none of it is drawn under the print profile.
     EmptyAfterView,
-    /// The sheet's conversion failed.
     Failed(PvecConvertError),
 }
 
-/// One paper layout of the set.
 #[derive(Debug)]
 pub struct SheetOutcome {
-    /// The layout's own name.
     pub layout: String,
-    /// Its 1-based position among the drawing's paper layouts, in tab order.
     pub tab_order: u32,
-    /// Where its artifact is, or would have been.
     pub file: PathBuf,
-    /// The conversion, or why there is no file.
     pub outcome: Result<PvecConversionOutput, SheetSkip>,
 }
 
-/// What a set produced.
 #[derive(Debug)]
 pub struct LayoutSetOutput {
-    /// One row per layout converted or skipped, in tab order.
     pub sheets: Vec<SheetOutcome>,
-    /// The set index, or `None` when the drawing has no paper layout and nothing was written.
     pub index: Option<PathBuf>,
 }
 
 impl LayoutSetOutput {
-    /// The sheets that were written.
     pub fn written(&self) -> impl Iterator<Item = &SheetOutcome> {
         self.sheets.iter().filter(|s| s.outcome.is_ok())
     }
 
-    /// The sheets whose conversion failed. An empty sheet is not a failure.
     pub fn failed(&self) -> impl Iterator<Item = &SheetOutcome> {
         self.sheets
             .iter()
@@ -158,7 +103,6 @@ impl LayoutSetOutput {
     }
 }
 
-/// Every paper layout of a drawing, one `.pvec` each.
 pub struct PvecLayoutSet<'a> {
     source: CadSource<'a>,
     dest_dir: &'a Path,
@@ -168,12 +112,10 @@ pub struct PvecLayoutSet<'a> {
     sheet: Box<dyn for<'s> Fn(PvecConversion<'s>) -> PvecConversion<'s> + 'a>,
     deadline: Option<Duration>,
     keep_rows: bool,
-    /// The label of the source revision record (#1833); `Some` writes the record.
     revision: Option<String>,
 }
 
 impl<'a> PvecLayoutSet<'a> {
-    /// The paper layouts of `source`, into the existing directory `dest_dir`.
     #[must_use]
     pub fn new(source: CadSource<'a>, dest_dir: &'a Path) -> Self {
         Self {
@@ -188,53 +130,36 @@ impl<'a> PvecLayoutSet<'a> {
         }
     }
 
-    /// Write the source revision record into every sheet (#1833).
     #[must_use]
     pub fn source_revision(mut self, label: impl Into<String>) -> Self {
         self.revision = Some(label.into());
         self
     }
 
-    /// Whether each written sheet's outcome keeps the report's per entity rows (the default). The
-    /// rows are in the report file beside the artifact either way, and on a drawing of tens of
-    /// thousands of entities a set of dozens of sheets holds every sheet's rows at once when they
-    /// are kept (#1704). Without them `report.entities` is empty and the totals, the view, the
-    /// sheet summary and the rest of the report are as they were.
     #[must_use]
     pub fn keep_rows(mut self, keep: bool) -> Self {
         self.keep_rows = keep;
         self
     }
 
-    /// Only these layouts, matched the way a [`SpaceSelection::PaperLayout`] is (ASCII case
-    /// ignored). They keep the number they have in the whole set and come out in tab order.
     #[must_use]
     pub fn layouts<S: Into<String>>(mut self, names: impl IntoIterator<Item = S>) -> Self {
         self.select = Some(names.into_iter().map(Into::into).collect());
         self
     }
 
-    /// The file stem of every sheet. Required for [`CadSource::Bytes`]; a path's own stem otherwise.
     #[must_use]
     pub fn stem(mut self, stem: impl Into<String>) -> Self {
         self.stem = Some(stem.into());
         self
     }
 
-    /// A wall-clock bound on the whole set, counted from `convert` or `convert_with` (#1674). When
-    /// it passes the set stops with [`LayoutSetError::Deadline`]: sheets already published stay, the
-    /// rest never start and no index is written. A deadline a sheet's own options set (with
-    /// [`PvecConversion::deadline`]) bounds that sheet only, and fails it with the code `DEADLINE`.
     #[must_use]
     pub fn deadline(mut self, within: std::time::Duration) -> Self {
         self.deadline = Some(within);
         self
     }
 
-    /// The options of each sheet's conversion, set with [`PvecConversion`]'s own builder: unit,
-    /// limits, components, calibration, cancel token, observer and the rest. It runs once per
-    /// sheet on a conversion under that layout's print profile; the profile's space is the layout
-    /// whatever it sets.
     #[must_use]
     pub fn sheets(
         mut self,
@@ -244,33 +169,16 @@ impl<'a> PvecLayoutSet<'a> {
         self
     }
 
-    /// Every file the drawing names, where the lookup found each and what the loader makes of it,
-    /// with the notes a plot would carry for them (#1746). Nothing is written.
-    ///
-    /// # Errors
-    ///
-    /// [`ProviderError`](crate::pvec::ProviderError) when the drawing does not open.
     pub fn references(&self) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
         self.references_with::<crate::pvec::dwg_acadrust::AcadrustProvider>()
     }
 
-    /// As [`references`](Self::references), with provider `P`.
-    ///
-    /// # Errors
-    ///
-    /// [`ProviderError`](crate::pvec::ProviderError) when the drawing does not open.
     pub fn references_with<P: crate::pvec::DwgProvider>(
         &self,
     ) -> Result<super::PlotReferences, crate::pvec::ProviderError> {
         super::references::open_and_collect::<P>(self.source, None, None, None, true)
     }
 
-    /// Converts with the default provider, acadrust. Each sheet's unit is the header's unless the
-    /// sheet options set one.
-    ///
-    /// # Errors
-    ///
-    /// [`LayoutSetError`]: only for what stops the whole set.
     pub fn convert(self) -> Result<LayoutSetOutput, LayoutSetError> {
         let at = self.deadline.and_then(|d| Instant::now().checked_add(d));
         self.check().and_then(|stem| {
@@ -280,12 +188,6 @@ impl<'a> PvecLayoutSet<'a> {
         })
     }
 
-    /// Converts with provider `P`. The trait carries no unit, so the sheet options must set one,
-    /// or every sheet fails with [`PvecConvertError::UnitRequired`].
-    ///
-    /// # Errors
-    ///
-    /// As [`convert`](Self::convert).
     pub fn convert_with<P: DwgProvider>(self) -> Result<LayoutSetOutput, LayoutSetError> {
         let at = self.deadline.and_then(|d| Instant::now().checked_add(d));
         self.check().and_then(|stem| {
@@ -294,8 +196,6 @@ impl<'a> PvecLayoutSet<'a> {
         })
     }
 
-    /// Opens the source for the whole set. With a revision asked for, the source is read once, hashed,
-    /// and opened from memory, and the record (without parameters) is handed back for every sheet (#1833).
     fn open_source<P: DwgProvider>(
         &self,
         open: impl FnOnce(CadSource<'_>) -> Result<P, crate::pvec::ProviderError>,
@@ -320,7 +220,6 @@ impl<'a> PvecLayoutSet<'a> {
         Ok((provider, Some(record)))
     }
 
-    /// The destination and the stem, both before the drawing is opened.
     fn check(&self) -> Result<String, LayoutSetError> {
         if !self.dest_dir.is_dir() {
             return Err(LayoutSetError::NotADirectory(self.dest_dir.to_path_buf()));
@@ -341,7 +240,6 @@ impl<'a> PvecLayoutSet<'a> {
         at: Option<Instant>,
         revision: Option<super::SourceRevision>,
     ) -> Result<LayoutSetOutput, LayoutSetError> {
-        /// An error and its sources, for the index.
         fn chain(e: &dyn std::error::Error) -> String {
             let mut out = e.to_string();
             let mut at = e.source();
@@ -352,7 +250,6 @@ impl<'a> PvecLayoutSet<'a> {
             }
             out
         }
-        /// Removes `path`; one that is not there is already gone.
         fn remove(path: &Path) -> io::Result<()> {
             match fs::remove_file(path) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
@@ -377,7 +274,6 @@ impl<'a> PvecLayoutSet<'a> {
                 })?;
             wanted[at] = true;
         }
-        // An index from an earlier run would say this one finished, so it goes before any sheet.
         let index = self.dest_dir.join(format!("{stem}.sheets.json"));
         remove(&index).map_err(LayoutSetError::Index)?;
         if paper.is_empty() {
@@ -389,9 +285,6 @@ impl<'a> PvecLayoutSet<'a> {
         let width = paper.len().to_string().len().max(2);
 
         let viewports = listed_viewports(provider);
-        // The layout name as a file name part: every byte outside `[A-Za-z0-9._-]` becomes `-`, runs
-        // of `-` collapse, `-` and `.` are trimmed from both ends, at most 64 bytes, `layout` when
-        // nothing is left.
         let slug = |name: &str| -> String {
             let mut s = String::with_capacity(name.len());
             for b in name.bytes() {
@@ -469,7 +362,6 @@ impl<'a> PvecLayoutSet<'a> {
                     finish("cancelled", Some("CANCELLED"));
                     return Err(LayoutSetError::Cancelled);
                 }
-                // The set's own deadline ends the set. One a sheet's options set only fails that sheet.
                 Err(PvecConvertError::Deadline) if at.is_some_and(|at| Instant::now() >= at) => {
                     finish("deadline", Some("DEADLINE"));
                     return Err(LayoutSetError::Deadline);
@@ -480,8 +372,6 @@ impl<'a> PvecLayoutSet<'a> {
                 ) => Err(SheetSkip::EmptyAfterView),
                 Err(e) => Err(SheetSkip::Failed(e)),
             };
-            // A sheet with nothing to print has no file, so one an earlier run left there goes. A
-            // failed sheet leaves its path as it was, the way a failed `PvecConversion` does.
             if matches!(outcome, Err(SheetSkip::Empty | SheetSkip::EmptyAfterView))
                 && let Err(e) = remove(&file).and_then(|()| remove(&report_path(&file)))
             {
@@ -554,31 +444,13 @@ impl<'a> PvecLayoutSet<'a> {
     }
 }
 
-/// One paper layout of a drawing, as [`paper_sheets`] lists it.
 #[derive(Debug)]
 pub struct PaperSheet {
-    /// The layout's own name.
     pub layout: String,
-    /// Its 1-based position among the drawing's paper layouts, in tab order: the number
-    /// [`PvecLayoutSet`] gives its file.
     pub tab_order: u32,
-    /// `None` for a sheet, else [`SheetSkip::Empty`] or [`SheetSkip::EmptyAfterView`] by the rule
-    /// the set skips layouts by.
     pub skip: Option<SheetSkip>,
 }
 
-/// Every paper layout of `source` in tab order, and whether it is a sheet, without converting any
-/// of them or writing anything (#1622). A caller that turns each sheet into a page of its own (one
-/// plan per print layout) learns how many pages there are before it converts the first.
-///
-/// A layout listed as a sheet can still come out [`SheetSkip::EmptyAfterView`] when it is
-/// converted, when none of its content survives the print profile (a layer that is off, say):
-/// only the conversion knows that. A drawing with no paper layout lists nothing.
-///
-/// # Errors
-///
-/// [`LayoutSetError::Open`] when the drawing does not open, [`LayoutSetError::Layouts`] when its
-/// layouts, their entities or its viewports cannot be read.
 pub fn paper_sheets<P: DwgProvider>(
     source: CadSource<'_>,
 ) -> Result<Vec<PaperSheet>, LayoutSetError> {
@@ -602,8 +474,6 @@ pub fn paper_sheets<P: DwgProvider>(
         .collect()
 }
 
-/// The drawing's viewports, read once for all its layouts. A provider that cannot list viewports
-/// has none to show.
 pub(super) fn listed_viewports<P: DwgProvider>(
     provider: &P,
 ) -> Result<Vec<ViewportEntity>, ProviderError> {
@@ -613,14 +483,6 @@ pub(super) fn listed_viewports<P: DwgProvider>(
     })
 }
 
-/// `None` when `layout` is a sheet, else why it is skipped.
-///
-/// A layout is a sheet (#1557, item 6) when it has an entity of its own other than a viewport, or
-/// a viewport onto the model that is on, not hidden when plotting and has a view height. One on a
-/// no-plot layer counts: it prints what it shows and only its border is hidden (P-3, #1577). One
-/// whose only such viewport is its paper view (the conversion's own rule, #1583) is a blank sheet,
-/// `EmptyAfterView` without being converted; one with neither is `Empty`. [`PvecLayoutSet`] and
-/// [`paper_sheets`] both ask this, so a listing and a set never disagree.
 pub(super) fn sheet_skip<P: DwgProvider>(
     provider: &P,
     layout: &LayoutState,
@@ -651,7 +513,6 @@ pub(super) fn sheet_skip<P: DwgProvider>(
     }))
 }
 
-/// `<stem>.sheets.json`.
 #[derive(Serialize)]
 struct Index<'a> {
     schema_version: u32,
@@ -670,7 +531,5 @@ struct IndexRow {
     status: &'static str,
     reason: Option<String>,
     written: Option<u64>,
-    /// The report's `sheet` section: paper, unit, rotation, plot scale, CTB name. Absent for a
-    /// sheet with no file, which has no report to take it from.
     sheet: Option<SheetSummary>,
 }
