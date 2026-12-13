@@ -825,3 +825,19 @@ Err(PmTilesError::UnsupportedTileFormat { format: TileFormat::Raw }) => {}
 // 0.8.0
 Err(PmTilesError::UnsupportedTileFormat { format: "raw" }) => {}
 ```
+
+## The PMTiles constructors lose the `try_` prefix, and the validator shares the reader's directory limit (issue #1853)
+
+Nothing infallible sits next to these, so the prefix said nothing. Renamed, same signatures:
+
+- `Reader::try_open`, `Reader::try_new` to `Reader::open`, `Reader::new`
+- `Writer::try_new` to `Writer::new`
+- `FileRangeReader::try_open`, `FileRangeReader::try_from_file` to `FileRangeReader::open`, `FileRangeReader::from_file`
+- `Header::try_decode` to `Header::decode`
+- `TileType::try_from_tile_format` to `TileType::from_tile_format`
+- `Metadata::try_from_json` to `Metadata::from_json`
+
+`ValidationLimits::default().max_directory_bytes` is `reader::MAX_DIRECTORY_BYTES` (4 MiB), where it was 16 MiB, so the
+validator no longer passes a directory the reader refuses. Set it back with `with_max_directory_bytes` if you need the old ceiling.
+
+`Writer::add_tile(z, x, y, bytes)` hashes the payload itself. The old five-argument form, where you hand in the digest you already computed, is now `Writer::add_tile_with_hash(z, x, y, bytes, digest)`. A call that passed `content_hash(bytes)` can drop the last argument.
