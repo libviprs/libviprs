@@ -135,6 +135,7 @@ pub mod raster_pvec;
 pub mod resample;
 pub mod resize;
 pub mod resume;
+pub(crate) mod seed_log;
 pub mod retry;
 pub mod sink;
 #[cfg(feature = "object-store-sink")]

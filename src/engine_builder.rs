@@ -1510,6 +1510,7 @@ fn prepare_resume_state<'a>(
                     for marker in [
                         crate::resume::JobCheckpoint::checkpoint_path(root),
                         crate::resume::JobCheckpoint::segments_path(root),
+                        crate::seed_log::seed_log_path(root),
                     ] {
                         match std::fs::remove_file(&marker) {
                             Ok(()) => {}
@@ -1534,6 +1535,7 @@ fn prepare_resume_state<'a>(
             Ok((std::collections::HashSet::new(), cp))
         }
         ResumeMode::Resume => {
+            let mut seed_source: Option<(std::path::PathBuf, String)> = None;
             let (completed, levels) =
                 if let Some(root) = crate::engine::resolve_checkpoint_root(config, sink) {
                     match crate::resume::JobCheckpoint::load(&root)? {
@@ -1546,15 +1548,34 @@ fn prepare_resume_state<'a>(
                                     actual: meta.plan_hash.clone(),
                                 });
                             }
+                            seed_source = Some((root.clone(), meta.plan_hash.clone()));
                             (meta.completed_tiles, meta.levels_completed)
                         }
-                        None => (Vec::new(), Vec::new()),
+                        None => {
+                            match std::fs::remove_file(crate::seed_log::seed_log_path(&root)) {
+                                Ok(()) => {}
+                                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                                Err(e) => {
+                                    return Err(EngineError::ResumeFailed(
+                                        crate::resume::ResumeError::from(e),
+                                    ));
+                                }
+                            }
+                            (Vec::new(), Vec::new())
+                        }
                     }
                 } else {
                     (Vec::new(), Vec::new())
                 };
             let skip: std::collections::HashSet<crate::planner::TileCoord> =
                 completed.iter().copied().collect();
+            if let Some((root, plan_hash)) = seed_source {
+                crate::seed_log::heal(&root, &plan_hash)
+                    .map_err(|e| EngineError::ResumeFailed(crate::resume::ResumeError::from(e)))?;
+                let mut records = crate::seed_log::load(&root, &plan_hash);
+                records.retain(|r| skip.contains(&r.coord));
+                sink.load_seed_records(records);
+            }
             let cp = crate::engine::cp_for_sink(sink, plan, config, completed, levels);
             if cp.is_some() {
                 // The engine's CheckpointState is the single checkpoint writer

@@ -509,6 +509,14 @@ impl<'a> CheckpointState<'a> {
 
         self.sink.sync_pending().map_err(sink_err_to_resume)?;
 
+        let records = self.sink.seed_records(&delta);
+        crate::seed_log::append(
+            &self.root,
+            &header_meta.plan_hash,
+            &records,
+            &crate::resume::RealDurability,
+        )
+        .map_err(ResumeError::from)?;
         crate::resume::append_segments(&self.root, &delta, &crate::resume::RealDurability)
             .map_err(ResumeError::from)?;
         JobCheckpoint::save(&self.root, &header_meta).map_err(ResumeError::from)?;
