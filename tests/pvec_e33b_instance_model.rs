@@ -347,6 +347,7 @@ fn issue_1843_a_smaller_window_reads_no_more_prototypes_than_the_whole() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 #[ignore = "prints the table for docs/pvec-benchmarks.md: cargo test --features 'pvec-convert dwg-acadrust' --test pvec_e33b_instance_model -- --ignored --nocapture table"]
 fn table() {
     let f = fit();
