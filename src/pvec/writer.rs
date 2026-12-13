@@ -1,6 +1,9 @@
+use pvec_container::identity::IdentityHeader;
 pub use pvec_facade::CapabilityId;
 use pvec_facade::components::Stream;
+use pvec_facade::unstable::Previous;
 use pvec_facade::{Bounds2, EntityId as PvecEntityId, Manifest, PvecError, PvecWriter};
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -65,6 +68,10 @@ pub enum WriteError {
     Source(#[source] NormalizeError),
     #[error("PVec's writer refused: {0}")]
     Pvec(#[source] PvecError),
+    #[error("entity {0:?} has no key")]
+    MissingKey(EntityId),
+    #[error("the previous revision is not a PVec artifact with an identity")]
+    PreviousRevision,
 }
 
 pub(crate) fn metres_per_unit(unit: SourceUnit) -> Result<f64, WriteError> {
@@ -88,11 +95,18 @@ pub(crate) struct OpenArtifact {
     refused: Vec<(EntityId, String)>,
 }
 
+struct KeyedWrite<'a> {
+    keys: &'a BTreeMap<EntityId, Vec<u8>>,
+    seed: &'a [u8],
+    previous: Option<(&'a IdentityHeader, [u8; 32], &'a [u8])>,
+}
+
 fn prepare<'a>(
     config: &WriteConfig,
     items: impl IntoIterator<Item = (EntityId, &'a Normalized2DGeometry)>,
     area: Option<[f64; 4]>,
     spill: Option<&SpillConfig>,
+    keyed: Option<&KeyedWrite<'_>>,
     cancel: &CancelToken,
     on_chunk: &mut dyn FnMut(u64, u64),
 ) -> Result<OpenArtifact, WriteError> {
@@ -104,6 +118,11 @@ fn prepare<'a>(
             Some(curve) => kept.push((id, curve)),
             None => skipped += 1,
         }
+    }
+    if let Some(k) = keyed
+        && let Some((id, _)) = kept.iter().find(|(id, _)| !k.keys.contains_key(id))
+    {
+        return Err(WriteError::MissingKey(*id));
     }
     let mut refused = Vec::new();
     let (writer, bounds, written) = loop {
@@ -157,6 +176,19 @@ fn prepare<'a>(
                 .with_spill(&s.root, s.budget)
                 .map_err(WriteError::Pvec)?;
         }
+        if let Some(k) = keyed {
+            writer
+                .identity(
+                    u16::from(super::identity::SCHEME_DWG_HANDLE),
+                    k.seed,
+                    k.previous.map(|(header, artifact_digest, map)| Previous {
+                        header,
+                        artifact_digest,
+                        map,
+                    }),
+                )
+                .map_err(WriteError::Pvec)?;
+        }
         let mut refused_here = Vec::new();
         let mut next = 0u32;
         for (n, (_, curve)) in curves.iter().enumerate() {
@@ -165,7 +197,11 @@ fn prepare<'a>(
             }
             let dense = PvecEntityId::new(next)
                 .map_err(|_| WriteError::Bounds(BoundsError::IdOutOfRange(u64::from(next))))?;
-            match writer.push(dense, curve) {
+            let pushed = match keyed {
+                Some(k) => writer.push_keyed(dense, &k.keys[&kept[n].0], curve),
+                None => writer.push(dense, curve),
+            };
+            match pushed {
                 Ok(()) => next += 1,
                 Err(PvecError::Write { rule }) if rule == REFUSED_UNSTORABLE => {
                     refused_here.push((n, rule));
@@ -217,9 +253,55 @@ pub(crate) fn open_geometry<'a>(
     cancel: &CancelToken,
     on_chunk: &mut dyn FnMut(u64, u64),
 ) -> Result<OpenArtifact, WriteError> {
-    let mut open = prepare(config, items, area, spill, cancel, on_chunk)?;
+    let mut open = prepare(config, items, area, spill, None, cancel, on_chunk)?;
     open.components(streams, cancel)?;
     Ok(open)
+}
+
+pub fn write_geometry_keyed<'a>(
+    config: &WriteConfig,
+    items: impl IntoIterator<Item = (EntityId, &'a Normalized2DGeometry)>,
+    keys: &BTreeMap<EntityId, Vec<u8>>,
+    seed: &[u8],
+    previous: Option<(&[u8], &[u8])>,
+    cancel: &CancelToken,
+    on_chunk: &mut dyn FnMut(u64, u64),
+) -> Result<(GeometryArtifact, Vec<u8>), WriteError> {
+    let parent = match previous {
+        Some((bytes, map)) => {
+            let reader = pvec_facade::PvecReader::open(bytes.to_vec())
+                .map_err(|_| WriteError::PreviousRevision)?;
+            let header = reader
+                .identity()
+                .map_err(|_| WriteError::PreviousRevision)?
+                .ok_or(WriteError::PreviousRevision)?;
+            let digest = reader
+                .descriptor()
+                .map_err(|_| WriteError::PreviousRevision)?
+                .artifact_digest
+                .ok_or(WriteError::PreviousRevision)?;
+            Some((header, digest, map))
+        }
+        None => None,
+    };
+    let keyed = KeyedWrite {
+        keys,
+        seed,
+        previous: parent.as_ref().map(|(h, d, m)| (h, *d, *m)),
+    };
+    let open = prepare(config, items, None, None, Some(&keyed), cancel, on_chunk)?;
+    let (bytes, id_map) = open.writer.finish_with_id_map().map_err(WriteError::Pvec)?;
+    Ok((
+        GeometryArtifact {
+            bytes,
+            bounds: open.bounds,
+            written: open.written,
+            skipped: open.skipped,
+            source_ids: open.source_ids,
+            refused: open.refused,
+        },
+        id_map,
+    ))
 }
 
 impl OpenArtifact {
