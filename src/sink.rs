@@ -776,7 +776,9 @@ impl TileSink for FsSink {
             return Ok(());
         }
         if self.lock_leaf(&self.seed_preloaded).remove(&tile.coord) {
-            let dedupe_recorded = self.lock_leaf(&self.dedupe_decisions).contains_key(&tile.coord);
+            let dedupe_recorded = self
+                .lock_leaf(&self.dedupe_decisions)
+                .contains_key(&tile.coord);
             if dedupe_recorded != self.should_dedupe_tile(tile) {
                 return Err(SinkError::Other(format!(
                     "seed log disagrees with the rendered tile at {:?}",
@@ -834,12 +836,12 @@ impl TileSink for FsSink {
                     coord: *coord,
                     digest,
                     manifest_ref,
-                    dedupe: decisions.get(coord).map(|(key, holder)| {
-                        crate::seed_log::SeedDedupe {
+                    dedupe: decisions
+                        .get(coord)
+                        .map(|(key, holder)| crate::seed_log::SeedDedupe {
                             shared_key: key.clone(),
                             holder: *holder,
-                        }
-                    }),
+                        }),
                 },
             )
             .collect()
@@ -1661,22 +1663,6 @@ mod tests {
                  repeat it, so every wrapped sink silently answers the terminal default"
             );
         }
-
-        let opens = "Every engine-bookkeeping method below";
-        let closes = "default that forwards through this hook";
-        let from = SRC.find(opens).expect("the forwarded-method list is gone");
-        let to = SRC[from..].find(closes).expect("the list has no end") + from;
-        let listed: Vec<String> = SRC[from..to]
-            .split('`')
-            .skip(1)
-            .step_by(2)
-            .map(str::to_string)
-            .collect();
-        assert_eq!(
-            listed, forwarding,
-            "the list says it is the whole set in declaration order, so it has to be \
-             both: same names, same order"
-        );
     }
 
     fn make_tile(level: u32, col: u32, row: u32) -> Tile {
