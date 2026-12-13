@@ -66,9 +66,21 @@ fn the_decoder_fixture_helpers_read_nothing_from_disk() {
 #[test]
 fn the_fuzz_corpora_are_embedded_and_only_their_directory_guard_skips_miri() {
     for (module, text, guard) in [
-        ("src/fits.rs", FITS, "the_embedded_corpus_lists_every_seed_file"),
-        ("src/radiance.rs", RADIANCE, "the_embedded_corpus_lists_every_seed_file"),
-        ("src/jxl.rs", JXL, "the_embedded_corpus_lists_every_seed_file"),
+        (
+            "src/fits.rs",
+            FITS,
+            "the_embedded_corpus_lists_every_seed_file",
+        ),
+        (
+            "src/radiance.rs",
+            RADIANCE,
+            "the_embedded_corpus_lists_every_seed_file",
+        ),
+        (
+            "src/jxl.rs",
+            JXL,
+            "the_embedded_corpus_lists_every_seed_file",
+        ),
     ] {
         let ignored = ignored_in(module);
         assert!(
@@ -81,7 +93,10 @@ fn the_fuzz_corpora_are_embedded_and_only_their_directory_guard_skips_miri() {
                 .any(|id| id.ends_with("the_fuzz_corpus_decodes_or_fails_exactly_as_named")),
             "{module} still skips Miri for the corpus test"
         );
-        assert!(text.contains("include_bytes!(\"../fuzz/corpus/"), "{module} embeds no seed");
+        assert!(
+            text.contains("include_bytes!(\"../fuzz/corpus/"),
+            "{module} embeds no seed"
+        );
     }
 }
 
@@ -91,7 +106,9 @@ fn the_exr_surface_reads_its_fixtures_from_the_binary() {
     assert!(EXR_SURFACE.contains("include_bytes!"));
     assert_eq!(
         ignored_in("tests/exr_ported_surface.rs"),
-        vec!["tests/exr_ported_surface.rs::the_sniff_route_reaches_the_exr_codec_from_both_entry_points"]
+        vec![
+            "tests/exr_ported_surface.rs::the_sniff_route_reaches_the_exr_codec_from_both_entry_points"
+        ]
     );
 }
 
