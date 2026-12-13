@@ -23,7 +23,10 @@ fn revision(lines: &[(u64, f64)]) -> Vec<u8> {
 fn keys(bytes: &[u8]) -> Vec<(u64, EntityKey)> {
     let p = AcadrustProvider::open(CadSource::Bytes(bytes)).unwrap();
     let layouts = p.layouts().unwrap();
-    let model = layouts.iter().find(|l| l.kind == LayoutKind::Model).unwrap();
+    let model = layouts
+        .iter()
+        .find(|l| l.kind == LayoutKind::Model)
+        .unwrap();
     p.entities(&EntityScope::Layout(model.id))
         .unwrap()
         .collect_all()
