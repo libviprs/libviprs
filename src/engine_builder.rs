@@ -1526,10 +1526,6 @@ fn prepare_resume_state<'a>(
             }
             let cp = crate::engine::cp_for_sink(sink, plan, config, Vec::new(), Vec::new());
             if cp.is_some() {
-                // The engine's CheckpointState is the single checkpoint writer
-                // for this run (issue #277). Arm the sink's durability tracking
-                // so its tile writes are recorded for the checkpoint's
-                // `sync_pending` barrier (issue #273).
                 sink.arm_durability_tracking();
             }
             Ok((std::collections::HashSet::new(), cp))
@@ -1578,10 +1574,6 @@ fn prepare_resume_state<'a>(
             }
             let cp = crate::engine::cp_for_sink(sink, plan, config, completed, levels);
             if cp.is_some() {
-                // The engine's CheckpointState is the single checkpoint writer
-                // for this run (issue #277). Arm the sink's durability tracking
-                // so its tile writes are recorded for the checkpoint's
-                // `sync_pending` barrier (issue #273).
                 sink.arm_durability_tracking();
             }
             Ok((skip, cp))

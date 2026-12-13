@@ -851,18 +851,6 @@ impl TileSink for FsSink {
         if !self.seed_needed() {
             return;
         }
-        self.restore_seed_records(records);
-    }
-}
-
-impl FsSink {
-    fn seed_needed(&self) -> bool {
-        self.dedupe_active()
-            || self.checksums != crate::checksum::ChecksumMode::None
-            || self.manifest_builder.is_some()
-    }
-
-    fn restore_seed_records(&self, records: Vec<crate::seed_log::SeedRecord>) {
         use crate::dedupe::DedupeIndex;
         use std::collections::BTreeMap as Map;
 
@@ -970,6 +958,14 @@ impl FsSink {
             }
             self.lock_leaf(&self.seed_preloaded).insert(r.coord);
         }
+    }
+}
+
+impl FsSink {
+    fn seed_needed(&self) -> bool {
+        self.dedupe_active()
+            || self.checksums != crate::checksum::ChecksumMode::None
+            || self.manifest_builder.is_some()
     }
 
     fn note_dedupe_group(

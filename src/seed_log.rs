@@ -4,8 +4,6 @@ use std::path::{Path, PathBuf};
 use crate::planner::TileCoord;
 use crate::resume::Durability;
 
-pub const SEED_LOG_FILENAME: &str = ".libviprs-job.refs";
-
 const MAGIC: &[u8; 8] = b"LVREFS01";
 const TAG_LEN: usize = 8;
 const FLAG_DIGEST: u8 = 1;
@@ -28,7 +26,7 @@ pub struct SeedRecord {
 }
 
 pub fn seed_log_path(dir: &Path) -> PathBuf {
-    dir.join(SEED_LOG_FILENAME)
+    dir.join(".libviprs-job.refs")
 }
 
 fn tag(bytes: &[u8]) -> [u8; TAG_LEN] {
