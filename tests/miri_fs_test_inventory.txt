@@ -1119,6 +1119,7 @@ annotated   fs-detected  tests/pvec_dwg_pdf_differential.rs::the_pairs_are_real_
 annotated   fs-detected  tests/pvec_dwg_pdf_differential.rs::the_raster_axis_names_its_dpi_threshold_and_the_platforms_it_was_measured_on
 annotated   fs-detected  tests/pvec_dwg_pdf_differential.rs::the_rotated_pair_swaps_the_pdf_extent_and_a_rotation_blind_comparison_would_fail
 annotated   fs-detected  tests/pvec_dwg_spline_structural.rs::no_code_path_turns_a_spline_into_polylines_or_arcs
+annotated   fs-detected  tests/pvec_e33b_instance_model.rs::issue_1843_the_benchmarks_doc_carries_the_table_and_the_verdict
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_a_perturbed_expectation_fails_at_the_compare_stage_naming_the_property
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_a_refusal_the_truth_expects_is_met_and_no_curve_comes_out
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_each_stage_is_named_when_it_is_the_one_that_fails

@@ -213,6 +213,7 @@ fn table() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1843_the_benchmarks_doc_carries_the_table_and_the_verdict() {
     let doc = std::fs::read_to_string(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/pvec-benchmarks.md"),
