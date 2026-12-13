@@ -2961,7 +2961,7 @@ mod tests {
     }
 
     #[test]
-    fn now_rfc3339_has_the_fixed_utc_shape() {
+    fn the_stamp_has_the_fixed_utc_shape() {
         let stamp = now_rfc3339();
         assert_eq!(stamp.len(), 20, "{stamp}");
         assert_eq!(&stamp[10..11], "T");
