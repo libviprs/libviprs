@@ -127,7 +127,7 @@ The key of a DWG entity is scheme byte 1, the window flag and the viewport handl
 
 ### PDF keys (scheme 2)
 
-The key of a PDF path is scheme byte 2, the page number, the first 16 bytes of the SHA-256 of the curve and a counter for identical curves on the page, made by `pvec::identity::pdf_entity_key`. Operator order and object numbers are not in it, so reordering them keeps every id. Moving one path retires its id and allocates a new one, and shifting every coordinate retires all of them.
+The key of a PDF path is scheme byte 2, the page number, the first 16 bytes of the SHA-256 of the curve's canonical bytes (a kind tag from 1 to 9, then the coordinates, knots and weights as little-endian f64 bits with negative zero folded into zero, counts as little-endian u64, and a trimmed or composite curve followed by its basis or segments) and a counter for identical curves on the page, made by `pvec::identity::pdf_entity_key`. Operator order and object numbers are not in it, so reordering them keeps every id. Moving one path retires its id and allocates a new one, and shifting every coordinate retires all of them.
 
 ### Architecture equality
 

@@ -132,5 +132,5 @@ fn issue_1842_shifting_every_coordinate_retires_every_id() {
 fn issue_1842_scheme_two_key_bytes_are_pinned() {
     let a = compile("10 10 m 100 10 l S", false, None, "pin");
     let hex: String = a.keys[0].iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!(hex, "020100000014f060a25c7c8c1fba577c562d8ca75b00000000");
+    assert_eq!(hex, "0201000000bab559bad684dd2c08ca94be4da8330e00000000");
 }

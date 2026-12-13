@@ -337,13 +337,7 @@ impl<'a> PvecConversion<'a> {
     #[must_use]
     pub fn identity(mut self, previous: Option<(Vec<u8>, Vec<u8>)>) -> Self {
         if self.revision.is_none() {
-            self.revision = Some(SourceRevision {
-                source_digest: [0; 32],
-                source_length: 0,
-                producer_params: [0; 32],
-                source_kind: 0,
-                label: String::new(),
-            });
+            self.revision = Some(SourceRevision::new([0; 32], 0, [0; 32], 0, String::new()));
         }
         self.identity = Some(previous);
         self
@@ -351,13 +345,7 @@ impl<'a> PvecConversion<'a> {
 
     #[must_use]
     pub fn source_revision(mut self, label: impl Into<String>) -> Self {
-        self.revision = Some(SourceRevision {
-            source_digest: [0; 32],
-            source_length: 0,
-            producer_params: [0; 32],
-            source_kind: 0,
-            label: label.into(),
-        });
+        self.revision = Some(SourceRevision::new([0; 32], 0, [0; 32], 0, label.into()));
         self
     }
 
