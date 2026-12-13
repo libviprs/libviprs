@@ -111,7 +111,6 @@ fn writer(w: u32, h: u32, spill: &std::path::Path, budget: u64) -> PvecWriter {
     pw
 }
 
-
 fn peak_above_baseline<T>(f: impl FnOnce() -> T) -> (u64, T) {
     let base = LIVE.load(Ordering::Relaxed);
     PEAK.store(base, Ordering::Relaxed);
@@ -185,7 +184,10 @@ fn the_pvec_sink_peak_stays_flat_with_a_spilling_writer_1850() {
         finish_peak >> 20,
         artifact >> 20,
     );
-    assert!(tiles > 0 && artifact > (16 << 20), "the artifact has to be big enough to tell");
+    assert!(
+        tiles > 0 && artifact > (16 << 20),
+        "the artifact has to be big enough to tell"
+    );
     assert!(
         pv_peak <= pm_peak + (12 << 20),
         "pvec engine peak {pv_peak} against pmtiles {pm_peak}"
@@ -194,8 +196,16 @@ fn the_pvec_sink_peak_stays_flat_with_a_spilling_writer_1850() {
         finish_peak <= artifact + (8 << 20),
         "finishing took {finish_peak} bytes on top of what was live, the artifact is {artifact}: a second copy of it is held"
     );
-    assert_eq!(entries(staging.path()), 0, "nothing is left in the staging root");
-    assert_eq!(entries(spill.path()), 0, "nothing is left in the spill root");
+    assert_eq!(
+        entries(staging.path()),
+        0,
+        "nothing is left in the staging root"
+    );
+    assert_eq!(
+        entries(spill.path()),
+        0,
+        "nothing is left in the spill root"
+    );
 }
 
 #[test]
