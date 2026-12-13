@@ -22,14 +22,45 @@ struct Both {
 }
 
 fn both(drawing: &[u8], dir: &Path) -> Both {
-    let _ = (drawing, dir);
+    let pvec_path = dir.join("cell.pvec");
+    let started = Instant::now();
+    let out = PvecConversion::new(CadSource::Bytes(drawing), &pvec_path)
+        .unit(SourceUnit::Meters)
+        .convert()
+        .expect("converts to PVec");
+    let pvec_secs = started.elapsed().as_secs_f64();
+    let pvec_bytes = std::fs::metadata(&out.artifact).expect("artifact").len();
+
+    let pmtiles_path = dir.join("cell.pmtiles");
+    let decoder = AcadrustDecoder::new();
+    let open = decoder
+        .open(CadSource::Bytes(drawing))
+        .expect("opens for the tiler");
+    let started = Instant::now();
+    let (report, _) = build_archive_from_view(
+        open.as_ref(),
+        0,
+        &TilerConfig::default(),
+        &pmtiles_path,
+        "cell",
+    )
+    .expect("tiles");
+    let pmtiles_secs = started.elapsed().as_secs_f64();
     Both {
-        pvec_bytes: 0,
-        pvec_secs: 0.0,
-        pmtiles_bytes: 0,
-        pmtiles_tiles: 0,
-        pmtiles_secs: 0.0,
+        pvec_bytes,
+        pvec_secs,
+        pmtiles_bytes: std::fs::metadata(&pmtiles_path).expect("archive").len(),
+        pmtiles_tiles: report.tiles,
+        pmtiles_secs,
     }
+}
+
+fn cells_to_run() -> Vec<String> {
+    std::env::var("LIBVIPRS_1852_CELLS")
+        .unwrap_or_else(|_| "simple,paper_space".into())
+        .split(',')
+        .map(str::to_owned)
+        .collect()
 }
 
 fn cell(name: &str) -> Vec<u8> {
@@ -54,7 +85,10 @@ fn issue_1852_the_same_cell_converted_twice_gives_the_same_sizes() {
     let drawing = cell("paper_space");
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (x, y) = (both(&drawing, a.path()), both(&drawing, b.path()));
-    assert!(x.pvec_bytes > 0 && x.pmtiles_bytes > 0, "both forms have bytes");
+    assert!(
+        x.pvec_bytes > 0 && x.pmtiles_bytes > 0,
+        "both forms have bytes"
+    );
     assert_eq!(x.pvec_bytes, y.pvec_bytes);
     assert_eq!(x.pmtiles_bytes, y.pmtiles_bytes);
     assert_eq!(x.pmtiles_tiles, y.pmtiles_tiles);
@@ -66,9 +100,9 @@ fn issue_1852_the_same_cell_converted_twice_gives_the_same_sizes() {
 fn sizes() {
     println!("| cell | PVec artifact bytes | PMTiles bytes | PMTiles tiles |");
     println!("|---|---|---|---|");
-    for name in ["simple", "block_heavy", "paper_space", "spline_heavy"] {
+    for name in cells_to_run() {
         let dir = tempfile::tempdir().unwrap();
-        let b = both(&cell(name), dir.path());
+        let b = both(&cell(&name), dir.path());
         println!(
             "| {name} | {} | {} | {} |",
             b.pvec_bytes, b.pmtiles_bytes, b.pmtiles_tiles
@@ -88,12 +122,12 @@ fn timing() {
     );
     println!("| cell | PVec generation (s) | PMTiles generation (s) |");
     println!("|---|---|---|");
-    for name in ["simple", "block_heavy", "paper_space", "spline_heavy"] {
+    for name in cells_to_run() {
         let mut pv = Vec::new();
         let mut pm = Vec::new();
         for _ in 0..3 {
             let dir = tempfile::tempdir().unwrap();
-            let b = both(&cell(name), dir.path());
+            let b = both(&cell(&name), dir.path());
             pv.push(b.pvec_secs);
             pm.push(b.pmtiles_secs);
         }
