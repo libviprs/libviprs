@@ -7,7 +7,7 @@ const JXL: &str = include_str!("../src/jxl.rs");
 const EXR_SURFACE: &str = include_str!("exr_ported_surface.rs");
 const REASONS: &str = include_str!("miri_decoder_ignore_reasons_1861.txt");
 
-const DECODER_MODULES: [&str; 10] = [
+const DECODER_MODULES: [&str; 13] = [
     "src/exr.rs",
     "src/nifti.rs",
     "src/fits.rs",
@@ -18,6 +18,9 @@ const DECODER_MODULES: [&str; 10] = [
     "src/jp2k.rs",
     "src/avif.rs",
     "src/webp.rs",
+    "src/encode_tiff.rs",
+    "src/source.rs",
+    "src/imageio.rs",
 ];
 
 const DECODER_SURFACES: [&str; 5] = [
