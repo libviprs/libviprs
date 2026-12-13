@@ -1,10 +1,3 @@
-//! Issue #1742: an underlay plots its page the way the page clips it. The page's own clip paths cut
-//! strokes, fills, text and pictures, as a form's /BBox cuts what the form paints, and a run of text
-//! a clip goes through keeps the whole characters inside it and says so. Page 004 comes from
-//! tests/fixtures/attachments/generate.py; the other pages are built here. The underlay sits at
-//! (50, 50) mm on an A3 sheet at scale 1, so a page point (x, y) is the sheet point (50 + x, 50 + y)
-//! mm. Needs --features pvec-convert.
-
 #![cfg(feature = "pvec-convert")]
 
 use std::fs;
@@ -66,7 +59,6 @@ struct Plotted {
     ops: Vec<Operation>,
 }
 
-/// Plots page file `page`, already in `dir`, after `set` changed the entity.
 fn plot_dir(dir: &Path, page: &str, set: impl FnOnce(&mut Underlay)) -> Plotted {
     let bytes = drawing(set, page);
     let dest = dir.join("out.pdf");
@@ -93,7 +85,6 @@ fn plot_dir(dir: &Path, page: &str, set: impl FnOnce(&mut Underlay)) -> Plotted 
 
 const P4: &str = "underlay-page-004.pdf";
 
-/// Plots the fixture page 004.
 fn plot4(tag: &str) -> Plotted {
     let dir = scratch(tag);
     let fixtures =
@@ -102,8 +93,6 @@ fn plot4(tag: &str) -> Plotted {
     plot_dir(&dir, P4, |_| {})
 }
 
-/// Plots a 100 x 100 pt page holding `content`. The page has the font F1, a 2 x 2 image Im1, a
-/// shading pattern P1 and a form Fm1 (box 10 10 to 40 40, a red line across at y = 20).
 fn plot_page(tag: &str, content: &str, set: impl FnOnce(&mut Underlay)) -> Plotted {
     let mut doc = Document::with_version("1.5");
     let pages = doc.new_object_id();
@@ -174,7 +163,6 @@ fn nearc(a: [f64; 3], b: [f64; 3]) -> bool {
     a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.02)
 }
 
-/// One painted fill: its colour, its subpaths (points in mm).
 struct Fill {
     colour: [f64; 3],
     subpaths: Vec<Vec<[f64; 2]>>,
@@ -245,7 +233,6 @@ fn has_note(p: &Plotted, n: &str) -> bool {
 
 const CONTENT: &str = "underlay-content-not-drawn page.pdf";
 
-/// The subpaths stroked in `colour`, as points in mm, and whether each was closed.
 fn strokes(ops: &[Operation], colour: [f64; 3]) -> Vec<(Vec<[f64; 2]>, bool)> {
     let (mut now, mut subs, mut out) = ([0.0; 3], Vec::<(Vec<[f64; 2]>, bool)>::new(), Vec::new());
     for o in ops {
@@ -280,7 +267,6 @@ fn strokes(ops: &[Operation], colour: [f64; 3]) -> Vec<(Vec<[f64; 2]>, bool)> {
     out
 }
 
-/// The x extents of the strokes of `colour` whose first point is at height `y` mm, left to right.
 fn spans(ops: &[Operation], colour: [f64; 3], y: f64) -> Vec<[f64; 2]> {
     let mut out: Vec<[f64; 2]> = strokes(ops, colour)
         .iter()
@@ -305,7 +291,6 @@ fn same_spans(got: &[[f64; 2]], want: &[[f64; 2]]) -> bool {
             .all(|(g, w)| near(g[0], w[0]) && near(g[1], w[1]))
 }
 
-/// The boxes of the fills of `colour`.
 fn boxes(ops: &[Operation], colour: [f64; 3]) -> Vec<[f64; 4]> {
     fills(ops)
         .iter()
@@ -318,7 +303,6 @@ fn same_box(got: &[[f64; 4]], want: [f64; 4]) -> bool {
     got.len() == 1 && got[0].iter().zip(want).all(|(g, w)| near(*g, w))
 }
 
-/// Each text shown, with the x of its matrix in mm, left to right.
 fn texts(ops: &[Operation]) -> Vec<(String, f64)> {
     let mut x = 0.0;
     let mut out = Vec::new();
@@ -344,13 +328,11 @@ const RED: [f64; 3] = [1.0, 0.0, 0.0];
 const BLUE: [f64; 3] = [0.0, 0.0, 1.0];
 const GREEN: [f64; 3] = [0.0, 0.6, 0.0];
 
-/// A U shaped clip over the whole width, with a notch from x = 30 to 60 above y = 5.
 const U_CLIP: &str = "0 0 m 100 0 l 100 50 l 60 50 l 60 5 l 30 5 l 30 50 l 0 50 l h W n";
-/// An L shaped clip: 10..40 below y = 65, 10..25 above it.
 const L_CLIP: &str = "10 50 m 40 50 l 40 65 l 25 65 l 25 90 l 10 90 l h W n";
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_rectangular_page_clip_cuts_a_stroke() {
     let p = plot4("rect-stroke");
     let got = spans(&p.ops, RED, 70.0);
@@ -358,7 +340,7 @@ fn n1742b_a_rectangular_page_clip_cuts_a_stroke() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_rectangular_page_clip_cuts_a_fill_and_drops_one_outside_it() {
     let p = plot4("rect-fill");
     let got = boxes(&p.ops, BLUE);
@@ -366,7 +348,7 @@ fn n1742b_a_rectangular_page_clip_cuts_a_fill_and_drops_one_outside_it() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_convex_page_clip_cuts_a_fill() {
     let p = plot4("triangle");
     let got = boxes(&p.ops, [0.8, 0.4, 0.0]);
@@ -375,7 +357,6 @@ fn n1742b_a_convex_page_clip_cuts_a_fill() {
         .into_iter()
         .find(|f| nearc(f.colour, [0.8, 0.4, 0.0]))
         .unwrap();
-    // The slanted sides of the triangle at y = 25: x = 67.5 and 82.5.
     for corner in [[117.5, 75.0], [132.5, 75.0]] {
         assert!(
             f.subpaths[0]
@@ -388,7 +369,7 @@ fn n1742b_a_convex_page_clip_cuts_a_fill() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_non_convex_page_clip_cuts_strokes_exactly() {
     let p = plot4("l-stroke");
     let low = spans(&p.ops, GREEN, 110.0);
@@ -398,7 +379,7 @@ fn n1742b_a_non_convex_page_clip_cuts_strokes_exactly() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_non_convex_page_clip_keeps_a_fill_inside_and_drops_one_in_its_notch() {
     let p = plot4("l-fill");
     let inside = boxes(&p.ops, [1.0, 0.0, 1.0]);
@@ -414,7 +395,7 @@ fn n1742b_a_non_convex_page_clip_keeps_a_fill_inside_and_drops_one_in_its_notch(
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_fill_a_non_convex_page_clip_cuts_is_left_out_and_says_so() {
     let p = plot_page(
         "l-cut",
@@ -423,7 +404,6 @@ fn n1742b_a_fill_a_non_convex_page_clip_cuts_is_left_out_and_says_so() {
     );
     assert!(boxes(&p.ops, BLUE).is_empty(), "{:?}", boxes(&p.ops, BLUE));
     assert!(has_note(&p, CONTENT), "{:?}", p.notes);
-    // The same for one that holds the whole notch, with its corners on the notch's own lines.
     let q = plot_page(
         "notch-held",
         &format!("{U_CLIP} 0 0 1 rg 30 0 30 50 re f"),
@@ -434,7 +414,7 @@ fn n1742b_a_fill_a_non_convex_page_clip_cuts_is_left_out_and_says_so() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_nested_page_clips_intersect_and_end_with_their_q() {
     let p = plot_page(
         "nested",
@@ -453,9 +433,8 @@ fn n1742b_nested_page_clips_intersect_and_end_with_their_q() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_the_clip_rule_decides_whether_a_ring_inside_is_a_hole() {
-    // Two squares wound the same way: a hole under W*, none under W.
     let squares = "10 10 80 80 re 30 30 40 40 re";
     let line = "1 0 0 RG 0 50 m 100 50 l S";
     let odd = plot_page("odd", &format!("{squares} W* n {line}"), |_| {});
@@ -470,7 +449,7 @@ fn n1742b_the_clip_rule_decides_whether_a_ring_inside_is_a_hole() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_an_empty_page_clip_leaves_nothing_and_needs_no_note() {
     let p = plot_page(
         "empty",
@@ -486,14 +465,13 @@ fn n1742b_an_empty_page_clip_leaves_nothing_and_needs_no_note() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_path_inside_its_clip_stays_closed_and_one_on_the_edge_is_kept() {
     let p = plot_page(
         "edge",
         "10 10 80 80 re W n 1 0 0 RG 20 20 30 30 re S 0 0 1 RG 10 10 80 80 re S",
         |_| {},
     );
-    // A square stroked whole comes out as one run that ends where it starts.
     for colour in [RED, BLUE] {
         let got = strokes(&p.ops, colour);
         assert!(got.len() == 1 && got[0].0.len() == 5, "{got:?}");
@@ -502,14 +480,13 @@ fn n1742b_a_path_inside_its_clip_stays_closed_and_one_on_the_edge_is_kept() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_form_box_cuts_the_strokes_and_fills_of_the_form() {
     let p = plot4("form");
     let line = spans(&p.ops, [0.5, 0.0, 0.5], 105.0);
     assert!(same_spans(&line, &[[110.0, 140.0]]), "{line:?}");
     let fill = boxes(&p.ops, [0.4, 0.4, 0.4]);
     assert!(same_box(&fill, [110.0, 120.0, 120.0, 130.0]), "{fill:?}");
-    // The box ends with the form.
     let q = plot_page("form-end", "/Fm1 Do 0 0 1 RG 0 60 m 100 60 l S", |_| {});
     let inside = spans(&q.ops, RED, 70.0);
     assert!(same_spans(&inside, &[[60.0, 90.0]]), "{inside:?}");
@@ -518,10 +495,8 @@ fn n1742b_a_form_box_cuts_the_strokes_and_fills_of_the_form() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_run_a_page_clip_goes_through_keeps_the_whole_characters_inside() {
-    // WWWWiiii at 6 pt from x = 20 is 24 pt long; in the plot font the fourth W ends at 39.4 and
-    // the first i at 40.6, past the clip at 40.
     let p = plot4("run");
     let got = texts(&p.ops);
     assert!(
@@ -536,7 +511,7 @@ fn n1742b_a_run_a_page_clip_goes_through_keeps_the_whole_characters_inside() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_run_that_starts_outside_the_clip_keeps_its_characters_inside() {
     let p = plot_page(
         "run-tail",
@@ -552,7 +527,7 @@ fn n1742b_a_run_that_starts_outside_the_clip_keeps_its_characters_inside() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_run_wholly_inside_or_outside_its_clip_needs_no_note() {
     let p = plot_page(
         "run-quiet",
@@ -565,9 +540,8 @@ fn n1742b_a_run_wholly_inside_or_outside_its_clip_needs_no_note() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_run_over_the_notch_of_a_clip_is_drawn_in_two_pieces() {
-    // Twenty W at 6 pt with the reader's default width: 3 pt a character from x = 20.
     let p = plot_page(
         "run-notch",
         &format!("{U_CLIP} BT /F1 6 Tf 20 20 Td (WWWWWWWWWWWWWWWWWWWW) Tj ET"),
@@ -586,7 +560,7 @@ fn n1742b_a_run_over_the_notch_of_a_clip_is_drawn_in_two_pieces() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_the_entity_clip_cuts_a_run_the_same_way() {
     let p = plot_page("run-entity", "BT /F1 6 Tf 20 30 Td (WWWWiiii) Tj ET", |e| {
         e.set_rectangular_clip(Vector2::new(0.0, 0.0), Vector2::new(40.0, 100.0))
@@ -597,7 +571,6 @@ fn n1742b_the_entity_clip_cuts_a_run_the_same_way() {
         "{got:?}"
     );
     assert!(has_note(&p, CONTENT), "{:?}", p.notes);
-    // Inverted, it keeps what is on the other side.
     let q = plot_page(
         "run-inverted",
         "BT /F1 6 Tf 20 30 Td (WWWWiiii) Tj ET",
@@ -612,7 +585,7 @@ fn n1742b_the_entity_clip_cuts_a_run_the_same_way() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_picture_the_page_clips_away_needs_no_note() {
     let p = plot_page(
         "picture-gone",
@@ -621,7 +594,6 @@ fn n1742b_a_picture_the_page_clips_away_needs_no_note() {
     );
     assert_eq!(pictures(&p.ops), 0);
     assert!(!has_note(&p, CONTENT), "{:?}", p.notes);
-    // One the clip cuts is placed.
     let q = plot_page(
         "picture-cut",
         "0 0 m 100 100 l S q 60 60 10 20 re W n 20 0 0 20 60 60 cm /Im1 Do Q",
@@ -632,7 +604,7 @@ fn n1742b_a_picture_the_page_clips_away_needs_no_note() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_pattern_fill_the_page_clips_away_needs_no_note() {
     let p = plot_page(
         "pattern-gone",
@@ -643,9 +615,8 @@ fn n1742b_a_pattern_fill_the_page_clips_away_needs_no_note() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_clipping_against_a_huge_path_stops_at_its_budget_and_says_so() {
-    // A clip of 20,000 corners and 3,000 strokes across it: more work than one underlay gets.
     let mut content = String::new();
     for i in 0..20_000 {
         let a = f64::from(i) / 20_000.0 * std::f64::consts::TAU;
@@ -665,7 +636,6 @@ fn n1742b_clipping_against_a_huge_path_stops_at_its_budget_and_says_so() {
     let drawn = strokes(&p.ops, RED).len();
     assert!(drawn > 0 && drawn < 3_000, "{drawn}");
     assert!(has_note(&p, CONTENT), "{:?}", p.notes);
-    // Nothing is drawn past the clip to make up for it.
     assert!(
         strokes(&p.ops, RED)
             .iter()
@@ -674,7 +644,6 @@ fn n1742b_clipping_against_a_huge_path_stops_at_its_budget_and_says_so() {
     );
 }
 
-/// The matrix of each picture placed, as its width, height and lower left corner in mm.
 fn placed(ops: &[Operation]) -> Vec<[f64; 4]> {
     let mut cm = [0.0; 4];
     let mut out = Vec::new();
@@ -688,7 +657,6 @@ fn placed(ops: &[Operation]) -> Vec<[f64; 4]> {
     out
 }
 
-/// Nothing is stroked or filled.
 fn no_linework(ops: &[Operation]) -> bool {
     !ops.iter().any(|o| {
         matches!(
@@ -699,7 +667,7 @@ fn no_linework(ops: &[Operation]) -> bool {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_sheet_that_holds_only_an_underlay_picture_plots_it() {
     let p = plot_page("only-picture", "20 0 0 20 60 60 cm /Im1 Do", |_| {});
     let got = placed(&p.ops);
@@ -716,7 +684,7 @@ fn n1742b_a_sheet_that_holds_only_an_underlay_picture_plots_it() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_sheet_that_holds_only_an_image_plots_it() {
     let dir = scratch("only-image");
     image::RgbImage::from_pixel(4, 4, image::Rgb([200, 0, 0]))
@@ -773,8 +741,6 @@ fn n1742b_a_sheet_that_holds_only_an_image_plots_it() {
     assert!(no_linework(&ops), "{ops:?}");
 }
 
-/// Plots a 100 x 100 pt page that invokes a form with the box `bbox` holding `form`, after `page`
-/// has run. Form and page share the font F1 and the 2 x 2 image Im1.
 fn plot_form(tag: &str, bbox: [i64; 4], form: &str, page: &str) -> Plotted {
     let mut doc = Document::with_version("1.5");
     let pages = doc.new_object_id();
@@ -825,7 +791,6 @@ fn plot_form(tag: &str, bbox: [i64; 4], form: &str, page: &str) -> Plotted {
     plot_dir(&dir, "page.pdf", |_| {})
 }
 
-/// The share of the pixels of the plot's pictures that show, from their soft masks.
 fn shown(tag: &str) -> f64 {
     let path = std::env::temp_dir()
         .join(format!("libviprs-1742b-{tag}-{}", std::process::id()))
@@ -843,7 +808,6 @@ fn shown(tag: &str) -> f64 {
         {
             continue;
         }
-        // A soft mask is an image too, and is counted through the picture that names it.
         if image
             .dict
             .get(b"ColorSpace")
@@ -872,9 +836,8 @@ fn shown(tag: &str) -> f64 {
 const CUT_BOX: [i64; 4] = [10, 10, 40, 40];
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_form_box_cuts_the_text_of_the_form() {
-    // Wholly inside, and wholly outside.
     let p = plot_form(
         "form-text",
         CUT_BOX,
@@ -884,7 +847,6 @@ fn n1742b_a_form_box_cuts_the_text_of_the_form() {
     let got: Vec<String> = texts(&p.ops).into_iter().map(|t| t.0).collect();
     assert_eq!(got, ["in", "after"]);
     assert!(!has_note(&p, CONTENT), "{:?}", p.notes);
-    // Across its right edge: the whole characters inside, and the note.
     let q = plot_form(
         "form-text-cut",
         CUT_BOX,
@@ -900,10 +862,9 @@ fn n1742b_a_form_box_cuts_the_text_of_the_form() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_form_box_cuts_the_pictures_of_the_form() {
     const LINE: &str = "0 0 m 100 100 l S";
-    // Wholly outside.
     let p = plot_form(
         "form-picture-gone",
         CUT_BOX,
@@ -912,7 +873,6 @@ fn n1742b_a_form_box_cuts_the_pictures_of_the_form() {
     );
     assert_eq!(pictures(&p.ops), 0);
     assert!(!has_note(&p, CONTENT), "{:?}", p.notes);
-    // Wholly inside.
     let q = plot_form(
         "form-picture-whole",
         CUT_BOX,
@@ -921,7 +881,6 @@ fn n1742b_a_form_box_cuts_the_pictures_of_the_form() {
     );
     assert_eq!(pictures(&q.ops), 1, "{:?}", q.notes);
     assert!((shown("form-picture-whole") - 1.0).abs() < 0.01);
-    // A quarter of it inside the box.
     let r = plot_form(
         "form-picture-cut",
         CUT_BOX,
@@ -932,7 +891,6 @@ fn n1742b_a_form_box_cuts_the_pictures_of_the_form() {
     let share = shown("form-picture-cut");
     assert!((share - 0.25).abs() < 0.05, "{share}");
     assert!(!has_note(&r, CONTENT), "{:?}", r.notes);
-    // The box ends with the form.
     let s = plot_form(
         "form-picture-after",
         CUT_BOX,
@@ -944,7 +902,7 @@ fn n1742b_a_form_box_cuts_the_pictures_of_the_form() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn n1742b_a_page_that_clips_to_the_shapes_of_its_text_says_so() {
     for mode in [4, 5, 6, 7] {
         let p = plot_page(
@@ -954,7 +912,6 @@ fn n1742b_a_page_that_clips_to_the_shapes_of_its_text_says_so() {
         );
         assert!(has_note(&p, CONTENT), "{mode}: {:?}", p.notes);
     }
-    // The clip ends with its Q.
     let q = plot_page(
         "glyph-clip-over",
         "q BT 7 Tr /F1 20 Tf 10 10 Td (A) Tj ET Q 0 0 1 rg 20 20 30 30 re f",
@@ -964,7 +921,7 @@ fn n1742b_a_page_that_clips_to_the_shapes_of_its_text_says_so() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn i1844_a_text_clip_over_only_text_says_so() {
     let p = plot_page(
         "i1844-clip-text",
@@ -975,7 +932,7 @@ fn i1844_a_text_clip_over_only_text_says_so() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn i1844_a_text_clip_over_only_a_picture_says_so() {
     let p = plot_page(
         "i1844-clip-picture",
@@ -986,7 +943,7 @@ fn i1844_a_text_clip_over_only_a_picture_says_so() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn i1844_text_and_pictures_outside_a_text_clip_need_no_note() {
     let p = plot_page(
         "i1844-clip-outside",
