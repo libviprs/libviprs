@@ -50,8 +50,10 @@ fn record(dest: &Path) -> Option<SourceRevision> {
 /// A DXF with one line from the origin to (10, `y`): two of them differ in one digit.
 fn dxf(y: f64) -> Vec<u8> {
     let mut doc = CadDocument::new();
-    doc.add_entity(EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 10.0, y, 0.0)))
-        .unwrap();
+    doc.add_entity(EntityType::Line(Line::from_coords(
+        0.0, 0.0, 0.0, 10.0, y, 0.0,
+    )))
+    .unwrap();
     DxfWriter::new(&doc).write_to_vec().unwrap()
 }
 
@@ -80,9 +82,15 @@ fn issue_1833_a_dwg_conversion_names_the_bytes_it_read_and_the_same_on_a_second_
     let path = dwg_path();
     let bytes = fs::read(&path).unwrap();
     let (a, b, c) = (dir.join("a.pvec"), dir.join("b.pvec"), dir.join("c.pvec"));
-    convert(CadSource::Path(&path), &a, |c| c.source_revision("")).convert().unwrap();
-    convert(CadSource::Path(&path), &b, |c| c.source_revision("")).convert().unwrap();
-    convert(CadSource::Bytes(&bytes), &c, |c| c.source_revision("")).convert().unwrap();
+    convert(CadSource::Path(&path), &a, |c| c.source_revision(""))
+        .convert()
+        .unwrap();
+    convert(CadSource::Path(&path), &b, |c| c.source_revision(""))
+        .convert()
+        .unwrap();
+    convert(CadSource::Bytes(&bytes), &c, |c| c.source_revision(""))
+        .convert()
+        .unwrap();
 
     let r = record(&a).expect("the artifact carries the record");
     assert_eq!(r.source_digest, sha(&bytes), "SHA-256 of the file as read");
@@ -90,9 +98,21 @@ fn issue_1833_a_dwg_conversion_names_the_bytes_it_read_and_the_same_on_a_second_
     assert_eq!(r.source_kind, 1, "a DWG, as in the provenance stream");
     assert_eq!(r.label, "", "no path leaks into the record");
     assert_ne!(r.producer_params, [0u8; 32]);
-    assert_eq!(record(&b), Some(r.clone()), "the same source and settings, the same record");
-    assert_eq!(record(&c), Some(r), "a path and the same bytes give one record");
-    assert_eq!(fs::read(&a).unwrap(), fs::read(&b).unwrap(), "and the same artifact");
+    assert_eq!(
+        record(&b),
+        Some(r.clone()),
+        "the same source and settings, the same record"
+    );
+    assert_eq!(
+        record(&c),
+        Some(r),
+        "a path and the same bytes give one record"
+    );
+    assert_eq!(
+        fs::read(&a).unwrap(),
+        fs::read(&b).unwrap(),
+        "and the same artifact"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -102,11 +122,18 @@ fn issue_1833_the_label_is_the_callers_and_nothing_else_moves() {
     let dir = scratch("label");
     let path = dwg_path();
     let (a, b) = (dir.join("a.pvec"), dir.join("b.pvec"));
-    convert(CadSource::Path(&path), &a, |c| c.source_revision("")).convert().unwrap();
-    convert(CadSource::Path(&path), &b, |c| c.source_revision("plan-17")).convert().unwrap();
+    convert(CadSource::Path(&path), &a, |c| c.source_revision(""))
+        .convert()
+        .unwrap();
+    convert(CadSource::Path(&path), &b, |c| c.source_revision("plan-17"))
+        .convert()
+        .unwrap();
     let (ra, rb) = (record(&a).unwrap(), record(&b).unwrap());
     assert_eq!(rb.label, "plan-17");
-    assert_eq!((ra.source_digest, ra.producer_params), (rb.source_digest, rb.producer_params));
+    assert_eq!(
+        (ra.source_digest, ra.producer_params),
+        (rb.source_digest, rb.producer_params)
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -119,15 +146,35 @@ fn issue_1833_one_byte_of_the_source_or_one_setting_changes_the_record() {
     let diff = one.iter().zip(&two).filter(|(a, b)| a != b).count();
     assert!(diff >= 1, "the two drawings differ");
     let p = |n: &str| dir.join(format!("{n}.pvec"));
-    convert(CadSource::Bytes(&one), &p("base"), |c| c.source_revision("")).convert().unwrap();
-    convert(CadSource::Bytes(&two), &p("bytes"), |c| c.source_revision("")).convert().unwrap();
-    convert(CadSource::Bytes(&one), &p("unit"), |c| c.unit(SourceUnit::Millimeters).source_revision(""))
-        .convert()
-        .unwrap();
-    let (base, bytes, unit) = (record(&p("base")).unwrap(), record(&p("bytes")).unwrap(), record(&p("unit")).unwrap());
+    convert(CadSource::Bytes(&one), &p("base"), |c| {
+        c.source_revision("")
+    })
+    .convert()
+    .unwrap();
+    convert(CadSource::Bytes(&two), &p("bytes"), |c| {
+        c.source_revision("")
+    })
+    .convert()
+    .unwrap();
+    convert(CadSource::Bytes(&one), &p("unit"), |c| {
+        c.unit(SourceUnit::Millimeters).source_revision("")
+    })
+    .convert()
+    .unwrap();
+    let (base, bytes, unit) = (
+        record(&p("base")).unwrap(),
+        record(&p("bytes")).unwrap(),
+        record(&p("unit")).unwrap(),
+    );
     assert_ne!(base.source_digest, bytes.source_digest);
-    assert_eq!(base.producer_params, bytes.producer_params, "the settings did not change");
-    assert_eq!(base.source_digest, unit.source_digest, "the source did not change");
+    assert_eq!(
+        base.producer_params, bytes.producer_params,
+        "the settings did not change"
+    );
+    assert_eq!(
+        base.source_digest, unit.source_digest,
+        "the source did not change"
+    );
     assert_ne!(base.producer_params, unit.producer_params);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -151,10 +198,21 @@ fn issue_1833_a_changed_xref_is_a_changed_artifact_identity() {
         c.convert_with::<Mock>().unwrap();
         record(&dest).unwrap()
     };
-    let (none, a, a2, b) = (run("none", None), run("a", Some(b"wing-a")), run("a2", Some(b"wing-a")), run("b", Some(b"wing-b")));
+    let (none, a, a2, b) = (
+        run("none", None),
+        run("a", Some(b"wing-a")),
+        run("a2", Some(b"wing-a")),
+        run("b", Some(b"wing-b")),
+    );
     assert_eq!(a, a2);
-    assert_eq!(a.source_digest, b.source_digest, "the host is the same revision");
-    assert_ne!(a.producer_params, b.producer_params, "the xref moved the parameters");
+    assert_eq!(
+        a.source_digest, b.source_digest,
+        "the host is the same revision"
+    );
+    assert_ne!(
+        a.producer_params, b.producer_params,
+        "the xref moved the parameters"
+    );
     assert_ne!(none.producer_params, a.producer_params);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -165,13 +223,36 @@ fn issue_1833_without_the_option_the_artifact_is_what_it_was() {
     let dir = scratch("off");
     let path = dwg_path();
     let (plain, with) = (dir.join("plain.pvec"), dir.join("with.pvec"));
-    convert(CadSource::Path(&path), &plain, |c| c).convert().unwrap();
-    convert(CadSource::Path(&path), &with, |c| c.source_revision("")).convert().unwrap();
+    convert(CadSource::Path(&path), &plain, |c| c)
+        .convert()
+        .unwrap();
+    convert(CadSource::Path(&path), &with, |c| c.source_revision(""))
+        .convert()
+        .unwrap();
     assert!(record(&plain).is_none(), "no record unless asked for");
-    let (p, w) = (open_published(&plain).unwrap(), open_published(&with).unwrap());
-    assert_eq!(p.entities().unwrap(), w.entities().unwrap(), "the geometry is the same");
-    assert!(!p.descriptor().unwrap().capabilities.iter().any(|c| c.get() == 29));
-    assert!(w.descriptor().unwrap().capabilities.iter().any(|c| c.get() == 29));
+    let (p, w) = (
+        open_published(&plain).unwrap(),
+        open_published(&with).unwrap(),
+    );
+    assert_eq!(
+        p.entities().unwrap(),
+        w.entities().unwrap(),
+        "the geometry is the same"
+    );
+    assert!(
+        !p.descriptor()
+            .unwrap()
+            .capabilities
+            .iter()
+            .any(|c| c.get() == 29)
+    );
+    assert!(
+        w.descriptor()
+            .unwrap()
+            .capabilities
+            .iter()
+            .any(|c| c.get() == 29)
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -221,8 +302,14 @@ fn issue_1833_a_pdf_page_names_its_bytes_and_a_changed_setting_moves_only_the_pa
     let dir = scratch("pdf");
     let bytes = pdf();
     let p = |n: &str| dir.join(format!("{n}.pvec"));
-    PdfConversion::new(CadSource::Bytes(&bytes), &p("a")).source_revision("").convert().unwrap();
-    PdfConversion::new(CadSource::Bytes(&bytes), &p("b")).source_revision("").convert().unwrap();
+    PdfConversion::new(CadSource::Bytes(&bytes), &p("a"))
+        .source_revision("")
+        .convert()
+        .unwrap();
+    PdfConversion::new(CadSource::Bytes(&bytes), &p("b"))
+        .source_revision("")
+        .convert()
+        .unwrap();
     let mut options = PdfImageOptions::default();
     options.tile_edge = 512;
     PdfConversion::new(CadSource::Bytes(&bytes), &p("c"))
@@ -230,7 +317,11 @@ fn issue_1833_a_pdf_page_names_its_bytes_and_a_changed_setting_moves_only_the_pa
         .source_revision("")
         .convert()
         .unwrap();
-    let (a, b, c) = (record(&p("a")).unwrap(), record(&p("b")).unwrap(), record(&p("c")).unwrap());
+    let (a, b, c) = (
+        record(&p("a")).unwrap(),
+        record(&p("b")).unwrap(),
+        record(&p("c")).unwrap(),
+    );
     assert_eq!(a.source_digest, sha(&bytes));
     assert_eq!(a.source_length, bytes.len() as u64);
     assert_eq!(a.source_kind, 3, "a PDF");
@@ -241,9 +332,15 @@ fn issue_1833_a_pdf_page_names_its_bytes_and_a_changed_setting_moves_only_the_pa
     *changed.last_mut().unwrap() ^= 1;
     let mut other = bytes.clone();
     other.push(b'\n');
-    PdfConversion::new(CadSource::Bytes(&other), &p("d")).source_revision("").convert().unwrap();
+    PdfConversion::new(CadSource::Bytes(&other), &p("d"))
+        .source_revision("")
+        .convert()
+        .unwrap();
     let d = record(&p("d")).unwrap();
-    assert_ne!(a.source_digest, d.source_digest, "a byte after the end is still a different revision");
+    assert_ne!(
+        a.source_digest, d.source_digest,
+        "a byte after the end is still a different revision"
+    );
     assert_eq!(a.producer_params, d.producer_params);
     let _ = changed;
     let _ = fs::remove_dir_all(&dir);
@@ -283,7 +380,10 @@ impl DwgProvider for Mock {
         DRAWINGS
             .with(|d| d.borrow().get(b).cloned())
             .map(Mock)
-            .ok_or_else(|| ProviderError::Open { provider: "mock-1833", detail: "no drawing".into() })
+            .ok_or_else(|| ProviderError::Open {
+                provider: "mock-1833",
+                detail: "no drawing".into(),
+            })
     }
     fn name(&self) -> &'static str {
         "mock-1833"
@@ -325,7 +425,11 @@ impl DwgProvider for Mock {
 }
 
 fn layer(name: &str) -> LayerState {
-    LayerState { name: name.into(), plottable: true, ..LayerState::default() }
+    LayerState {
+        name: name.into(),
+        plottable: true,
+        ..LayerState::default()
+    }
 }
 
 fn stub(handle: u64, class: &str, layer: &str) -> ProvenanceStub {
@@ -340,7 +444,10 @@ fn stub(handle: u64, class: &str, layer: &str) -> ProvenanceStub {
 fn line(handle: u64, layer: &str, a: [f64; 2], b: [f64; 2]) -> RawEntity {
     RawEntity {
         style: EntityStyle::absent(),
-        geometry: RawGeometry::Line { start: [a[0], a[1], 0.0], end: [b[0], b[1], 0.0] },
+        geometry: RawGeometry::Line {
+            start: [a[0], a[1], 0.0],
+            end: [b[0], b[1], 0.0],
+        },
         provenance: stub(handle, "LINE", layer),
     }
 }

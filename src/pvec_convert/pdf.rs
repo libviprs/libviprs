@@ -553,7 +553,7 @@ impl<'a> PdfConversion<'a> {
                 "page={}\nlimits={:?}\nimages={:?}\n",
                 self.page, self.limits, self.images
             );
-            r.producer_params = sha2::Digest::digest(text.as_bytes()).into();
+            r.producer_params = <sha2::Sha256 as sha2::Digest>::digest(text.as_bytes()).into();
             open.source_revision(&r).map_err(PdfConvertError::Write)?;
         }
         let artifact = open.finish().map_err(PdfConvertError::Write)?;

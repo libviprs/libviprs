@@ -5198,6 +5198,7 @@ fn consume(
 
 /// The capability gate: which capabilities pass, whether only exact entities do, and what happens
 /// to the rest. The three vary together per profile.
+#[derive(Debug)]
 struct Gate {
     name: &'static str,
     allowed: BTreeSet<CapabilityId>,
