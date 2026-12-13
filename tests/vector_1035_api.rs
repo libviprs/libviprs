@@ -1,9 +1,3 @@
-//! The public Rust surface of the vector path (issue #1035): list views, convert
-//! one, report without writing, inspect and validate an archive.
-//!
-//! Every drawing here is built out of a loop or read by the default acadrust provider, so none of
-//! this needs a native library (the ACadSharp cell moved out with that provider, #1826).
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,10 +11,8 @@ use libviprs::vector::convert::{
 };
 use libviprs::vector::tiler::{TilerConfig, TilerError, build_archive_from_view};
 
-/// A drawing with a model space view, a layout, and `rungs` lines in the model.
 struct Ladder {
     rungs: u32,
-    /// How long `decode` waits before emitting, to give a deadline something to pass.
     stall: Duration,
 }
 
@@ -70,7 +62,6 @@ impl CadDrawing for Ladder {
     }
 }
 
-/// A drawing whose only view is a layout.
 struct PaperOnly;
 
 impl CadDrawing for PaperOnly {
@@ -94,7 +85,6 @@ impl CadDrawing for PaperOnly {
     }
 }
 
-/// A drawing whose decoder fails part way through.
 struct Broken;
 
 impl CadDrawing for Broken {
@@ -132,10 +122,6 @@ fn converted(dir: &Path, rungs: u32) -> PathBuf {
     convert(&Ladder::new(rungs), &ViewSelector::Model, &dest, &opts(4)).unwrap();
     dest
 }
-
-// ---------------------------------------------------------------------------
-// Views
-// ---------------------------------------------------------------------------
 
 #[test]
 fn views_are_listed_in_the_drawings_order() {
@@ -220,10 +206,6 @@ fn a_layout_is_refused_with_the_tilers_reason() {
     assert!(!dest.exists());
 }
 
-// ---------------------------------------------------------------------------
-// Convert, and the engine it shares
-// ---------------------------------------------------------------------------
-
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_conversion_is_a_valid_archive_that_inspect_describes() {
@@ -289,8 +271,6 @@ fn the_conversion_says_what_it_wrote() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_library_call_and_the_function_the_command_line_drives_are_one_engine() {
-    // The CLI calls `convert`. This pins `convert` to the tiler's own entry
-    // point byte for byte, so the two cannot drift into separate behaviours.
     let dir = tempfile::tempdir().unwrap();
     let a = dir.path().join("a.pmtiles");
     let b = dir.path().join("b.pmtiles");
@@ -299,10 +279,6 @@ fn the_library_call_and_the_function_the_command_line_drives_are_one_engine() {
     build_archive_from_view(&d, 0, &TilerConfig::default().with_max_zoom(5), &b, "Model").unwrap();
     assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
 }
-
-// ---------------------------------------------------------------------------
-// Atomic output: temp, fsync, rename, and nothing left behind
-// ---------------------------------------------------------------------------
 
 #[test]
 #[cfg_attr(miri, ignore)]
@@ -409,10 +385,6 @@ fn a_failed_conversion_leaves_an_existing_destination_untouched() {
     assert_eq!(names(dir.path()), vec!["out.pmtiles"]);
 }
 
-// ---------------------------------------------------------------------------
-// Report
-// ---------------------------------------------------------------------------
-
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_report_writes_nothing_and_agrees_with_a_conversion() {
@@ -456,10 +428,6 @@ fn a_conversion_serialises_for_a_machine_reader() {
     assert!(j["destination"].is_null());
 }
 
-// ---------------------------------------------------------------------------
-// Validate and inspect on files that are not what they should be
-// ---------------------------------------------------------------------------
-
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_file_that_is_not_an_archive_is_a_finding_not_an_error() {
@@ -502,7 +470,7 @@ fn a_raster_archive_is_not_a_vector_archive() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("raster.pmtiles");
     let mut w = Writer::create(&p, WriterOptions::default().with_tile_type(TileType::Png)).unwrap();
-    w.add_tile(0, 0, 0, b"\x89PNG not really", [1u8; 32])
+    w.add_tile_with_hash(0, 0, 0, b"\x89PNG not really", [1u8; 32])
         .unwrap();
     w.finish().unwrap();
     assert!(matches!(inspect(&p).unwrap_err(), ConvertError::Archive(_)));
@@ -511,10 +479,6 @@ fn a_raster_archive_is_not_a_vector_archive() {
         "MVT is what makes it a vector archive"
     );
 }
-
-// ---------------------------------------------------------------------------
-// Providers
-// ---------------------------------------------------------------------------
 
 #[cfg(not(feature = "dwg-acadrust"))]
 #[test]
@@ -545,9 +509,6 @@ fn a_real_dwg_converts_through_the_default_decoder_with_no_native_library() {
     assert!(check(&dest).unwrap().is_valid());
 }
 
-/// The provider note is what a deployer reads to know the library builds and
-/// converts without the DWG reader, so a test holds it to naming the feature,
-/// the error a build without it returns and the entry points that still work.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_provider_note_names_the_feature_and_the_error() {
