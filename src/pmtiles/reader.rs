@@ -46,13 +46,13 @@ struct Slot {
 }
 
 impl Reader<FileRangeReader> {
-    pub fn try_open(path: impl AsRef<Path>) -> Result<Self, PmTilesError> {
-        Self::try_new(FileRangeReader::try_open(path)?)
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, PmTilesError> {
+        Self::new(FileRangeReader::open(path)?)
     }
 }
 
 impl<R: RangeReader> Reader<R> {
-    pub fn try_new(source: R) -> Result<Self, PmTilesError> {
+    pub fn new(source: R) -> Result<Self, PmTilesError> {
         let archive_size = source.size()?;
         if let Some(size) = archive_size
             && size < HEADER_BYTES as u64
@@ -63,7 +63,7 @@ impl<R: RangeReader> Reader<R> {
             });
         }
 
-        let header = Header::try_decode(&source.read_range(0, HEADER_BYTES)?)?;
+        let header = Header::decode(&source.read_range(0, HEADER_BYTES)?)?;
 
         for (name, offset, length) in [
             ("root directory", header.root_offset, header.root_length),
@@ -357,7 +357,7 @@ impl<R: RangeReader> Reader<R> {
     }
 
     fn load_metadata(&self) -> Result<Metadata, PmTilesError> {
-        Metadata::try_from_json(&self.metadata_json()?)
+        Metadata::from_json(&self.metadata_json()?)
     }
 
     pub(crate) fn metadata_json(&self) -> Result<Vec<u8>, PmTilesError> {
@@ -609,7 +609,7 @@ mod tests {
 
         for knows_its_size in [true, false] {
             let reader =
-                Reader::try_new(Sized(bytes.clone(), knows_its_size)).expect("the archive opens");
+                Reader::new(Sized(bytes.clone(), knows_its_size)).expect("the archive opens");
             assert_eq!(reader.archive_size().is_some(), knows_its_size);
             assert_eq!(
                 reader.get_tile(0, 0, 0).expect("a lookup").as_deref(),
@@ -629,7 +629,7 @@ mod tests {
         let mut bytes = archive(&entries, b"TILE");
         bytes[64..72].copy_from_slice(&2u64.to_le_bytes());
 
-        let reader = Reader::try_new(Sized(bytes, false)).expect("the archive opens");
+        let reader = Reader::new(Sized(bytes, false)).expect("the archive opens");
         assert!(matches!(
             reader.get_tile(0, 0, 0),
             Err(PmTilesError::EntryOutOfBounds { .. })
@@ -648,7 +648,7 @@ mod tests {
             length: 4,
             run_length: 1,
         }];
-        let reader = Reader::try_new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
+        let reader = Reader::new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
 
         for offset in 0..(MAX_CACHED_LEAVES as u64 + 2) {
             reader.remember_leaf(at(offset), Arc::new(Vec::new()));
@@ -671,7 +671,7 @@ mod tests {
             length: 4,
             run_length: 1,
         }];
-        let reader = Reader::try_new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
+        let reader = Reader::new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
 
         let short = Arc::new(vec![Entry::default(); 1]);
         let long = Arc::new(vec![Entry::default(); 2]);
@@ -702,7 +702,7 @@ mod tests {
             length: 4,
             run_length: 1,
         }];
-        let reader = Reader::try_new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
+        let reader = Reader::new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
 
         let big = MAX_CACHED_LEAF_ENTRIES * 2 / 5;
         let leaf = || Arc::new(vec![Entry::default(); big]);
@@ -737,7 +737,7 @@ mod tests {
             held_entries(&reader)
         );
 
-        let fresh = Reader::try_new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
+        let fresh = Reader::new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
         for offset in 0..MAX_CACHED_LEAVES as u64 {
             fresh.remember_leaf(at(offset), Arc::new(vec![Entry::default(); 4096]));
         }
@@ -760,7 +760,7 @@ mod tests {
             length: 4,
             run_length: 1,
         }];
-        let reader = Reader::try_new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
+        let reader = Reader::new(Sized(archive(&entries, b"TILE"), true)).expect("opens");
 
         for offset in 0..MAX_CACHED_LEAVES as u64 {
             reader.remember_leaf(at(offset), Arc::new(Vec::new()));
@@ -782,8 +782,7 @@ mod tests {
             length: 4,
             run_length: 1,
         }];
-        let reader =
-            Arc::new(Reader::try_new(Sized(archive(&entries, b"TILE"), true)).expect("opens"));
+        let reader = Arc::new(Reader::new(Sized(archive(&entries, b"TILE"), true)).expect("opens"));
         reader.remember_leaf(at(0), Arc::new(Vec::new()));
 
         let held = reader.read_leaves();

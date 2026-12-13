@@ -276,8 +276,7 @@ impl PmTilesSinkBuilder {
                 plan.layout
             )));
         }
-        let tile_type =
-            TileType::try_from_tile_format(self.tile_format).map_err(SinkError::PmTiles)?;
+        let tile_type = TileType::from_tile_format(self.tile_format).map_err(SinkError::PmTiles)?;
 
         let mut options = self.options.unwrap_or_default();
         options.tile_type = tile_type;
@@ -334,7 +333,7 @@ impl TileSink for PmTilesSink {
         let digest = content_digest_for(strategy, &bytes).1;
 
         self.with_writer(tile.raster.format(), |writer| {
-            writer.add_tile(z, x, y, &bytes, digest)
+            writer.add_tile_with_hash(z, x, y, &bytes, digest)
         })
     }
 
@@ -610,7 +609,7 @@ mod tests {
             )
             .expect("the run succeeds");
             let bytes = std::fs::read(&out).expect("the archive is readable");
-            let header = Header::try_decode(&bytes[..HEADER_BYTES]).expect("a v3 header");
+            let header = Header::decode(&bytes[..HEADER_BYTES]).expect("a v3 header");
             let start = header.metadata_offset as usize;
             let end = start + header.metadata_length as usize;
             let raw = header

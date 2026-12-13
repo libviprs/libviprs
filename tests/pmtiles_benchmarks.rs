@@ -1,71 +1,3 @@
-//! PMTiles against the directory backend, measured (issue #993).
-//!
-//! Generation and reads, both backends, one clock and one memory basis, with
-//! the result exported as the JSON the libviprs.org benchmark page reads.
-//!
-//! # Why this is `#[ignore]`d tests and not `criterion`
-//!
-//! This crate has no `benches/` and no `criterion`, and issue #993 asks for a
-//! documented reason before it gains one. The reason not to is that criterion
-//! measures the wrong thing here. Its model is "call this function many times,
-//! report the distribution", which is right for a pure function and wrong for
-//! a pyramid run: the interesting numbers are peak RSS, output size and
-//! filesystem-entry count, all of which are properties of one run rather than
-//! of a sample of many, and the cold read numbers want a cache that repeated
-//! iterations destroy by construction. So this reuses the `#[ignore]`
-//! wall-clock convention `src/colour.rs` already uses and the
-//! [`MemoryTracker`](libviprs::MemoryTracker) the engine already reports
-//! through `EngineResult::peak_memory_bytes`.
-//!
-//! # Every measurement is a fresh process
-//!
-//! Peak RSS is a high-water mark the kernel never lowers on its own, so two
-//! backends measured in one process hand the second one the first one's peak.
-//! libviprs-bench learned this the expensive way (its issue #153 and its
-//! `tests/rss_isolation.rs`), and the fix there is the fix here: the parent
-//! test re-executes **this test binary** once per cell, and a cell reports its
-//! own process's numbers. Inside a cell, the read phase additionally resets the
-//! high-water mark through `/proc/self/clear_refs`, so generation's peak does
-//! not become the read scenario's floor.
-//!
-//! On a platform with no `/proc`, both mechanisms are unavailable and every
-//! `peak_rss_mb` is `null`, along with the two ratios computed from it. That is
-//! a column the platform cannot fill, not a number invented to fill it, and it
-//! is why the published figures come from the Linux container. It used to be
-//! `0.0`, which was worse than useless on `resource_cost`, where zero is the
-//! best possible score and a failed measurement therefore published a record.
-//!
-//! # Running it
-//!
-//! ```text
-//! cargo test --release --test pmtiles_benchmarks -- --ignored --nocapture
-//! LIBVIPRS_BENCH_PROFILE=large LIBVIPRS_BENCH_JSON=/tmp/pmtiles.json \
-//!   cargo test --release --test pmtiles_benchmarks -- --ignored --nocapture
-//! ```
-//!
-//! `docs/pmtiles-benchmarks.md` has the full procedure and what each column
-//! means.
-//!
-//! # What issue #1021 changed here
-//!
-//! #1021 is a measurement issue and says so, so nothing on the read path moved
-//! and nothing here is an optimisation. Four things changed about what gets
-//! measured:
-//!
-//! * A **brink cell**, whose root stops fourteen entries under the largest
-//!   flat root the writer emits. The other cells sit at 93, 1373, 5469 and 6
-//!   root entries, so the sweep bracketed the worst case without touching it
-//!   and the published peak was a line fitted through three points.
-//! * The cold row is **split** into the six phases a cold open is made of, and
-//!   published next to the combined row rather than instead of it. The phases
-//!   have to add up, which is what stops the split being six numbers about
-//!   some other piece of work.
-//! * `read_concurrent` became a **curve**, one row at each of 1, 2, 4 and 8
-//!   threads, with T=1 as the control. One thread count cannot say whether a
-//!   slow row is contention or per-lookup cost.
-//! * The envelope carries **provenance**, because the numbers this issue is
-//!   correcting were published with no host attached at all.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -81,98 +13,27 @@ mod bench;
 
 use bench::{Measurement, Profile, Splitmix};
 
-/// Environment variable a child cell reads to learn what to measure.
 const CELL_VAR: &str = "LIBVIPRS_BENCH_CELL";
 
-/// Prefix a child puts on the lines it wants the parent to reprint.
-///
-/// A child's stdout goes nowhere unless it fails, so anything it says about
-/// the pyramid it just built is lost. This is the one line per cell worth
-/// keeping: what shape the archive's directory came out.
 const SAY_PREFIX: &str = "CELL ";
 
-/// Environment variable naming the file a child writes its rows into.
-///
-/// A file rather than a line on stdout, because a row is pretty-printed JSON
-/// and so is several lines. The first version of this printed each row behind
-/// a prefix and the parent picked the prefixed lines back out, which captured
-/// the opening `[` of every row and nothing else, and the failure surfaced as
-/// `expected value, line 2 column 1` from the parent's own parse rather than
-/// as anything about the protocol. `a_child_row_file_splices_into_the_document`
-/// is the control that now covers the hand-off without running a benchmark.
 const CELL_OUT_VAR: &str = "LIBVIPRS_BENCH_CELL_OUT";
 
-/// The two backends, under the names the exported rows carry.
 const DIRECTORY: &str = "directory";
 const PMTILES: &str = "pmtiles";
 
-/// The writer's cutoff, from `ROOT_ONLY_MAX_ENTRIES` in
-/// `src/pmtiles/writer.rs`, which is also go-pmtiles'. At or above it the
-/// entries cannot all live in the root and the archive grows leaf
-/// directories.
 const ROOT_ONLY_MAX_ENTRIES: usize = 16_384;
 
-/// The largest root this writer will actually emit, which is one less.
-///
-/// `writer.rs:1156` is `if plan.entry_count < ROOT_ONLY_MAX_ENTRIES`, a strict
-/// comparison, so 16384 entries already spill into leaves and 16383 is the
-/// biggest flat root there is. Issue #1021 says 16384 and puts its
-/// extrapolated peak there; it is one entry out, which changes nothing about
-/// the argument and everything about what a cell that claims to sit on the
-/// cutoff has to plan.
-///
-/// `entry_count` counts **run-length-encoded entries and not tiles**. The
-/// writer's `plan_entries` opens a run when a tile's id follows the last one
-/// and its payload is byte-identical, so a pyramid of repeated tiles has far
-/// fewer entries than tiles. The benchmark's source is a gradient, whose tiles
-/// are all distinct, so for these cells the two numbers are equal, and
-/// `the_brink_cells_root_stops_just_under_the_writers_cutoff` checks that
-/// rather than assuming it.
 const LARGEST_FLAT_ROOT: usize = ROOT_ONLY_MAX_ENTRIES - 1;
 
-/// How many cold samples a read scenario takes.
-///
-/// Small, because each one opens a reader and throws it away, and the point of
-/// the row is the shape of a first lookup rather than a tight confidence
-/// interval on it.
 const COLD_SAMPLES: usize = 64;
 
-/// The thread counts the concurrent scenario walks.
-///
-/// **1 is the control and it is the reason this is a ladder rather than a
-/// number.** The old row measured one thread count, picked from
-/// `available_parallelism`, so a slow concurrent row could have been
-/// contention or could have been per-lookup cost that was always there, and
-/// nothing in the export could tell the two apart. With T=1 measured through
-/// the same code path, the shape of the curve against it is the answer.
-///
-/// 8 runs even on a box with fewer cores. That is oversubscription rather than
-/// parallelism, and it is left in deliberately: the provenance records `ncpu`,
-/// so a reader can see which points on the curve had a core to themselves.
 const THREAD_LADDER: [usize; 4] = [1, 2, 4, 8];
 
-// ---------------------------------------------------------------------------
-// Peak RSS, and resetting it
-// ---------------------------------------------------------------------------
-
-/// Ask the kernel to drop this process's peak-RSS high-water mark back to its
-/// current RSS.
-///
-/// `5` is `CLEAR_REFS_MM_HIWATER_RSS`. It exists so a long-lived process can
-/// measure a phase rather than its whole history, which is exactly the problem
-/// here. Answers whether it worked; everywhere without `/proc` it does not,
-/// and the caller reports `0.0` rather than a stale peak.
 fn reset_peak_rss() -> bool {
     std::fs::write("/proc/self/clear_refs", "5\n").is_ok()
 }
 
-/// Peak RSS in bytes for a phase that began with a successful
-/// [`reset_peak_rss`], or `None` where the platform has no answer.
-///
-/// `None` rather than `0`, all the way out to a `null` in the exported row.
-/// A zero here divided into `resource_cost`, where lower is better, so every
-/// platform without `/proc` published the best possible score on that column
-/// as though it had measured it.
 fn phase_peak_rss(reset_worked: bool) -> Option<u64> {
     if reset_worked {
         bench::peak_rss_bytes()
@@ -181,17 +42,12 @@ fn phase_peak_rss(reset_worked: bool) -> Option<u64> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Generating
-// ---------------------------------------------------------------------------
-
 fn plan_for(width: u32, height: u32, tile_size: u32) -> PyramidPlan {
     PyramidPlanner::new(width, height, tile_size, 0, Layout::Xyz)
         .expect("a plan is valid")
         .plan()
 }
 
-/// Every coordinate the plan covers, in level then row then column order.
 fn coordinates(plan: &PyramidPlan) -> Vec<TileCoord> {
     let mut out = Vec::new();
     for level in &plan.levels {
@@ -208,7 +64,6 @@ fn coordinates(plan: &PyramidPlan) -> Vec<TileCoord> {
     out
 }
 
-/// One cell of the sweep: a canvas at a tile size.
 #[derive(Debug, Clone, Copy)]
 struct Cell {
     width: u32,
@@ -222,15 +77,12 @@ impl Cell {
     }
 }
 
-/// What one generation run produced.
 struct Generated {
     row: Measurement,
-    /// The archive, or the root of the tree.
     output: PathBuf,
     plan: PyramidPlan,
 }
 
-/// Run one canvas into one backend and measure it.
 fn generate(storage: &str, profile: Profile, dir: &Path, cell: Cell) -> Generated {
     let plan = plan_for(cell.width, cell.height, cell.tile_size);
     let source = bench::gradient(cell.width, cell.height);
@@ -279,10 +131,6 @@ fn generate(storage: &str, profile: Profile, dir: &Path, cell: Cell) -> Generate
     Generated { row, output, plan }
 }
 
-// ---------------------------------------------------------------------------
-// Reading
-// ---------------------------------------------------------------------------
-
 fn open_reader(storage: &str, output: &Path, plan: &PyramidPlan) -> Box<dyn PyramidReader> {
     match storage {
         PMTILES => {
@@ -296,7 +144,6 @@ fn open_reader(storage: &str, output: &Path, plan: &PyramidPlan) -> Box<dyn Pyra
     }
 }
 
-/// One read pass: per-lookup latencies and the tile bytes returned.
 struct Pass {
     elapsed: Duration,
     latencies: Vec<Duration>,
@@ -326,13 +173,6 @@ fn read_pass(reader: &dyn PyramidReader, coords: &[TileCoord]) -> Pass {
     }
 }
 
-/// A pass where every lookup gets a reader that has never been used.
-///
-/// The open is inside the timed section on purpose. For PMTiles it is a header
-/// fetch and a root-directory fetch, which is what a client really pays before
-/// its first tile; for the directory backend it reads nothing at all, because
-/// a tree has nothing to read up front. Leaving it out would price one backend
-/// for work the other does not do.
 fn cold_pass(storage: &str, output: &Path, plan: &PyramidPlan, coords: &[TileCoord]) -> Pass {
     let mut latencies = Vec::with_capacity(coords.len());
     let mut bytes = 0;
@@ -356,65 +196,30 @@ fn cold_pass(storage: &str, output: &Path, plan: &PyramidPlan, coords: &[TileCoo
     }
 }
 
-/// One cold pass with the open taken apart into the phases it is made of.
-///
-/// Each iteration walks `Reader::try_new`'s own steps by hand, in its order,
-/// timing each one, and then times a lookup through a real reader. Doing it by
-/// hand rather than instrumenting `src/pmtiles/reader.rs` keeps this a
-/// measurement issue: nothing on the product's hot path changes to be measured
-/// here, and the check that the hand-rolled version really is the same work is
-/// that its phases add up to what the combined row measures.
-///
-/// The second open, the one the lookup phase runs against, is not timed. It is
-/// real work and it makes this pass slower than the combined one in wall time,
-/// which is why `wall_time_ms` on a phase row is the phase and not the pass.
 struct SplitPass {
-    /// One sample vector per entry in [`bench::COLD_PHASES`], in that order.
     phases: Vec<Vec<Duration>>,
-    /// Per iteration, the sum of that iteration's six phases.
     totals: Vec<Duration>,
-    /// Tile bytes the lookup phase returned, which is the only phase that
-    /// returns any.
     bytes: u64,
     hits: u64,
 }
 
 impl SplitPass {
-    /// The median of the per-iteration sums, in microseconds.
     fn total_p50_us(&mut self) -> Option<f64> {
         bench::percentile_micros(&mut self.totals)
     }
 }
 
-/// A [`RangeReader`] that records every `(offset, len)` it is asked for.
-///
-/// The reconciliation guard needs to know which byte ranges a cold open
-/// actually touches, and asking the source is the only way to know it that
-/// does not involve a clock. `tests/pmtiles_reader.rs` has its own copy for
-/// its own questions; they are separate test binaries and consolidating them
-/// is a change for its own PR rather than a rider on this one.
-///
-/// `size` is deliberately not logged. `Reader::try_new` calls it to
-/// bounds-check the header and it moves no bytes, so counting it would put an
-/// entry in the log that no phase of the split corresponds to.
 struct ReadLog<R: RangeReader> {
     inner: R,
     log: ReadTally,
 }
 
-/// A read log that several sources write into and a caller can read back after
-/// every one of them has been dropped.
-///
-/// Shared rather than owned because the split builds its source inside the
-/// phase that times the build, so the guard never holds that source and cannot
-/// ask it anything afterwards. The log outlives it.
 type ReadTally = std::sync::Arc<std::sync::Mutex<Vec<(u64, usize)>>>;
 
 fn read_tally() -> ReadTally {
     std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))
 }
 
-/// Every range served into `log` so far, in order.
 fn tallied(log: &ReadTally) -> Vec<(u64, usize)> {
     log.lock().expect("the read log is not poisoned").clone()
 }
@@ -439,47 +244,19 @@ impl<R: RangeReader> RangeReader for ReadLog<R> {
     }
 }
 
-/// What one split iteration produced, beside its six durations.
-///
-/// The products are here because the reconciliation guard needs them. Three of
-/// the six phases do no I/O at all, so nothing a read log can see tells an
-/// inflate that ran from one that was skipped; what tells them apart is the
-/// bytes that came out. Carrying them costs the measurement nothing, because
-/// every timed region is closed before this is built.
 struct SplitIteration {
-    /// In [`bench::COLD_PHASES`] order.
     phases: [Duration; 6],
-    /// What the header phase decoded.
     header: Header,
-    /// What the inflate and decode phases turned the root into.
     entries: Vec<Entry>,
-    /// What the lookup phase returned.
     tile: Option<Vec<u8>>,
 }
 
-/// One iteration of the split: `Reader::try_new`'s own steps, by hand, in its
-/// order, each one timed.
-///
-/// Split out of [`cold_split_pass`] so that
-/// `the_cold_split_accounts_for_the_whole_combined_row` can run these steps
-/// rather than a second copy of them. That is the whole reason the function
-/// exists: a guard that re-implemented this sequence would be asserting that
-/// its own copy matches the reader, which is the one thing never in doubt,
-/// while the copy that actually drifts went unchecked.
 fn split_iteration(output: &Path, coord: TileCoord) -> SplitIteration {
     split_iteration_over(output, coord, |path| {
-        FileRangeReader::try_open(path).expect("the archive opens")
+        FileRangeReader::open(path).expect("the archive opens")
     })
 }
 
-/// [`split_iteration`], with the byte source its hand-rolled phases read
-/// through supplied by the caller.
-///
-/// The reconciliation guard passes a source that writes down what it was asked
-/// for, which is how the split's own reads become comparable with the combined
-/// row's. Products alone would leave a split that read the right bytes twice
-/// looking exactly like one that read them once, and a phase doing more work
-/// than the row does is the same defect as a phase doing less.
 fn split_iteration_over<R: RangeReader>(
     output: &Path,
     coord: TileCoord,
@@ -495,7 +272,7 @@ fn split_iteration_over<R: RangeReader>(
     let open = at.elapsed();
 
     let at = Instant::now();
-    let header = Header::try_decode(
+    let header = Header::decode(
         &source
             .read_range(0, HEADER_BYTES)
             .expect("the header can be read"),
@@ -524,9 +301,6 @@ fn split_iteration_over<R: RangeReader>(
     let decode = at.elapsed();
     assert!(!entries.is_empty(), "a root of no entries is not a root");
 
-    // Untimed: the lookup phase has to run against a reader the crate built,
-    // because that is the code path a caller takes, and rebuilding `locate`
-    // here would be measuring this file instead of the crate.
     let reader = PmTilesPyramidReader::try_open(output).expect("the archive opens for reading");
     let at = Instant::now();
     let tile = reader.tile(coord).expect("a lookup succeeds");
@@ -569,8 +343,6 @@ fn cold_split_pass(output: &Path, coords: &[TileCoord]) -> SplitPass {
     }
 }
 
-/// The same as [`read_pass`], spread over `threads` threads, each taking a
-/// contiguous slice.
 fn concurrent_pass(reader: &dyn PyramidReader, coords: &[TileCoord], threads: usize) -> Pass {
     let chunk = coords.len().div_ceil(threads.max(1));
     let started = Instant::now();
@@ -600,7 +372,6 @@ fn concurrent_pass(reader: &dyn PyramidReader, coords: &[TileCoord], threads: us
     }
 }
 
-/// Build a row out of a finished pass.
 #[allow(clippy::too_many_arguments)]
 fn read_row(
     scenario: &str,
@@ -622,8 +393,6 @@ fn read_row(
         cell.tile_size,
         concurrency,
         pass.elapsed,
-        // The engine's tracker charges raster buffers, and a read allocates
-        // none, so this column has no answer on a read row rather than a zero.
         None,
         rss,
         pass.hits,
@@ -632,18 +401,6 @@ fn read_row(
     .with_latencies(&mut pass.latencies, bytes)
 }
 
-/// One row per phase of the split cold open.
-///
-/// `tiles_produced` on a phase row is how many cold opens that phase served,
-/// which is the same number the combined row reports, because each iteration
-/// of the split does every phase exactly once for one tile. `wall_time_ms` is
-/// the phase's own time summed over those iterations and not the pass's, so
-/// six phase rows' wall times add up to what the split cost rather than to six
-/// times it.
-///
-/// Only the lookup phase returns tile bytes. Every other phase publishes
-/// `tile_bytes_returned: null` rather than `0`, because a zero there reads as
-/// a phase that fetched a tile for nothing.
 fn cold_split_rows(
     storage: &str,
     profile: Profile,
@@ -680,15 +437,6 @@ fn cold_split_rows(
     rows
 }
 
-/// Every read scenario, against one already-generated pyramid.
-///
-/// "Cold" is a reader opened a moment ago whose in-process caches hold
-/// nothing. It is **not** a cold OS page cache. Dropping that needs root on
-/// Linux and has no portable equivalent, and a benchmark that claimed a cold
-/// page cache without dropping one would be reporting a warm number under a
-/// cold label. The gap between the cold and warm rows is therefore the
-/// in-process caches plus the archive's own open cost, which is the part
-/// libviprs controls.
 fn read_scenarios(
     storage: &str,
     profile: Profile,
@@ -735,11 +483,6 @@ fn read_scenarios(
         cold,
     ));
 
-    // The same cold open again, taken apart. PMTiles only: the directory
-    // backend's open is one `is_dir()` stat with no header, no ranged read and
-    // no index to decode, so splitting it would produce four rows of nothing
-    // and one that is the whole cost. That asymmetry is the finding, and the
-    // combined row already carries it.
     if storage == PMTILES {
         let mut split = cold_split_pass(output, &cold_coords);
         assert_eq!(
@@ -765,7 +508,6 @@ fn read_scenarios(
         ));
     }
 
-    // Warm: one reader, the same coordinates the cold pass just walked.
     let reader = open_reader(storage, output, plan);
     let _ = read_pass(reader.as_ref(), &cold_coords);
     let warm = read_pass(reader.as_ref(), &cold_coords);
@@ -804,9 +546,6 @@ fn read_scenarios(
         random_pass,
     ));
 
-    // A curve rather than a point. One thread is the control: without it a
-    // slow eight-thread row could be contention or could be per-lookup cost
-    // that was there all along, and the export could not say which.
     for threads in THREAD_LADDER {
         let concurrent = concurrent_pass(reader.as_ref(), &random, threads);
         rows.push(read_row(
@@ -824,16 +563,6 @@ fn read_scenarios(
     rows
 }
 
-/// Print what shape the archive's directory came out, for a PMTiles cell.
-///
-/// Nothing in a result row carries this and every read number depends on it.
-/// Under the writer's `ROOT_ONLY_MAX_ENTRIES` the whole directory lives in the
-/// root, so the leaf lookup, the leaf cache and the second ranged read never
-/// run at all, and a sweep whose cells are all in that regime measures one
-/// half of the read path and reports it as the read path. It is printed rather
-/// than asserted because it is a property of the cell rather than a
-/// requirement on it; `the_large_profile_reaches_the_leaf_directory_path` is
-/// the assertion.
 fn report_directory_shape(storage: &str, cell: Cell, output: &Path) -> Option<u64> {
     if storage != PMTILES {
         return None;
@@ -846,14 +575,6 @@ fn report_directory_shape(storage: &str, cell: Cell, output: &Path) -> Option<u6
     Some(entries)
 }
 
-/// How many entries an archive's root holds and how many of them are leaf
-/// pointers, asked of the archive.
-///
-/// Every question this file asks about an archive's directory shape goes
-/// through here rather than through arithmetic over the planner, because the
-/// planner's tile count and the writer's entry count are different numbers
-/// whenever a run of tiles shares a payload, and because arithmetic over the
-/// writer's halving stops being true the day the writer changes.
 fn root_shape(output: &Path) -> (u64, u64) {
     let reader = PmTilesPyramidReader::try_open(output).expect("the archive opens for reading");
     let root = reader.reader().root_entries();
@@ -861,7 +582,6 @@ fn root_shape(output: &Path) -> (u64, u64) {
     (root.len() as u64, leaves as u64)
 }
 
-/// One cell: generate into one backend, then read it back every way.
 fn run_cell(storage: &str, profile: Profile, cell: Cell) -> Vec<Measurement> {
     let dir = tempfile::tempdir().expect("a scratch directory");
     let generated = generate(storage, profile, dir.path(), cell);
@@ -878,11 +598,6 @@ fn run_cell(storage: &str, profile: Profile, cell: Cell) -> Vec<Measurement> {
     rows
 }
 
-// ---------------------------------------------------------------------------
-// The child cell
-// ---------------------------------------------------------------------------
-
-/// Parse the `<storage>:<width>x<height>@<tile>` a parent hands a child.
 fn parse_spec(spec: &str) -> (String, Cell) {
     let (storage, rest) = spec.split_once(':').unwrap_or_else(|| {
         panic!("a cell spec is <storage>:<width>x<height>@<tile>, got {spec:?}")
@@ -903,11 +618,6 @@ fn parse_spec(spec: &str) -> (String, Cell) {
     )
 }
 
-/// Runs one cell in its own process and prints its rows.
-///
-/// Selected by [`CELL_VAR`], which the parent sets. Without it this is a
-/// no-op, so `cargo test -- --ignored` on this file runs the suite below and
-/// nothing here.
 #[test]
 #[ignore = "a child process of pmtiles_benchmarks; selected by LIBVIPRS_BENCH_CELL"]
 #[cfg_attr(miri, ignore)]
@@ -919,8 +629,6 @@ fn benchmark_cell() {
         .unwrap_or_else(|_| panic!("{CELL_VAR} is set and {CELL_OUT_VAR} is not"));
     let (storage, cell) = parse_spec(&spec);
     let rows = run_cell(&storage, Profile::from_env(), cell);
-    // A bare array, because the envelope belongs to the parent that owns every
-    // cell's rows rather than to one cell.
     std::fs::write(&out, bench::rows_to_json(&rows)).expect("a cell can write its rows");
     println!(
         "{storage} {} wrote {} rows to {out}",
@@ -929,12 +637,6 @@ fn benchmark_cell() {
     );
 }
 
-/// Splice several children's row arrays into one array.
-///
-/// Each child writes a complete JSON array of its own rows. Stripping the
-/// brackets and joining keeps every record's field order and pretty printing,
-/// which re-serialising through `serde_json` would not: its map is a
-/// `BTreeMap`, so a round trip alphabetises the columns.
 fn splice(documents: &[String]) -> String {
     let bodies: Vec<&str> = documents
         .iter()
@@ -943,8 +645,6 @@ fn splice(documents: &[String]) -> String {
                 .strip_prefix('[')
                 .and_then(|rest| rest.strip_suffix(']'))
                 .unwrap_or_else(|| panic!("a cell document is a JSON array, got {doc:?}"))
-                // Only the newlines the brackets sat on, so the records keep
-                // the two-space indent the rest of the document is written at.
                 .trim_start_matches('\n')
                 .trim_end()
         })
@@ -953,7 +653,6 @@ fn splice(documents: &[String]) -> String {
     format!("[\n{}\n]\n", bodies.join(",\n"))
 }
 
-/// Run one cell in a fresh copy of this test binary and read back its rows.
 fn spawn_cell(storage: &str, cell: Cell, into: &Path) -> String {
     let exe = std::env::current_exe().expect("the test binary knows where it is");
     let output = std::process::Command::new(exe)
@@ -991,18 +690,11 @@ fn spawn_cell(storage: &str, cell: Cell, into: &Path) -> String {
     document
 }
 
-// ---------------------------------------------------------------------------
-// The suite
-// ---------------------------------------------------------------------------
-
-/// The whole comparison, exported as JSON.
 #[test]
 #[ignore = "wall-clock benchmark; run with --ignored --nocapture"]
 #[cfg_attr(miri, ignore)]
 fn pmtiles_versus_directory() {
     let profile = Profile::from_env();
-    // Sampled before a cell runs, so the load average is the host's and not
-    // this benchmark's own.
     let provenance = bench::Provenance::capture();
     for warning in provenance.measurement_condition_warnings() {
         eprintln!("{warning}");
@@ -1066,8 +758,6 @@ fn pmtiles_versus_directory() {
         "root",
         "p50_us",
     );
-    // A column the row did not measure prints as a dash, the same way it
-    // exports as `null`. A zero in this table would read as a measurement.
     let number = |value: &serde_json::Value, places: usize| match value.as_f64() {
         Some(value) => format!("{value:.places$}"),
         None => "-".to_string(),
@@ -1099,40 +789,18 @@ fn pmtiles_versus_directory() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The guards that run on every CI job
-// ---------------------------------------------------------------------------
-
 const CI_CELL: Cell = Cell {
     width: 512,
     height: 512,
     tile_size: 256,
 };
 
-/// The cell the cold-split guard measures against.
-///
-/// Not a published cell and not in either profile. It exists because the
-/// reconciliation needs a root whose decode dominates the open, and
-/// [`CI_CELL`]'s root holds twelve entries, so a split that skipped decoding
-/// it entirely would still land inside any sane tolerance. 2048 pixels at a 64
-/// pixel tile plans about fourteen hundred entries, which is the same root
-/// size as the sweep's second cell, and it generates in about the time
-/// [`CI_CELL`] does twice over.
 const SPLIT_GUARD_CELL: Cell = Cell {
     width: 2048,
     height: 2048,
     tile_size: 64,
 };
 
-/// The harness measures something, at a size that costs milliseconds.
-///
-/// Every `#[ignore]`d test above is invisible to the default suite by
-/// construction, and so is this one now that benchmarks are opt-in (run it with
-/// `--ignored`). It is the check that the harness works, and the positive
-/// control on the numbers: a row of zeroes and an empty pyramid
-/// satisfy every shape assertion, so this asserts the tile counts match the
-/// plan, that both backends produced the same tiles, and that the
-/// filesystem-entry gap the whole issue is about is really there.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 #[cfg_attr(miri, ignore)]
@@ -1179,15 +847,10 @@ fn both_backends_measure_the_same_pyramid() {
         "a run that took no measurable time is not a measurement"
     );
     assert_eq!(archive.row.tile_size, CI_CELL.tile_size);
-    // The two columns that used to hold the same string.
     assert_eq!(archive.row.engine, bench::ENGINE);
     assert_eq!(archive.row.storage, PMTILES);
     assert_eq!(tree.row.storage, DIRECTORY);
 
-    // The two pyramids hold the same tiles. Byte equality across backends is
-    // `tests/pmtiles_pyramid_reader.rs`' job; what this needs is that the
-    // benchmark opened two readers over the same content rather than over one
-    // full and one empty pyramid.
     let from_tree = open_reader(DIRECTORY, &tree.output, &tree.plan);
     let from_archive = open_reader(PMTILES, &archive.output, &archive.plan);
     for coord in coordinates(&tree.plan) {
@@ -1201,7 +864,6 @@ fn both_backends_measure_the_same_pyramid() {
     }
 }
 
-/// Every read scenario produces a usable row at CI size.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 #[cfg_attr(miri, ignore)]
@@ -1226,9 +888,6 @@ fn every_read_scenario_reports_a_row() {
     expected.extend(THREAD_LADDER.iter().map(|_| "read_concurrent"));
     assert_eq!(scenarios, expected);
 
-    // The thread curve, with its control. A ladder that lost T=1 still looks
-    // like a curve and can no longer separate contention from per-lookup cost,
-    // which is the one question it exists to answer.
     let ladder: Vec<usize> = rows
         .iter()
         .filter(|r| r.scenario == "read_concurrent")
@@ -1250,8 +909,6 @@ fn every_read_scenario_reports_a_row() {
         let phase_without_a_tile = bench::COLD_PHASES.contains(&row.scenario.as_str())
             && row.scenario != "read_cold_lookup";
         if phase_without_a_tile {
-            // A phase that does not fetch a tile publishes a hole rather than
-            // a zero, which would read as a tile fetched for free.
             assert_eq!(
                 row.tile_bytes_returned, None,
                 "{} claims to have returned tile bytes",
@@ -1267,7 +924,6 @@ fn every_read_scenario_reports_a_row() {
         let p50 = row.p50_latency_us.expect("a read row has a median");
         let p99 = row.p99_latency_us.expect("a read row has a p99");
         assert!(p99 >= p50, "{}: p99 {p99} is below p50 {p50}", row.scenario);
-        // A read row measures no pyramid and no raster buffers, and says so.
         assert_eq!(
             row.output_bytes, None,
             "{} priced the pyramid",
@@ -1291,54 +947,6 @@ fn every_read_scenario_reports_a_row() {
     );
 }
 
-/// The split's phases are the work the combined row does, shown without a clock.
-///
-/// This is the assertion that makes the split worth having. Six phases that do
-/// not reconcile with the combined row are six numbers about some other piece
-/// of work, and they would look exactly as plausible on a chart.
-///
-/// # Why this is no longer a timing comparison
-///
-/// It used to measure the cell both ways and allow the sum of the phases to
-/// sit within 25% of the combined row. That reads as a reconciliation and is
-/// really a race between two independent samples: the split is measured, then
-/// the combined is measured, and on a host doing anything else the two land in
-/// different conditions. Five consecutive runs of that assertion at one commit
-/// on one machine came out at +6.3%, -0.8%, +19.0%, -20.3% and -2.9%: a
-/// 39-point spread against a 25% allowance. It failed on a busy host and
-/// passed on a quiet one for reasons that had nothing to do with the code.
-/// `docs/pmtiles-benchmarks.md` put the p50 noise floor near 8% and chose 25%
-/// as three times that, but 8% is a quiet-host number and 25% is not three
-/// times the spread this actually has under load.
-///
-/// Widening the allowance only moves the load at which it lies, and each
-/// widening makes it mean less. What is being claimed is that the split walks
-/// the same steps over the same bytes, and that is a fact about I/O and about
-/// decoded values rather than about duration. Checked that way it holds on any
-/// host at any load, and it is a stronger statement than the percentage was:
-/// the old form passed just as happily on a split that read the right bytes
-/// and threw them away.
-///
-/// # What the phases are held to
-///
-/// Three of the six move bytes and are checked against the reads the combined
-/// row's own path makes, one for one. Two move no bytes at all, so no read log
-/// can see them and they are checked by what they produced instead. The sixth
-/// is the open, which nothing needs to assert because every other step reads
-/// through the source it returns: a missing open is a missing everything.
-///
-/// The quantitative form of this claim, that the six durations sum to the
-/// combined duration, is worth having and does not belong in this repository.
-/// It needs repetitions, a dispersion the run itself measured, and a host that
-/// holds still, which is what the storage family in `libviprs-bench` is for.
-/// This is the guard left behind.
-///
-/// The cell is not one the sweep publishes. What the guard needs is a root big
-/// enough that a dropped phase moves the total and a generation that costs
-/// milliseconds, and a 64 pixel tile over a 2048 pixel canvas gives both. The
-/// root size is asserted rather than assumed, because a cell that quietly
-/// shrank would leave a guard that passes against a split with a phase
-/// missing.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 #[cfg_attr(miri, ignore)]
@@ -1360,16 +968,9 @@ fn the_cold_split_accounts_for_the_whole_combined_row() {
         .collect();
     let coord = *coords.first().expect("the plan produced a coordinate");
 
-    // The combined row's own path, over a source that writes down what it was
-    // asked for. The substitution is exact rather than close:
-    // `PmTilesPyramidReader::try_open` is `pmtiles::Reader::try_open` and its
-    // `tile` is `tile_coord_to_zxy` then `get_tile` (`src/pyramid_reader.rs`),
-    // and `Reader::try_open(path)` is `Reader::try_new(FileRangeReader::
-    // try_open(path)?)` (`src/pmtiles/reader.rs`). Wrapping the file source
-    // changes which reads are written down and none of which reads happen.
     let combined_log = read_tally();
-    let reader = libviprs::pmtiles::Reader::try_new(ReadLog::sharing(
-        FileRangeReader::try_open(&generated.output).expect("the archive opens"),
+    let reader = libviprs::pmtiles::Reader::new(ReadLog::sharing(
+        FileRangeReader::open(&generated.output).expect("the archive opens"),
         std::sync::Arc::clone(&combined_log),
     ))
     .expect("the archive opens for reading");
@@ -1379,36 +980,23 @@ fn the_cold_split_accounts_for_the_whole_combined_row() {
     let combined_tile = reader.get_tile(z, x, y).expect("a lookup succeeds");
     let lookup: Vec<(u64, usize)> = tallied(&combined_log)[opening.len()..].to_vec();
 
-    // The split's own steps, run rather than described a second time, through
-    // a source that keeps the same kind of log.
     let split_log = read_tally();
     let split = {
         let log = std::sync::Arc::clone(&split_log);
         split_iteration_over(&generated.output, coord, move |path| {
             ReadLog::sharing(
-                FileRangeReader::try_open(path).expect("the archive opens"),
+                FileRangeReader::open(path).expect("the archive opens"),
                 std::sync::Arc::clone(&log),
             )
         })
     };
 
-    // The reads the split's timed phases make are the reads a cold open makes:
-    // same ranges, same order, and the same number of them. This is the
-    // reconciliation the percentage was standing in for, and it is the half a
-    // products-only check would miss, because a phase that reads the right
-    // bytes twice is doing work the combined row does not.
     assert_eq!(
         tallied(&split_log),
         opening,
         "the split's timed phases do not read what opening the archive reads"
     );
 
-    // The split's lookup phase runs through `PmTilesPyramidReader`, which is
-    // the crate's own code and therefore cannot read differently from the
-    // combined row's `get_tile`; what it returned is checked below instead.
-
-    // Phase 2, the header: the combined row's first read, and the same header
-    // came back out of it.
     assert_eq!(
         opening.first().copied(),
         Some((0, libviprs::pmtiles::header::HEADER_BYTES)),
@@ -1421,8 +1009,6 @@ fn the_cold_split_accounts_for_the_whole_combined_row() {
          phase after it is addressing a different archive"
     );
 
-    // Phase 3, the root fetch: the combined row's second read is exactly the
-    // range the split's own header says the root lives at.
     assert_eq!(
         opening.get(1).copied(),
         Some((
@@ -1439,17 +1025,12 @@ fn the_cold_split_accounts_for_the_whole_combined_row() {
          {opening:?}"
     );
 
-    // Phases 4 and 5, inflate and decode. Neither touches the archive, so the
-    // only thing that can say they ran is what came out of them. A skipped
-    // inflate hands the decoder gzip and a skipped decode has no entries, and
-    // both land here rather than inside a percentage.
     assert_eq!(
         split.entries.as_slice(),
         reader.root_entries(),
         "the split's inflate and decode did not reproduce the root directory the reader built"
     );
 
-    // Phase 6, the lookup: one payload read, and the same bytes.
     assert_eq!(
         lookup.len(),
         1,
@@ -1465,9 +1046,6 @@ fn the_cold_split_accounts_for_the_whole_combined_row() {
         "the split's lookup returned different bytes from the combined row's"
     );
 
-    // And every phase really ran, for every coordinate the pass walks. The
-    // reconciliation above is one iteration; this is the shape of all of them,
-    // and it is what catches a phase cheap enough to hide.
     let pass = cold_split_pass(&generated.output, &coords);
     assert_eq!(pass.phases.len(), bench::COLD_PHASES.len());
     for (phase, samples) in bench::COLD_PHASES.iter().zip(&pass.phases) {
@@ -1481,21 +1059,6 @@ fn the_cold_split_accounts_for_the_whole_combined_row() {
     }
 }
 
-/// The large profile reaches an archive with leaf directories, and the CI
-/// profile deliberately does not.
-///
-/// This is the one property of the sweep that cannot be seen by reading a
-/// result row, and it is the one most likely to be wrong. Under
-/// `ROOT_ONLY_MAX_ENTRIES` entries the writer puts the whole directory in the
-/// root, so an archive of a few thousand tiles never exercises the leaf
-/// lookup, the leaf cache or the second ranged read at all. A sweep whose
-/// largest cell stayed under the cutoff would be measuring one half of the
-/// read path and reporting it as the read path.
-///
-/// It counts planned tiles rather than directory entries, which can only be
-/// fewer: a run of consecutive tile ids carrying one payload collapses into
-/// one entry. The benchmark's source is a gradient, whose tiles are distinct,
-/// so the two numbers are the same here.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 fn the_large_profile_reaches_the_leaf_directory_path() {
@@ -1511,10 +1074,6 @@ fn the_large_profile_reaches_the_leaf_directory_path() {
          {ROOT_ONLY_MAX_ENTRIES} entry cutoff, so no cell in the sweep produces a leaf directory"
     );
 
-    // And it reaches the other side of the same cutoff. Before the brink cell
-    // the sweep's root-only cells sat at 93, 1373 and 5469 entries, so it
-    // bracketed the worst case from a third of the way down and the peak of
-    // the ramp was a line fitted through three points.
     let closest = Profile::Large
         .canvases()
         .iter()
@@ -1544,7 +1103,6 @@ fn the_large_profile_reaches_the_leaf_directory_path() {
     }
 }
 
-/// How many tiles a cell plans, without materialising every coordinate.
 fn planned_tiles(cell: Cell) -> usize {
     plan_for(cell.width, cell.height, cell.tile_size)
         .levels
@@ -1553,19 +1111,6 @@ fn planned_tiles(cell: Cell) -> usize {
         .sum()
 }
 
-/// The cell the brink search picks, and the space it searches.
-///
-/// Tile sizes from 16 pixels, because below that a tile stops resembling
-/// anything anybody ships and its payload stops resembling a tile's. Canvases
-/// up to 4096 pixels on the short edge and twice that on the long one, so the
-/// brink cell costs less to generate than the sweep's existing biggest cell
-/// rather than more. Heights are found by binary search, which is sound
-/// because a plan's tile count never falls as the canvas grows.
-///
-/// It is arithmetic, and arithmetic is exactly what must not be trusted to pin
-/// the cell: this says which cell to build and
-/// `the_brink_cells_root_stops_just_under_the_writers_cutoff` says what the
-/// archive actually came out as.
 fn brink_search() -> (Cell, usize) {
     let mut best: Option<(Cell, usize)> = None;
     for tile_size in 16u32..=256 {
@@ -1603,18 +1148,6 @@ fn brink_search() -> (Cell, usize) {
     best.expect("some cell in the search space plans a pyramid")
 }
 
-/// The writer's cutoff is still the number this file thinks it is.
-///
-/// [`ROOT_ONLY_MAX_ENTRIES`] here is a copy: the writer's is private, so
-/// nothing links the two and a change there would leave every assertion in
-/// this file naming a cutoff that moved. The source is read instead, the way
-/// `tests/pmtiles_release_readiness.rs` reads the files it makes claims about,
-/// so the copy cannot drift in silence.
-///
-/// The comparison is scraped too, and it is the reason
-/// [`LARGEST_FLAT_ROOT`] is one less than the constant. `<` means 16384
-/// entries already spill into leaves; a `<=` would move the brink by one and
-/// nothing else in this file would notice.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 fn the_writers_root_only_cutoff_is_the_one_this_file_copied() {
@@ -1633,13 +1166,6 @@ fn the_writers_root_only_cutoff_is_the_one_this_file_copied() {
     );
 }
 
-/// The brink cell is still the best the search space has.
-///
-/// Cheap: the whole sweep is fifteen thousand plans and a couple of
-/// milliseconds, because a plan is arithmetic over level sizes and nothing is
-/// generated. It is the guard on the *choice* of cell rather than on what the
-/// archive came out as, and it fails the day the planner's rounding changes
-/// and some other cell gets closer to the cutoff.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 fn the_brink_cell_is_the_largest_root_the_search_space_reaches() {
@@ -1662,10 +1188,6 @@ fn the_brink_cell_is_the_largest_root_the_search_space_reaches() {
         "the brink cell plans {tiles} tiles, at or over the {LARGEST_FLAT_ROOT} entries the \
          writer will still keep in a flat root"
     );
-    // And it really is at the brink rather than merely under it. 1% of the
-    // cutoff is about 164 entries, and stepping this cell's canvas by a pixel
-    // moves its tile count by roughly 150, so anything much wider than that
-    // means the search stopped finding what it used to.
     let short_by = LARGEST_FLAT_ROOT - tiles;
     assert!(
         short_by * 100 < LARGEST_FLAT_ROOT,
@@ -1675,27 +1197,6 @@ fn the_brink_cell_is_the_largest_root_the_search_space_reaches() {
     );
 }
 
-/// The brink cell's archive really does stop one step under the cutoff.
-///
-/// This is the pin, and it is a pin because it asks the archive. The cell is a
-/// planner's tile count; what the ramp is a function of is the writer's
-/// **entry** count, and those two are the same number only while no run of
-/// neighbouring tiles shares a payload. Asserting `root_entries().len()`
-/// against the writer's own cutoff catches the day either half moves: a
-/// planner that rounds differently, a writer whose cutoff changes, or a source
-/// whose tiles start deduplicating.
-///
-/// `#[ignore]`d for the same reason everything else at this scale is: it
-/// generates a fifty megabyte archive, which is half a second in release and
-/// long enough in a debug CI job to be worth nobody's time. The large profile
-/// runs the same check on every sweep through
-/// [`report_directory_shape`]'s count, and this is the way to ask it on
-/// demand:
-///
-/// ```text
-/// cargo test --release --test pmtiles_benchmarks -- --ignored \
-///   the_brink_cells_root_stops_just_under_the_writers_cutoff --nocapture
-/// ```
 #[test]
 #[ignore = "generates the brink archive; run with --ignored"]
 #[cfg_attr(miri, ignore)]
@@ -1734,10 +1235,6 @@ fn the_brink_cells_root_stops_just_under_the_writers_cutoff() {
          of measuring it"
     );
 
-    // Tiles and entries are the same number here, and that is a measurement
-    // rather than an assumption: the writer counts run-length-encoded entries,
-    // so a source whose neighbouring tiles shared a payload would put far
-    // fewer entries in the root than the planner plans tiles.
     assert_eq!(
         entries as usize,
         planned_tiles(cell),
@@ -1746,12 +1243,6 @@ fn the_brink_cells_root_stops_just_under_the_writers_cutoff() {
     );
 }
 
-/// The exported document is the shape libviprs.org reads, parsed by something
-/// other than the code that wrote it.
-///
-/// This is the contract with libviprs.org (issue #62). A field renamed here is
-/// a chart that silently stops drawing there, and nothing else in either
-/// repository would catch it.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 #[cfg_attr(miri, ignore)]
@@ -1771,8 +1262,6 @@ fn the_exported_json_carries_every_field_the_site_reads() {
             349,
         )
         .with_output(Some((4_194_304, 1)))
-        // The root the 16384 pixel cell's archive came out with, so the
-        // fixture carries a real count rather than a round number.
         .with_root_entries(Some(5_469)),
         Measurement::new(
             "read_random",
@@ -1802,10 +1291,6 @@ fn the_exported_json_carries_every_field_the_site_reads() {
         serde_json::from_str(&text).expect("the exported document is JSON");
     let envelope = parsed.as_object().expect("the document is an object");
 
-    // The envelope, which is what lets a consumer refuse a shape it does not
-    // understand rather than read a renamed column as absent. The key set is
-    // read off the parsed value and the order off the text, because a
-    // `serde_json::Map` is a `BTreeMap` and has no order left to check.
     let mut keys: Vec<&str> = envelope.keys().map(String::as_str).collect();
     keys.sort_unstable();
     assert_eq!(
@@ -1861,8 +1346,6 @@ fn the_exported_json_carries_every_field_the_site_reads() {
         }
     }
 
-    // `engine` says which engine, `storage` says which backend, and they are
-    // no longer the same string under two names.
     let generation = array[0].as_object().expect("an object");
     assert_eq!(generation["engine"], bench::ENGINE);
     assert_eq!(generation["storage"], PMTILES);
@@ -1874,8 +1357,6 @@ fn the_exported_json_carries_every_field_the_site_reads() {
         "a generation row measures no latency, so it publishes no latency"
     );
 
-    // The derived columns are derived the way the existing producer derives
-    // them, which is what makes a row here comparable with a row there.
     let rss_mb = generation["peak_rss_mb"].as_f64().expect("a number");
     let tps = generation["tiles_per_second"].as_f64().expect("a number");
     let per_mb = generation["tiles_per_second_per_mb"]
@@ -1886,8 +1367,6 @@ fn the_exported_json_carries_every_field_the_site_reads() {
         "tiles_per_second_per_mb should be tiles_per_second over peak_rss_mb"
     );
 
-    // And a row that measured no RSS publishes holes, not the flattering zero
-    // that used to be the best score on `resource_cost`.
     let read = array[1].as_object().expect("an object");
     for field in [
         "peak_rss_mb",
@@ -1896,8 +1375,6 @@ fn the_exported_json_carries_every_field_the_site_reads() {
         "resource_cost",
         "output_bytes",
         "filesystem_entries",
-        // A directory row has no root to decode, and a root of nothing would
-        // be a free open on the column the whole ramp is plotted against.
         "root_entries",
     ] {
         assert!(
@@ -1910,13 +1387,6 @@ fn the_exported_json_carries_every_field_the_site_reads() {
     assert_eq!(generation["root_entries"], 5_469);
 }
 
-/// The envelope says where the numbers came from.
-///
-/// The published PMTiles figures carried no commit, no host, no CPU count and
-/// no load average, and their own prose said "amd64 container" on a machine
-/// where that means Rosetta. A ramp measured on a host nobody can identify is
-/// the mistake issue #1021 exists to correct, so the shape of the attestation
-/// is checked the same way the row shape is: parsed back, key by key.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 #[cfg_attr(miri, ignore)]
@@ -1952,8 +1422,6 @@ fn the_envelope_says_which_host_produced_the_numbers() {
     }
     assert_eq!(host.len(), bench::PROVENANCE_HOST_FIELDS.len());
 
-    // The two that are known on every platform this builds for, and the one
-    // that is a compile-time fact rather than a guess.
     assert_eq!(host["arch"], std::env::consts::ARCH);
     assert_eq!(host["os"], std::env::consts::OS);
     assert_eq!(
@@ -1966,12 +1434,6 @@ fn the_envelope_says_which_host_produced_the_numbers() {
     );
     assert!(host["in_container"].is_boolean());
 
-    // The commit is a string or a hole and never anything else. Which one it
-    // is depends on how this checkout is mounted rather than on the code:
-    // a linked worktree bind-mounted into a container has a `.git` file
-    // pointing outside the mount, and git answers "not a git repository"
-    // there. `a_repository_with_a_commit_is_read_back` is the control that the
-    // reading works.
     assert!(
         object["commit"].is_string() || object["commit"].is_null(),
         "commit is {} rather than a commit or a hole",
@@ -1983,8 +1445,6 @@ fn the_envelope_says_which_host_produced_the_numbers() {
         "a commit with no dirty flag, or the reverse, is half an attestation"
     );
 
-    // And a run that measured nothing about the host says so in holes rather
-    // than in zeroes: an ncpu of 0 is a machine that cannot run a benchmark.
     let unknown = bench::Provenance::unknown();
     let text = bench::to_json(&[sample_row("generate", PMTILES)], &unknown);
     let parsed: serde_json::Value = serde_json::from_str(&text).expect("JSON");
@@ -1999,32 +1459,6 @@ fn the_envelope_says_which_host_produced_the_numbers() {
     assert!(parsed["provenance"]["host"]["cpu_model"].is_null());
 }
 
-/// A tree with a commit in it reads back as that commit, and an edit to it
-/// reads back as dirty.
-///
-/// The control on the provenance's git half. It builds its own repository
-/// rather than asking about this one, because how this one is checked out is
-/// not a property of the code: in a linked worktree mounted into a container
-/// the commit is genuinely unreadable and `null` is the right answer, so an
-/// assertion against this tree would be testing the mount.
-///
-/// Where git is missing entirely the control asserts the other half, that the
-/// harness answers holes. It never skips: a skipped test is the same colour as
-/// a passing one, and this is the field whose whole job is to say "nobody can
-/// reproduce this".
-/// git answering one half of the attestation and not the other publishes holes.
-///
-/// A repository with no commits is the cheap, local reproduction of a shape
-/// that otherwise only shows up in a container: `status --porcelain` exits 0
-/// with empty output while `rev-parse HEAD` fails on the unborn HEAD, so the
-/// pair comes back as "clean, at no commit". That is exactly what
-/// `the_envelope_says_which_host_produced_the_numbers` refuses as half an
-/// attestation, and until this test the only way to reach it was to run the
-/// suite over a linked worktree bind-mounted into a container, which is where
-/// I found it and is not where anyone looks.
-///
-/// A clean flag attached to no commit is worse than a hole, because a hole says
-/// nobody can reproduce this and a `false` says the tree was pristine.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 #[cfg_attr(miri, ignore)]
@@ -2107,13 +1541,10 @@ fn a_repository_with_a_commit_is_read_back() {
     );
 }
 
-/// A run taken under conditions that spoil it says so out loud.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 fn a_run_whose_conditions_spoil_it_warns() {
     let mut prov = bench::Provenance::unknown();
-    // Nothing known at all: the commit warning fires and nothing else claims
-    // to know something it does not.
     let warnings = prov.measurement_condition_warnings();
     assert!(
         warnings.iter().any(|w| w.contains("no commit")),
@@ -2138,7 +1569,6 @@ fn a_run_whose_conditions_spoil_it_warns() {
     assert!(warnings.iter().any(|w| w.contains("1-minute host load")));
     assert!(warnings.iter().any(|w| w.contains("uncommitted changes")));
 
-    // An idle host on a clean tree in release has nothing to say.
     prov.dirty = Some(false);
     prov.load_average = Some(bench::LoadAverage {
         one_min: 0.5,
@@ -2148,13 +1578,6 @@ fn a_run_whose_conditions_spoil_it_warns() {
     assert_eq!(prov.measurement_condition_warnings(), Vec::<String>::new());
 }
 
-/// Both platforms' spellings of a load average parse.
-///
-/// Linux writes `0.52 0.58 0.59 1/523 12345` and macOS' `sysctl` writes
-/// `{ 1.83 1.92 1.98 }`. A parser that split on whitespace alone would read
-/// macOS' first field as `{` and answer `None` on the host this repository is
-/// developed on, which is the one place the miss would look like "this
-/// platform has no load average".
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 fn a_load_average_parses_on_both_platforms_spellings() {
@@ -2173,7 +1596,6 @@ fn a_load_average_parses_on_both_platforms_spellings() {
     assert!(bench::parse_load_average("1.0 2.0").is_none());
 }
 
-/// A row measured on a platform with no `/proc` publishes a hole.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 fn a_platform_without_a_peak_rss_reports_null_not_a_flattering_zero() {
@@ -2192,9 +1614,6 @@ fn a_platform_without_a_peak_rss_reports_null_not_a_flattering_zero() {
         5,
     );
     assert_eq!(row.peak_rss_mb, None);
-    // And the two ratios that divide by it are holes rather than zeroes. On
-    // `resource_cost` lower is better, so a zero was the best possible score
-    // and every platform without `/proc` published one as a measurement.
     assert_eq!(row.tiles_per_second_per_mb, None);
     assert_eq!(row.resource_cost, None);
 
@@ -2205,7 +1624,6 @@ fn a_platform_without_a_peak_rss_reports_null_not_a_flattering_zero() {
     }
 }
 
-/// A pyramid the harness cannot stat is a hole, not one entry of nothing.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 #[cfg_attr(miri, ignore)]
@@ -2234,27 +1652,16 @@ fn an_unmeasurable_pyramid_publishes_no_entry_count() {
     assert_eq!(row.filesystem_entries, None);
     assert_eq!(row.output_bytes, None);
 
-    // The control: a path that does exist is measured rather than skipped.
     let dir = tempfile::tempdir().expect("a scratch directory");
     let file = dir.path().join("pyramid.pmtiles");
     std::fs::write(&file, b"not really an archive").expect("the file is written");
     assert_eq!(bench::occupancy(&file), Some((21, 1)));
 }
 
-/// The 64 pixel cell plans the tile count the doc and the CHANGELOG publish.
-///
-/// The doc said 21845 in its prose and 21851 in its tables, and both numbers
-/// are real: 21845 is the full-pyramid count for 8192 pixels at 64 pixel
-/// tiles if the pyramid stops at a one-tile level, and the planner keeps
-/// halving the source down to a single pixel, which adds six more one-tile
-/// levels. Nothing checked either. This is the three-line guard that settles
-/// it, and it is the shape of guard this repository already writes.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 fn the_eight_thousand_pixel_cell_plans_the_tile_count_the_doc_publishes() {
     assert_eq!(coordinates(&plan_for(8192, 8192, 64)).len(), 21_851);
-    // The 21845 the prose used to carry, and where it comes from: the levels
-    // whose source is at least one tile wide.
     let full_levels: usize = (0..8).map(|level| 1usize << (2 * level)).sum();
     assert_eq!(full_levels, 21_845);
     assert_eq!(
@@ -2264,15 +1671,6 @@ fn the_eight_thousand_pixel_cell_plans_the_tile_count_the_doc_publishes() {
     );
 }
 
-/// A child's document splices into the parent's, parsed rather than eyeballed.
-///
-/// This is the hand-off the first version of this file got wrong, and the
-/// thing about it worth remembering is that both halves were individually
-/// fine: the child serialised valid JSON and the parent parsed valid JSON.
-/// What was broken was the carrier between them, which no test touched
-/// because neither side owns it. It is also a two-microsecond test standing in
-/// for a ten-minute benchmark run, which is the only reason the bug cost ten
-/// minutes rather than one afternoon.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 fn a_child_row_file_splices_into_the_document() {
@@ -2282,7 +1680,6 @@ fn a_child_row_file_splices_into_the_document() {
         sample_row("read_warm", DIRECTORY),
     ]);
 
-    // Each half is a document in its own right.
     for document in [&one, &two] {
         serde_json::from_str::<Vec<serde_json::Value>>(document)
             .expect("a cell writes a JSON array");
@@ -2301,10 +1698,6 @@ fn a_child_row_file_splices_into_the_document() {
     assert_eq!(parsed.len(), 3, "one record per row, from both documents");
     assert_eq!(parsed[0]["scenario"], "generate");
     assert_eq!(parsed[2]["scenario"], "read_warm");
-    // Field order survives the splice, which is the reason it is a splice
-    // rather than a re-serialisation. It has to be read off the text: a
-    // `serde_json::Map` is a `BTreeMap`, so the parsed value has no order left
-    // to check.
     let width_at = document.find("\"width\"").expect("the width column");
     let engine_at = document.find("\"engine\"").expect("the engine column");
     let cost_at = document
@@ -2332,11 +1725,6 @@ fn sample_row(scenario: &str, storage: &str) -> Measurement {
     )
 }
 
-/// A cell spec survives the trip through the environment variable.
-///
-/// The parent and the child agree on this string and nothing else, so a
-/// format change on one side is a child that panics on a spec it cannot read,
-/// inside a process whose stderr the parent only prints on failure.
 #[test]
 #[ignore = "benchmark plumbing, opt-in: cargo test --test pmtiles_benchmarks -- --ignored"]
 fn a_cell_spec_round_trips_through_its_string_form() {

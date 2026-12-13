@@ -344,6 +344,7 @@ annotated   fs-detected  tests/pmtiles_benchmarks.rs::every_read_scenario_report
 annotated   fs-detected  tests/pmtiles_benchmarks.rs::pmtiles_versus_directory
 annotated   fs-detected  tests/pmtiles_benchmarks.rs::the_brink_cells_root_stops_just_under_the_writers_cutoff
 annotated   fs-detected  tests/pmtiles_benchmarks.rs::the_cold_split_accounts_for_the_whole_combined_row
+annotated   fs-detected  tests/pmtiles_api_cleanups_1853.rs::the_fallible_constructors_drop_the_try_prefix
 annotated   fs-detected  tests/pmtiles_bounded_memory.rs::an_archive_past_four_gibibytes_finalizes_in_bounded_memory
 annotated   fs-detected  tests/pmtiles_bounded_memory.rs::issue_1263_a_large_pyramid_still_hits_the_same_cap
 annotated   fs-detected  tests/pmtiles_bounded_memory.rs::issue_1263_a_mid_size_pyramid_with_the_default_budget_stays_proportionate
