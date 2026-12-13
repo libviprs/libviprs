@@ -89,7 +89,7 @@ fn push_run(tiles: &mut BTreeMap<u64, Vec<u8>>, bytes: &[u8], header: &Header, e
 fn walk(path: &Path) -> Walked {
     let bytes =
         std::fs::read(path).unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()));
-    let header = Header::try_decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
+    let header = Header::decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
 
     let root = section(&bytes, &header, header.root_offset, header.root_length);
     let mut tiles = BTreeMap::new();
@@ -114,19 +114,19 @@ fn walk(path: &Path) -> Walked {
 
 fn walk_metadata(path: &Path) -> Metadata {
     let bytes = std::fs::read(path).expect("the archive is readable");
-    let header = Header::try_decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
+    let header = Header::decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
     let raw = section(
         &bytes,
         &header,
         header.metadata_offset,
         header.metadata_length,
     );
-    Metadata::try_from_json(&raw).expect("the sink wrote parseable metadata")
+    Metadata::from_json(&raw).expect("the sink wrote parseable metadata")
 }
 
 fn walk_metadata_json(path: &Path) -> serde_json::Value {
     let bytes = std::fs::read(path).expect("the archive is readable");
-    let header = Header::try_decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
+    let header = Header::decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
     let raw = section(
         &bytes,
         &header,
@@ -1349,7 +1349,7 @@ fn the_requested_order_survives_the_sink_wrappers() {
 
 fn entries(path: &Path) -> Vec<Entry> {
     let bytes = std::fs::read(path).expect("the archive is readable");
-    let header = Header::try_decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
+    let header = Header::decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
     let root = section(&bytes, &header, header.root_offset, header.root_length);
     let mut out = Vec::new();
     for entry in deserialize_entries(&root).expect("the root directory parses") {
@@ -1370,7 +1370,7 @@ fn entries(path: &Path) -> Vec<Entry> {
 
 fn tile_data(path: &Path) -> Vec<u8> {
     let bytes = std::fs::read(path).expect("the archive is readable");
-    let header = Header::try_decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
+    let header = Header::decode(&bytes[..HEADER_BYTES]).expect("the sink wrote a v3 header");
     let start = usize::try_from(header.tile_data_offset).expect("a unit-scale archive fits");
     let length = usize::try_from(header.tile_data_length).expect("a unit-scale archive fits");
     bytes[start..start + length].to_vec()
@@ -1653,7 +1653,7 @@ fn issue_1328_the_archive_carries_the_geo_transform_bit_equal() {
         );
     }
 
-    let reader = libviprs::pmtiles::Reader::try_open(&out).expect("the archive opens");
+    let reader = libviprs::pmtiles::Reader::open(&out).expect("the archive opens");
     let read = reader
         .geo_transform()
         .expect("the metadata parses")
@@ -1696,7 +1696,7 @@ fn issue_1328_an_archive_without_a_transform_reads_as_before() {
         json["vnd.libviprs"].get("geo_transform").is_none(),
         "no transform given, so no key written: {json}"
     );
-    let reader = libviprs::pmtiles::Reader::try_open(&out).expect("the archive opens");
+    let reader = libviprs::pmtiles::Reader::open(&out).expect("the archive opens");
     assert_eq!(reader.geo_transform().expect("parses"), None);
 }
 
