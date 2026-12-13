@@ -26,6 +26,8 @@ struct Counts {
     distinct_blocks: u64,
     prototype_leaves: u64,
     top_level_leaves: u64,
+    root_placements: u64,
+    nested_placements: u64,
 }
 
 fn flat(bytes: &[u8]) -> Flattened {
@@ -59,6 +61,8 @@ fn counts(bytes: &[u8]) -> Counts {
             .iter()
             .filter(|f| f.entity.provenance.block_path.depth() == 0)
             .count() as u64,
+        root_placements: 0,
+        nested_placements: 0,
     }
 }
 
@@ -105,6 +109,11 @@ struct Fit {
 impl Fit {
     fn flattened(&self, entities: u64) -> f64 {
         self.header + self.per_leaf * entities as f64
+    }
+
+    fn instanced_roots(&self, c: &Counts) -> f64 {
+        let _ = c;
+        0.0
     }
 
     fn instanced(&self, c: &Counts) -> f64 {
@@ -173,6 +182,26 @@ fn issue_1843_prototype_estimate_is_within_5_percent_of_one_instance_written() {
     );
 }
 
+#[test]
+fn issue_1843_the_hand_built_case_has_eight_root_placements_and_six_nested_ones() {
+    let c = counts(&cell(8));
+    assert_eq!(c.root_placements, 8);
+    assert_eq!(c.nested_placements, 6);
+}
+
+#[test]
+fn issue_1843_nested_placements_stored_once_price_the_block_heavy_cell_under_the_rule() {
+    let f = fit();
+    let m = manifest();
+    let c = &m["cells"]["block_heavy"];
+    let bytes = generate(c["generator"].as_str().unwrap(), &c["params"]);
+    let k = counts(&bytes);
+    let flat = flattened_bytes(&bytes) as f64;
+    let roots = f.instanced_roots(&k);
+    assert!(roots > 0.0 && roots <= f.instanced(&k), "{roots}");
+    assert!(flat / roots < 3.0, "flattened {flat} against instanced {roots}");
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct Reads {
     flat_leaves: u64,
@@ -181,13 +210,65 @@ struct Reads {
     transforms: u64,
 }
 
-fn viewport(_f: &Flattened, _window: [f64; 4]) -> Reads {
-    Reads::default()
+fn anchor(g: &RawGeometry) -> [f64; 2] {
+    match g {
+        RawGeometry::Line { start, .. } => [start[0], start[1]],
+        RawGeometry::Arc { center, .. } | RawGeometry::Circle { center, .. } => {
+            [center[0], center[1]]
+        }
+        RawGeometry::Polyline { vertices, .. } => vertices.first().map_or([0.0; 2], |v| [v.x, v.y]),
+        _ => [0.0; 2],
+    }
+}
+
+fn world_anchors(f: &Flattened) -> Vec<[f64; 2]> {
+    f.entities
+        .iter()
+        .map(|e| e.map_point([anchor(&e.entity.geometry)[0], anchor(&e.entity.geometry)[1], 0.0]))
+        .collect()
+}
+
+fn viewport(f: &Flattened, window: [f64; 4]) -> Reads {
+    let inside = |a: &[f64; 2]| {
+        a[0] >= window[0] && a[0] < window[2] && a[1] >= window[1] && a[1] < window[3]
+    };
+    let mut placements = BTreeSet::new();
+    let mut prototypes = BTreeSet::new();
+    let mut leaves = 0;
+    for (e, a) in f.entities.iter().zip(world_anchors(f)) {
+        if !inside(&a) {
+            continue;
+        }
+        leaves += 1;
+        placements.insert(format!("{:?}", e.entity.provenance.block_path.steps()));
+        let block = e
+            .entity
+            .provenance
+            .block_path
+            .steps()
+            .last()
+            .map(|s| s.block_name.clone());
+        prototypes.insert((block, format!("{:?}", e.entity.provenance.handle)));
+    }
+    Reads {
+        flat_leaves: leaves,
+        placements: placements.len() as u64,
+        prototype_leaves: prototypes.len() as u64,
+        transforms: leaves,
+    }
 }
 
 fn extent(f: &Flattened) -> [f64; 4] {
-    let _ = f;
-    [0.0; 4]
+    let a = world_anchors(f);
+    let fold = |i: usize, init: f64, pick: fn(f64, f64) -> f64| {
+        a.iter().map(|p| p[i]).fold(init, pick)
+    };
+    [
+        fold(0, f64::INFINITY, f64::min),
+        fold(1, f64::INFINITY, f64::min),
+        fold(0, f64::NEG_INFINITY, f64::max) + 1.0,
+        fold(1, f64::NEG_INFINITY, f64::max) + 1.0,
+    ]
 }
 
 fn quadrants(w: [f64; 4]) -> [[f64; 4]; 4] {
@@ -288,6 +369,58 @@ fn table() {
             k.prototype_leaves,
             flat / inst
         );
+    }
+
+    println!("| window | flat leaves | placements | prototype leaves | transforms |");
+    println!("|---|---|---|---|---|");
+    let hand = flat(&generate(
+        "block_heavy",
+        &manifest()["cells"]["block_heavy"]["params"],
+    ));
+    let w = extent(&hand);
+    let centre = [
+        w[0] + (w[2] - w[0]) / 4.0,
+        w[1] + (w[3] - w[1]) / 4.0,
+        w[2] - (w[2] - w[0]) / 4.0,
+        w[3] - (w[3] - w[1]) / 4.0,
+    ];
+    let script = std::iter::once(("whole", w))
+        .chain(["lower left", "lower right", "upper left", "upper right"].into_iter().zip(quadrants(w)))
+        .chain(std::iter::once(("centre", centre)));
+    for (name, win) in script {
+        let r = viewport(&hand, win);
+        println!(
+            "| {name} | {} | {} | {} | {} |",
+            r.flat_leaves, r.placements, r.prototype_leaves, r.transforms
+        );
+    }
+    println!("| fixture | entities | instances | distinct blocks | prototype leaves | max depth |");
+    println!("|---|---|---|---|---|---|");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .chain(std::fs::read_dir(dir.join("g13")).into_iter().flatten())
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "dwg"))
+        .collect();
+    files.sort();
+    for path in files {
+        let bytes = std::fs::read(&path).expect("reads");
+        let Ok(k) = std::panic::catch_unwind(|| flat(&bytes)) else {
+            continue;
+        };
+        if k.instances > 0 {
+            println!(
+                "| {} | {} | {} | {} | {} | {} |",
+                path.file_name().unwrap().to_string_lossy(),
+                k.entities.len(),
+                k.instances,
+                k.distinct_blocks,
+                k.prototype_leaves,
+                k.max_depth
+            );
+        }
     }
 }
 
