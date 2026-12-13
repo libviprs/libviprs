@@ -77,7 +77,7 @@ impl TileType {
         }
     }
 
-    pub fn try_from_tile_format(format: TileFormat) -> Result<Self, PmTilesError> {
+    pub fn from_tile_format(format: TileFormat) -> Result<Self, PmTilesError> {
         match format {
             TileFormat::Png => Ok(Self::Png),
             TileFormat::Jpeg { .. } => Ok(Self::Jpeg),
@@ -296,7 +296,7 @@ impl Header {
         out
     }
 
-    pub fn try_decode(bytes: &[u8]) -> Result<Self, PmTilesError> {
+    pub fn decode(bytes: &[u8]) -> Result<Self, PmTilesError> {
         if bytes.len() < HEADER_BYTES {
             return Err(PmTilesError::ShortHeader {
                 got: bytes.len(),
@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn the_oracle_s_header_decodes_to_the_values_go_pmtiles_reports() {
-        let header = Header::try_decode(&oracle_header_bytes()).expect("a real archive's header");
+        let header = Header::decode(&oracle_header_bytes()).expect("a real archive's header");
 
         assert_eq!(header.root_offset, 127);
         assert_eq!(header.root_length, 35);
@@ -507,7 +507,7 @@ mod tests {
 
     #[test]
     fn the_length_is_the_flag_for_leaves_not_the_offset() {
-        let header = Header::try_decode(&oracle_header_bytes()).unwrap();
+        let header = Header::decode(&oracle_header_bytes()).unwrap();
         assert_eq!(header.leaf_directories_offset, header.tile_data_offset);
         assert_ne!(header.leaf_directories_offset, 0);
         assert!(!header.has_leaves());
@@ -565,11 +565,11 @@ mod tests {
     #[test]
     fn a_header_round_trips_through_its_bytes() {
         let header = saturated_header();
-        assert_eq!(Header::try_decode(&header.encode()).unwrap(), header);
+        assert_eq!(Header::decode(&header.encode()).unwrap(), header);
 
         let mut padded = header.encode().to_vec();
         padded.extend_from_slice(&[0xAB; 500]);
-        assert_eq!(Header::try_decode(&padded).unwrap(), header);
+        assert_eq!(Header::decode(&padded).unwrap(), header);
     }
 
     #[test]
@@ -583,7 +583,7 @@ mod tests {
             center_lat_e7: -450_000_000,
             ..Header::default()
         };
-        let back = Header::try_decode(&header.encode()).unwrap();
+        let back = Header::decode(&header.encode()).unwrap();
         assert_eq!(back.min_lon_e7, i32::MIN);
         assert_eq!(back.min_lat_e7, -1);
         assert_eq!(back.center_lon_e7, -900_000_000);
@@ -600,30 +600,30 @@ mod tests {
         let mut bad_magic = good;
         bad_magic[3] = b'X';
         assert!(matches!(
-            Header::try_decode(&bad_magic),
+            Header::decode(&bad_magic),
             Err(PmTilesError::BadMagic { .. })
         ));
 
         let mut v2 = good;
         v2[7] = 2;
         assert!(matches!(
-            Header::try_decode(&v2),
+            Header::decode(&v2),
             Err(PmTilesError::UnsupportedVersion { found: 2 })
         ));
 
         assert!(matches!(
-            Header::try_decode(&good[..126]),
+            Header::decode(&good[..126]),
             Err(PmTilesError::ShortHeader {
                 got: 126,
                 want: 127
             })
         ));
         assert!(matches!(
-            Header::try_decode(&[]),
+            Header::decode(&[]),
             Err(PmTilesError::ShortHeader { got: 0, .. })
         ));
 
-        assert!(Header::try_decode(&good).is_ok());
+        assert!(Header::decode(&good).is_ok());
     }
 
     #[test]
@@ -635,7 +635,7 @@ mod tests {
         bytes[100] = 20;
         bytes[101] = 4;
 
-        let header = Header::try_decode(&bytes).expect("an archive must still open");
+        let header = Header::decode(&bytes).expect("an archive must still open");
         assert_eq!(header.internal_compression, Compression::Other(9));
         assert_eq!(header.tile_compression, Compression::Brotli);
         assert_eq!(header.tile_type, TileType::Other(7));
@@ -674,15 +674,15 @@ mod tests {
     #[test]
     fn the_libviprs_tile_formats_map_to_tile_types_and_raw_does_not() {
         assert_eq!(
-            TileType::try_from_tile_format(TileFormat::Png).unwrap(),
+            TileType::from_tile_format(TileFormat::Png).unwrap(),
             TileType::Png
         );
         assert_eq!(
-            TileType::try_from_tile_format(TileFormat::Jpeg { quality: 80 }).unwrap(),
+            TileType::from_tile_format(TileFormat::Jpeg { quality: 80 }).unwrap(),
             TileType::Jpeg
         );
         assert!(matches!(
-            TileType::try_from_tile_format(TileFormat::Raw),
+            TileType::from_tile_format(TileFormat::Raw),
             Err(PmTilesError::UnsupportedTileFormat { .. })
         ));
         assert_eq!(TileType::Png.extension(), Some("png"));

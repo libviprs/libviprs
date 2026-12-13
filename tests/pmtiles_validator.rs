@@ -509,7 +509,7 @@ fn an_archive_shorter_than_the_header_is_flagged() {
 #[cfg_attr(miri, ignore)]
 fn a_directory_that_does_not_decompress_is_a_finding_and_not_a_crash() {
     let archive = golden("raster-z0z2.pmtiles", RASTER_GOLDEN_SHA256);
-    let header = Header::try_decode(&archive).expect("the header decodes");
+    let header = Header::decode(&archive).expect("the header decodes");
     assert_eq!(header.internal_compression, Compression::Gzip);
     // Point the root at the tile data, which is PNG bytes and not gzip.
     let broken = with_u64(&archive, OFF_ROOT_OFFSET, header.tile_data_offset);

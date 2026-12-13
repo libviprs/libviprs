@@ -99,7 +99,7 @@ fn reads_snapshot() -> (u64, u64) {
 /// A `RangeReader` that times the real one.
 ///
 /// This is the half of the attribution that needs no product code at all: the
-/// transport is a public trait and `Reader::try_new` takes any implementation
+/// transport is a public trait and `Reader::new` takes any implementation
 /// of it, so the pread can be timed from a test. The lock cannot, which is why
 /// the other half is `cfg`-gated instrumentation inside `reader.rs`.
 struct TimedSource(FileRangeReader);
@@ -605,7 +605,7 @@ fn the_concurrent_tail_is_attributed() {
 
     // Say what shape the thing being measured actually is, because the whole
     // hypothesis is a claim about how many slots the cache holds.
-    let shape = Reader::try_open(&archive).expect("the archive opens");
+    let shape = Reader::open(&archive).expect("the archive opens");
     let root = shape.root_entries();
     let leaf_pointers = root.iter().filter(|entry| entry.is_leaf()).count();
     println!(
@@ -631,8 +631,8 @@ fn the_concurrent_tail_is_attributed() {
     let mut lines: Vec<String> = Vec::new();
 
     // The shared reader, timed transport: the harness's configuration.
-    let shared = Reader::try_new(TimedSource(
-        FileRangeReader::try_open(&archive).expect("the archive opens for ranged reads"),
+    let shared = Reader::new(TimedSource(
+        FileRangeReader::open(&archive).expect("the archive opens for ranged reads"),
     ))
     .expect("the shared reader opens");
     let shared_lookup = |reader: &Reader<TimedSource>, coord: TileCoord| {
@@ -646,8 +646,8 @@ fn the_concurrent_tail_is_attributed() {
     // One reader per thread: the same work with every mutex private.
     let per_thread: Vec<Reader<TimedSource>> = (0..*thread_counts.iter().max().unwrap_or(&8))
         .map(|_| {
-            Reader::try_new(TimedSource(
-                FileRangeReader::try_open(&archive).expect("the archive opens for ranged reads"),
+            Reader::new(TimedSource(
+                FileRangeReader::open(&archive).expect("the archive opens for ranged reads"),
             ))
             .expect("a per-thread reader opens")
         })
@@ -665,7 +665,7 @@ fn the_concurrent_tail_is_attributed() {
     let deep = if wants("pm-deep") {
         let leaf_entries = env_usize("LIBVIPRS_PROBE_DEEP_LEAF_ENTRIES", 350);
         let path = ensure_deep_archive(&dir, &all, leaf_entries);
-        let shape = Reader::try_open(&path).expect("the deep archive opens");
+        let shape = Reader::open(&path).expect("the deep archive opens");
         let leaves = shape.root_entries().iter().filter(|e| e.is_leaf()).count();
         println!(
             "probe: deep archive at {leaf_entries} entries a leaf holds {} root entries, {leaves} leaf pointers",
@@ -673,8 +673,8 @@ fn the_concurrent_tail_is_attributed() {
         );
         drop(shape);
         let readers = vec![
-            Reader::try_new(TimedSource(
-                FileRangeReader::try_open(&path).expect("the deep archive opens for ranged reads"),
+            Reader::new(TimedSource(
+                FileRangeReader::open(&path).expect("the deep archive opens for ranged reads"),
             ))
             .expect("the deep reader opens"),
         ];

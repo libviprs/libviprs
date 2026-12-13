@@ -267,7 +267,7 @@ fn bound_for(tiles: u64, sort_buffer_records: usize, dedupe_memory_bytes: usize)
 
 /// A `Write + Seek` that tracks where it is and throws the bytes away.
 ///
-/// `Writer::try_new` takes any `W: Write + Seek`, and a bounded-memory
+/// `Writer::new` takes any `W: Write + Seek`, and a bounded-memory
 /// measurement should not also be a measurement of how fast this machine's
 /// filesystem is. Dropping the output keeps the run honest in the one way that
 /// matters here: the writer still performs every copy, every seek and every
@@ -385,7 +385,7 @@ fn measure_write_with(
     let (_guard, baseline) = start_measuring();
 
     let mut writer =
-        Writer::try_new(Discard::default(), scratch.path(), options).expect("the writer opens");
+        Writer::new(Discard::default(), scratch.path(), options).expect("the writer opens");
     let mut bytes = vec![0u8; 64];
     for index in 0..tiles {
         let x = (index % side) as u32;
@@ -785,7 +785,7 @@ fn one_rss_row() {
     let mut payload = vec![0u8; PAYLOAD_BYTES];
 
     let (_guard, baseline) = start_measuring();
-    let mut writer = Writer::try_new(
+    let mut writer = Writer::new(
         Discard::default(),
         scratch.path(),
         WriterOptions::default().with_tile_type(TileType::Png),
@@ -859,7 +859,7 @@ fn an_archive_past_four_gibibytes_finalizes_in_bounded_memory() {
     let (_guard, baseline) = start_measuring();
 
     let mut writer =
-        Writer::try_new(Discard::default(), scratch.path(), options).expect("the writer opens");
+        Writer::new(Discard::default(), scratch.path(), options).expect("the writer opens");
 
     let zoom: u8 = 9;
     let side: u64 = 1 << zoom;

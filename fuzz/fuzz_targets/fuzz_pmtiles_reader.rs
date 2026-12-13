@@ -31,7 +31,7 @@ use libviprs::pmtiles::{Header, tileid_to_zxy, zxy_to_tileid};
 ///
 /// * [`validate_bytes`], which is the whole-archive walk: header, section
 ///   bounds, root directory, every leaf behind it;
-/// * `Header::try_decode`, on the raw input;
+/// * `Header::decode`, on the raw input;
 /// * `deserialize_entries`, with the input taken as an already-decompressed
 ///   directory body, which is what a reader hands it after the gzip;
 /// * `decode_uvarint`, the primitive the other three are built from.
@@ -95,7 +95,7 @@ fuzz_target!(|data: &[u8]| {
                 "a report with no findings and no header"
             );
             assert!(
-                Header::try_decode(data).is_ok(),
+                Header::decode(data).is_ok(),
                 "the validator found nothing wrong with bytes the header decoder refuses"
             );
         }
@@ -150,7 +150,7 @@ fuzz_target!(|data: &[u8]| {
 
     // The header, on the raw bytes. Total over every input: either a header or
     // a typed refusal.
-    if let Ok(header) = Header::try_decode(data) {
+    if let Ok(header) = Header::decode(data) {
         assert!(data.len() >= 127);
         // `has_leaves` must read the length and never the offset. Every
         // archive go-pmtiles writes without leaves still carries a non-zero
@@ -162,7 +162,7 @@ fuzz_target!(|data: &[u8]| {
         // byte reads as true, and the encoder writes 1, so an input carrying
         // 0x42 there is a legitimate archive whose re-encoding differs by one
         // byte. What has to hold is that no field was lost.
-        assert_eq!(Header::try_decode(&header.encode()).ok(), Some(header));
+        assert_eq!(Header::decode(&header.encode()).ok(), Some(header));
     }
 
     // The input as an already-decompressed directory body.

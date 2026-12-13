@@ -149,7 +149,7 @@ fn header_round_trips_through_exactly_127_bytes() {
     assert_eq!(&bytes[..7], b"PMTiles");
     assert_eq!(bytes[7], 3);
 
-    let decoded = Header::try_decode(&bytes).expect("a header this crate wrote decodes");
+    let decoded = Header::decode(&bytes).expect("a header this crate wrote decodes");
     assert_eq!(decoded, header);
 }
 
@@ -160,25 +160,25 @@ fn a_foreign_or_truncated_header_is_refused_with_a_typed_error() {
     let mut bad_magic = good;
     bad_magic[0] = b'X';
     assert!(matches!(
-        Header::try_decode(&bad_magic),
+        Header::decode(&bad_magic),
         Err(PmTilesError::BadMagic { .. })
     ));
 
     let mut bad_version = good;
     bad_version[7] = 4;
     assert!(matches!(
-        Header::try_decode(&bad_version),
+        Header::decode(&bad_version),
         Err(PmTilesError::UnsupportedVersion { .. })
     ));
 
     assert!(matches!(
-        Header::try_decode(&good[..126]),
+        Header::decode(&good[..126]),
         Err(PmTilesError::ShortHeader { .. })
     ));
 
     // The positive control: the unmodified bytes still decode, so the three
     // refusals above are about what was changed and not about the fixture.
-    assert!(Header::try_decode(&good).is_ok());
+    assert!(Header::decode(&good).is_ok());
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn a_directory_round_trips_through_the_column_oriented_form() {
 #[test]
 fn metadata_carries_the_namespaced_libviprs_object() {
     let json = sample_metadata_json();
-    let meta = Metadata::try_from_json(json.as_bytes()).expect("the sample metadata parses");
+    let meta = Metadata::from_json(json.as_bytes()).expect("the sample metadata parses");
     let vnd = meta
         .vnd_libviprs
         .as_ref()
@@ -240,7 +240,7 @@ fn file_range_reader_returns_exactly_the_bytes_asked_for() {
     file.write_all(&payload).expect("write");
     file.flush().expect("flush");
 
-    let reader = FileRangeReader::try_open(file.path()).expect("open");
+    let reader = FileRangeReader::open(file.path()).expect("open");
     assert_eq!(reader.size().unwrap(), Some(256));
 
     assert_eq!(reader.read_range(0, 4).unwrap(), &payload[0..4]);
@@ -265,8 +265,7 @@ fn range_reader_is_object_safe() {
     file.write_all(b"PMTiles").expect("write");
     file.flush().expect("flush");
 
-    let boxed: Box<dyn RangeReader> =
-        Box::new(FileRangeReader::try_open(file.path()).expect("open"));
+    let boxed: Box<dyn RangeReader> = Box::new(FileRangeReader::open(file.path()).expect("open"));
     assert_eq!(boxed.read_range(0, 7).unwrap(), b"PMTiles");
 }
 
@@ -859,7 +858,7 @@ fn every_golden_header_decodes_and_re_encodes_byte_for_byte() {
             "{name}'s first 127 bytes are not the header the vectors carry"
         );
 
-        let header = Header::try_decode(&bytes).expect("a real archive's header decodes");
+        let header = Header::decode(&bytes).expect("a real archive's header decodes");
         let want = &entry["decoded_by_pmtiles_DeserializeHeader"];
 
         let u64_field = |key: &str| want[key].as_u64().unwrap_or_else(|| panic!("{name}.{key}"));
@@ -1370,7 +1369,7 @@ fn the_leaf_golden_decodes_and_re_serialises_every_one_of_its_six_leaves() {
 fn issue_1328_geo_transform_json_shape_is_pinned_and_older_archives_still_parse() {
     // An archive written before the key existed reads with no transform.
     let old = r#"{"vnd.libviprs":{"libviprs_meta_version":1,"libviprs_version":"1.0.0","coordinate_convention":"zxy"}}"#;
-    let meta = Metadata::try_from_json(old.as_bytes()).expect("old metadata parses");
+    let meta = Metadata::from_json(old.as_bytes()).expect("old metadata parses");
     assert!(
         meta.vnd_libviprs
             .expect("namespace")
@@ -1380,7 +1379,7 @@ fn issue_1328_geo_transform_json_shape_is_pinned_and_older_archives_still_parse(
 
     // The wire shape: six coefficients in libviprs order, the pixel origin named.
     let new = r#"{"vnd.libviprs":{"libviprs_meta_version":1,"libviprs_version":"1.0.0","coordinate_convention":"zxy","geo_transform":{"coefficients":[0.5,0.0,100.0,0.0,-0.5,200.0],"pixel_origin":"corner"}}}"#;
-    let meta = Metadata::try_from_json(new.as_bytes()).expect("new metadata parses");
+    let meta = Metadata::from_json(new.as_bytes()).expect("new metadata parses");
     let geo = meta
         .vnd_libviprs
         .as_ref()
@@ -1395,5 +1394,5 @@ fn issue_1328_geo_transform_json_shape_is_pinned_and_older_archives_still_parse(
 
     // An origin this build does not know is a parse error, never a guess.
     let odd = new.replace("corner", "somewhere");
-    assert!(Metadata::try_from_json(odd.as_bytes()).is_err());
+    assert!(Metadata::from_json(odd.as_bytes()).is_err());
 }

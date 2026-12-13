@@ -132,7 +132,7 @@ pub trait ObjectStore: Send + Sync {
     /// one choice in this module worth reading twice. `None` is a *legal*
     /// answer from [`RangeReader::size`](crate::pmtiles::RangeReader::size),
     /// because a streaming transport genuinely may not know, and it disables
-    /// the four `SectionOutOfBounds` checks in `Reader::try_new`. So a default
+    /// the four `SectionOutOfBounds` checks in `Reader::new`. So a default
     /// of `Ok(None)` would hand every backend that never thought about `size`
     /// a reader with those checks quietly switched off, and nothing anywhere
     /// would report a problem. A refusal makes a backend say out loud that it

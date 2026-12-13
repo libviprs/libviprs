@@ -1,8 +1,8 @@
+use libviprs::pmtiles::header::TileType;
 use libviprs::pmtiles::range::FileRangeReader;
 use libviprs::pmtiles::reader::MAX_DIRECTORY_BYTES;
 use libviprs::pmtiles::validate::ValidationLimits;
 use libviprs::pmtiles::{Header, Metadata, PmTilesError, Reader, Writer, WriterOptions};
-use libviprs::pmtiles::header::TileType;
 use libviprs::sink::TileFormat;
 
 const ERRORS: &str = include_str!("../src/pmtiles/mod.rs");
@@ -23,6 +23,7 @@ fn a_raw_tile_format_is_refused_by_name() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn the_fallible_constructors_drop_the_try_prefix() {
     assert!(Header::decode(&[]).is_err());
     assert!(Metadata::from_json(b"[]").is_err());
@@ -30,7 +31,8 @@ fn the_fallible_constructors_drop_the_try_prefix() {
     let file = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
     assert!(FileRangeReader::from_file(file).is_ok());
     assert!(Reader::open("/nonexistent/1853.pmtiles").is_err());
-    assert!(Reader::new(std::io::Cursor::new(Vec::<u8>::new())).is_err());
+    let source = FileRangeReader::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+    assert!(Reader::new(source).is_err());
     let scratch = std::env::temp_dir().join("lv-1853-scratch");
     let sink = std::io::Cursor::new(Vec::new());
     assert!(Writer::new(sink, &scratch, WriterOptions::default()).is_ok());

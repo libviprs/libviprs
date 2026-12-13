@@ -93,11 +93,11 @@ pub const COORDINATE_CONVENTION: &str = "zxy";
 /// use libviprs::pmtiles::Metadata;
 ///
 /// // The minimum conformant metadata is an empty object, and it parses.
-/// let meta = Metadata::try_from_json(b"{}").unwrap();
+/// let meta = Metadata::from_json(b"{}").unwrap();
 /// assert!(meta.name.is_none());
 ///
 /// // A key this struct does not name survives the round trip.
-/// let meta = Metadata::try_from_json(br#"{"tilejson":"3.0.0"}"#).unwrap();
+/// let meta = Metadata::from_json(br#"{"tilejson":"3.0.0"}"#).unwrap();
 /// let out = String::from_utf8(meta.to_json().unwrap()).unwrap();
 /// assert!(out.contains("tilejson"));
 /// ```
@@ -215,7 +215,7 @@ impl Metadata {
     /// Refuses anything that is not a JSON object, which the spec makes a
     /// `MUST`: an array or a bare scalar there is a malformed archive, not a
     /// variation to tolerate.
-    pub fn try_from_json(bytes: &[u8]) -> Result<Self, PmTilesError> {
+    pub fn from_json(bytes: &[u8]) -> Result<Self, PmTilesError> {
         Ok(serde_json::from_slice(bytes)?)
     }
 
@@ -425,10 +425,7 @@ mod tests {
         assert_eq!(json, want);
 
         // And it parses back to what it came from.
-        assert_eq!(
-            Metadata::try_from_json(json.as_bytes()).unwrap(),
-            saturated()
-        );
+        assert_eq!(Metadata::from_json(json.as_bytes()).unwrap(), saturated());
     }
 
     #[test]
@@ -437,7 +434,7 @@ mod tests {
         // where every tool puts what it cares about. A read-modify-write that
         // dropped what it did not recognise would destroy their data.
         let meta =
-            Metadata::try_from_json(ORACLE_METADATA.as_bytes()).expect("a real archive's metadata");
+            Metadata::from_json(ORACLE_METADATA.as_bytes()).expect("a real archive's metadata");
         assert_eq!(meta.name.as_deref(), Some("libviprs-oracle-raster"));
         assert_eq!(meta.tileset_type.as_deref(), Some("baselayer"));
         assert_eq!(meta.version.as_deref(), Some("1"));
@@ -459,7 +456,7 @@ mod tests {
         assert_eq!(meta.extra["minzoom"], serde_json::json!("0"));
         assert_eq!(meta.extra["maxzoom"], serde_json::json!("2"));
 
-        let round_tripped = Metadata::try_from_json(&meta.to_json().unwrap()).unwrap();
+        let round_tripped = Metadata::from_json(&meta.to_json().unwrap()).unwrap();
         assert_eq!(round_tripped, meta);
     }
 
@@ -467,7 +464,7 @@ mod tests {
     fn the_minimum_conformant_metadata_is_an_empty_object() {
         // The spec's own reference archives really do store exactly this, so a
         // parser that required any key would refuse them.
-        let meta = Metadata::try_from_json(b"{}").unwrap();
+        let meta = Metadata::from_json(b"{}").unwrap();
         assert_eq!(meta, Metadata::default());
         assert_eq!(meta.to_json().unwrap(), b"{}".to_vec());
     }
@@ -487,7 +484,7 @@ mod tests {
 
         // And a document using the dotted key parses into the typed field
         // rather than falling into `extra`.
-        let parsed = Metadata::try_from_json(json.as_bytes()).unwrap();
+        let parsed = Metadata::from_json(json.as_bytes()).unwrap();
         assert!(parsed.vnd_libviprs.is_some());
         assert!(!parsed.extra.contains_key("vnd.libviprs"));
     }
@@ -512,13 +509,13 @@ mod tests {
         let bad_inputs: [&[u8]; 6] = [b"[]", b"3", b"\"text\"", b"null", b"not json at all", b""];
         for bad in bad_inputs {
             assert!(
-                matches!(Metadata::try_from_json(bad), Err(PmTilesError::Metadata(_))),
+                matches!(Metadata::from_json(bad), Err(PmTilesError::Metadata(_))),
                 "{:?} must be refused",
                 String::from_utf8_lossy(bad)
             );
         }
         // The positive control: the smallest thing that is an object parses.
-        assert!(Metadata::try_from_json(b"{}").is_ok());
+        assert!(Metadata::from_json(b"{}").is_ok());
     }
     /// The same fixture with a WebP encoding, pinned separately (issue #1123).
     ///
@@ -563,7 +560,7 @@ mod tests {
         );
 
         assert_eq!(
-            Metadata::try_from_json(json.as_bytes()).unwrap(),
+            Metadata::from_json(json.as_bytes()).unwrap(),
             saturated_webp(),
             "and it parses back to what it came from"
         );

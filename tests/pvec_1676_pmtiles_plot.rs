@@ -210,7 +210,7 @@ fn files(dir: &Path) -> Vec<String> {
 
 /// The RGB of pixel (x, y) of a tile's PNG.
 fn tile_pixel(archive: &Path, z: u8, x: u32, y: u32, px: u32, py: u32) -> [u8; 3] {
-    let reader = Reader::try_open(archive).unwrap();
+    let reader = Reader::open(archive).unwrap();
     let png = reader
         .get_tile(z, x, y)
         .unwrap()
@@ -257,7 +257,7 @@ fn issue_1676_one_archive_per_sheet_named_by_its_position_and_layout() {
 fn issue_1676_the_header_is_a_png_pyramid_of_the_sheet() {
     let (out, dir) = plot_tiles("header", wide(), |p| p.dpi(254));
     let sheet = out.unwrap().sheets.remove(0);
-    let reader = Reader::try_open(&sheet.file).unwrap();
+    let reader = Reader::open(&sheet.file).unwrap();
     let h = reader.header();
     assert_eq!(h.tile_type, libviprs::pmtiles::TileType::Png);
     assert_eq!(h.addressed_tiles_count, sheet.tiles);
@@ -273,7 +273,7 @@ fn issue_1676_the_zoom_range_runs_from_one_tile_to_the_full_resolution() {
     // The pyramid halves down to one pixel: 2000 px sits on a 2048 canvas, so zoom 0 (one pixel,
     // one tile) to zoom 11 (eight tiles across).
     assert_eq!((sheet.min_zoom, sheet.max_zoom), (0, 11));
-    let reader = Reader::try_open(&sheet.file).unwrap();
+    let reader = Reader::open(&sheet.file).unwrap();
     assert_eq!((reader.min_zoom(), reader.max_zoom()), (0, 11));
     assert!(reader.tile_exists(0, 0, 0).unwrap());
     assert!(reader.tile_exists(11, 7, 3).unwrap());

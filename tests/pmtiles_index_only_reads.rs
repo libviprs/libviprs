@@ -344,7 +344,7 @@ fn fabricate() -> Fabricated {
 fn opening_an_archive_reads_the_header_and_the_root_and_nothing_else() {
     let fabricated = fabricate();
     let archive_size = fabricated.source.size;
-    let reader = Reader::try_new(fabricated.source).expect("the fabricated archive opens");
+    let reader = Reader::new(fabricated.source).expect("the fabricated archive opens");
 
     let fetched = reader.source().fetched_bytes();
     assert!(
@@ -377,7 +377,7 @@ fn a_root_addressed_tile_costs_one_read_of_its_own_length() {
         .iter()
         .map(|t| (t.expected(), t.absolute(), t.length as usize))
         .collect();
-    let reader = Reader::try_new(fabricated.source).expect("the fabricated archive opens");
+    let reader = Reader::new(fabricated.source).expect("the fabricated archive opens");
 
     for (tile, (bytes, absolute, length)) in fabricated.from_root.iter().zip(expected) {
         reader.source().forget();
@@ -405,7 +405,7 @@ fn a_leaf_addressed_tile_costs_the_leaf_once_and_then_only_the_tile() {
     let fabricated = fabricate();
     let first = fabricated.from_leaf[0];
     let second = fabricated.from_leaf[1];
-    let reader = Reader::try_new(fabricated.source).expect("the fabricated archive opens");
+    let reader = Reader::new(fabricated.source).expect("the fabricated archive opens");
 
     reader.source().forget();
     let got = reader
@@ -447,7 +447,7 @@ fn a_leaf_addressed_tile_costs_the_leaf_once_and_then_only_the_tile() {
 fn the_reads_really_land_past_the_four_gibibyte_line() {
     let fabricated = fabricate();
     let tile = fabricated.from_root[0];
-    let reader = Reader::try_new(fabricated.source).expect("the fabricated archive opens");
+    let reader = Reader::new(fabricated.source).expect("the fabricated archive opens");
     reader.source().forget();
     reader
         .get_tile(ZOOM, tile.x, tile.y)
@@ -484,7 +484,7 @@ fn a_whole_workload_never_fetches_the_metadata() {
         .copied()
         .collect();
     let missing = fabricated.missing;
-    let reader = Reader::try_new(fabricated.source).expect("the fabricated archive opens");
+    let reader = Reader::new(fabricated.source).expect("the fabricated archive opens");
 
     for _ in 0..8 {
         for tile in &tiles {
@@ -662,7 +662,7 @@ fn fabricate_leafy(leaves: usize) -> (Counting, Vec<Vec<Placed>>) {
 #[test]
 fn every_leaf_of_a_multi_leaf_archive_stays_cached() {
     let (source, groups) = fabricate_leafy(LEAVES);
-    let reader = Reader::try_new(source).expect("the fabricated archive opens");
+    let reader = Reader::new(source).expect("the fabricated archive opens");
     assert_eq!(
         reader.root_entries().len(),
         LEAVES,
@@ -759,7 +759,7 @@ fn the_miss_rate_over_a_cache_too_small_tracks_the_cache_size() {
     const LOOKUPS: usize = 4_096;
 
     let (source, groups) = fabricate_leafy(OVER_CACHE_LEAVES);
-    let reader = Reader::try_new(source).expect("the fabricated archive opens");
+    let reader = Reader::new(source).expect("the fabricated archive opens");
 
     // The cache covers every leaf of an archive this crate's own writer
     // produces, right up to the entry budget. Both halves are read at run time

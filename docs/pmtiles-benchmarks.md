@@ -52,7 +52,7 @@ so the history stays comparable:
 | `read_cold_lookup` | the binary search and the one `pread` for the tile |
 
 The phases are walked by hand through the same public API in the same order
-`Reader::try_new` uses, rather than by instrumenting the reader, because #1021
+`Reader::new` uses, rather than by instrumenting the reader, because #1021
 is a measurement issue and nothing on the product's hot path should change to
 be measured. What makes that honest is that the phases have to be the same work:
 `the_cold_split_accounts_for_the_whole_combined_row` runs the split's own steps

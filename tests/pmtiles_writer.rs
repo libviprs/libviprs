@@ -143,7 +143,7 @@ fn gunzip(bytes: &[u8]) -> Vec<u8> {
 /// means a silent mis-parse fails here instead of passing everywhere.
 fn parse_golden(name: &str) -> Golden {
     let bytes = golden(name);
-    let header = Header::try_decode(&bytes[..127]).expect("a golden has a decodable header");
+    let header = Header::decode(&bytes[..127]).expect("a golden has a decodable header");
 
     let root_slice = section(&bytes, header.root_offset, header.root_length);
     let mut entries = Vec::new();
@@ -254,7 +254,7 @@ fn rewrite(g: &Golden, dir: &Path, seed: u64) -> (PathBuf, Vec<u8>) {
 /// Pull the root and every leaf out of an archive we wrote, the same way
 /// [`parse_golden`] does, so the two can be compared field by field.
 fn parse_ours(bytes: &[u8]) -> Golden {
-    let header = Header::try_decode(&bytes[..127]).expect("our header decodes");
+    let header = Header::decode(&bytes[..127]).expect("our header decodes");
     let mut entries = Vec::new();
     for entry in deserialize_entries(&gunzip(section(
         bytes,
@@ -451,7 +451,7 @@ fn a_tile_entry_inside_a_leaf_is_relative_to_the_tile_data_section() {
     );
 
     let (_, ours) = rewrite(&g, dir.path(), 0x5eed_0002);
-    let header = Header::try_decode(&ours[..127]).expect("our header decodes");
+    let header = Header::decode(&ours[..127]).expect("our header decodes");
     assert!(
         header.leaf_directories_length > 0,
         "our archive of 21845 tiles should not have fitted in the root alone"
@@ -553,7 +553,7 @@ fn every_tile_in_every_leaf_resolves_through_the_tile_data_offset() {
     w.finish().unwrap();
 
     let bytes = std::fs::read(&out).unwrap();
-    let header = Header::try_decode(&bytes[..127]).unwrap();
+    let header = Header::decode(&bytes[..127]).unwrap();
     assert!(
         header.leaf_directories_length > 0,
         "this should have spilled"
@@ -637,7 +637,7 @@ fn the_leaf_offset_is_not_the_flag_the_leaf_length_is() {
     assert_eq!(g.header.leaf_directories_offset, g.header.tile_data_offset);
 
     let (_, ours) = rewrite(&g, dir.path(), 0x5eed_0003);
-    let header = Header::try_decode(&ours[..127]).unwrap();
+    let header = Header::decode(&ours[..127]).unwrap();
     assert_eq!(header.leaf_directories_length, 0);
     assert_ne!(
         header.leaf_directories_offset, 0,
@@ -655,7 +655,7 @@ fn the_root_directory_fits_the_sixteen_kilobyte_budget() {
     let dir = scratch();
     let g = parse_golden("leaves-z0z7.pmtiles");
     let (_, ours) = rewrite(&g, dir.path(), 0x5eed_0004);
-    let header = Header::try_decode(&ours[..127]).unwrap();
+    let header = Header::decode(&ours[..127]).unwrap();
     assert_eq!(header.root_offset, 127);
     assert!(
         header.root_offset + header.root_length <= 16384,
@@ -1412,7 +1412,7 @@ fn the_metadata_section_carries_the_libviprs_namespace() {
         done.header.metadata_offset,
         done.header.metadata_length,
     ));
-    let back = Metadata::try_from_json(&raw).expect("our metadata parses");
+    let back = Metadata::from_json(&raw).expect("our metadata parses");
     assert_eq!(back.name.as_deref(), Some("a drawing"));
     assert_eq!(
         back.vnd_libviprs
@@ -1534,7 +1534,7 @@ fn offsets_past_four_gibibytes_survive_the_arithmetic() {
         ..Header::default()
     };
     let encoded = header.encode();
-    let back = Header::try_decode(&encoded).expect("a large header decodes");
+    let back = Header::decode(&encoded).expect("a large header decodes");
     assert_eq!(back.tile_data_length, FOUR_GIB * 5);
     assert_eq!(back, header);
 }
@@ -1782,7 +1782,7 @@ fn the_writer_works_over_any_write_and_seek_sink() {
     let mut sink = std::io::Cursor::new(Vec::new());
     {
         let scratch_dir = scratch();
-        let mut w = Writer::try_new(
+        let mut w = Writer::new(
             &mut sink,
             scratch_dir.path(),
             WriterOptions::default()
@@ -1878,7 +1878,7 @@ fn the_bounds_the_writer_is_given_are_the_bounds_the_archive_carries() {
     w.finish().expect("the writer finishes");
 
     let bytes = std::fs::read(&out).expect("read the archive back");
-    let header = Header::try_decode(&bytes[..127]).expect("decode the header we wrote");
+    let header = Header::decode(&bytes[..127]).expect("decode the header we wrote");
     let (west, south, east, north) = header.bounds_degrees();
     let (lon, lat) = header.center_degrees();
 
@@ -2026,7 +2026,7 @@ fn an_arrival_archive_puts_the_tile_data_before_the_metadata_and_the_leaves() {
         let out = dir.path().join(format!("arrival-{label}.pmtiles"));
         write_shuffled(&g, &out, 0x5eed_1143, arrival_options(&g));
         let bytes = std::fs::read(&out).expect("the archive is on disk");
-        let h = Header::try_decode(&bytes[..127]).expect("our header decodes");
+        let h = Header::decode(&bytes[..127]).expect("our header decodes");
 
         assert_eq!(h.root_offset, 127, "{label}: the root follows the header");
         assert!(
@@ -2129,7 +2129,7 @@ fn round_trips_in_arrival_order(name: &str, dir: &Path) {
          predict the same offsets and nothing below can tell them apart"
     );
 
-    let reader = libviprs::pmtiles::Reader::try_open(&out).expect("the archive opens");
+    let reader = libviprs::pmtiles::Reader::open(&out).expect("the archive opens");
     assert_eq!(
         reader.header().tile_data_length,
         total,
@@ -2230,7 +2230,7 @@ fn capture_an_arrival_archive_for_the_go_pmtiles_oracle() {
                 write_in_this_order(&out, &order, options);
             }
             let bytes = std::fs::read(&out).expect("the archive is on disk");
-            let h = Header::try_decode(&bytes[..127]).expect("our header decodes");
+            let h = Header::decode(&bytes[..127]).expect("our header decodes");
             println!(
                 "{} {} bytes, tile data at {} for {}, metadata at {}, leaves at {} for {}, clustered {}",
                 out.display(),

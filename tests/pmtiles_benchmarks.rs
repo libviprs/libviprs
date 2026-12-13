@@ -358,7 +358,7 @@ fn cold_pass(storage: &str, output: &Path, plan: &PyramidPlan, coords: &[TileCoo
 
 /// One cold pass with the open taken apart into the phases it is made of.
 ///
-/// Each iteration walks `Reader::try_new`'s own steps by hand, in its order,
+/// Each iteration walks `Reader::new`'s own steps by hand, in its order,
 /// timing each one, and then times a lookup through a real reader. Doing it by
 /// hand rather than instrumenting `src/pmtiles/reader.rs` keeps this a
 /// measurement issue: nothing on the product's hot path changes to be measured
@@ -394,7 +394,7 @@ impl SplitPass {
 /// its own questions; they are separate test binaries and consolidating them
 /// is a change for its own PR rather than a rider on this one.
 ///
-/// `size` is deliberately not logged. `Reader::try_new` calls it to
+/// `size` is deliberately not logged. `Reader::new` calls it to
 /// bounds-check the header and it moves no bytes, so counting it would put an
 /// entry in the log that no phase of the split corresponds to.
 struct ReadLog<R: RangeReader> {
@@ -457,7 +457,7 @@ struct SplitIteration {
     tile: Option<Vec<u8>>,
 }
 
-/// One iteration of the split: `Reader::try_new`'s own steps, by hand, in its
+/// One iteration of the split: `Reader::new`'s own steps, by hand, in its
 /// order, each one timed.
 ///
 /// Split out of [`cold_split_pass`] so that
@@ -468,7 +468,7 @@ struct SplitIteration {
 /// while the copy that actually drifts went unchecked.
 fn split_iteration(output: &Path, coord: TileCoord) -> SplitIteration {
     split_iteration_over(output, coord, |path| {
-        FileRangeReader::try_open(path).expect("the archive opens")
+        FileRangeReader::open(path).expect("the archive opens")
     })
 }
 
@@ -495,7 +495,7 @@ fn split_iteration_over<R: RangeReader>(
     let open = at.elapsed();
 
     let at = Instant::now();
-    let header = Header::try_decode(
+    let header = Header::decode(
         &source
             .read_range(0, HEADER_BYTES)
             .expect("the header can be read"),
@@ -1362,14 +1362,14 @@ fn the_cold_split_accounts_for_the_whole_combined_row() {
 
     // The combined row's own path, over a source that writes down what it was
     // asked for. The substitution is exact rather than close:
-    // `PmTilesPyramidReader::try_open` is `pmtiles::Reader::try_open` and its
+    // `PmTilesPyramidReader::try_open` is `pmtiles::Reader::open` and its
     // `tile` is `tile_coord_to_zxy` then `get_tile` (`src/pyramid_reader.rs`),
-    // and `Reader::try_open(path)` is `Reader::try_new(FileRangeReader::
+    // and `Reader::open(path)` is `Reader::new(FileRangeReader::
     // try_open(path)?)` (`src/pmtiles/reader.rs`). Wrapping the file source
     // changes which reads are written down and none of which reads happen.
     let combined_log = read_tally();
-    let reader = libviprs::pmtiles::Reader::try_new(ReadLog::sharing(
-        FileRangeReader::try_open(&generated.output).expect("the archive opens"),
+    let reader = libviprs::pmtiles::Reader::new(ReadLog::sharing(
+        FileRangeReader::open(&generated.output).expect("the archive opens"),
         std::sync::Arc::clone(&combined_log),
     ))
     .expect("the archive opens for reading");
@@ -1386,7 +1386,7 @@ fn the_cold_split_accounts_for_the_whole_combined_row() {
         let log = std::sync::Arc::clone(&split_log);
         split_iteration_over(&generated.output, coord, move |path| {
             ReadLog::sharing(
-                FileRangeReader::try_open(path).expect("the archive opens"),
+                FileRangeReader::open(path).expect("the archive opens"),
                 std::sync::Arc::clone(&log),
             )
         })

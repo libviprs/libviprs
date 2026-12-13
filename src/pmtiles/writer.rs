@@ -1212,7 +1212,7 @@ pub struct Finish {
     /// The 127-byte header exactly as it was written.
     pub header: Header,
     /// Where the archive was published, for a writer made by
-    /// [`Writer::create`]. `None` for one made by [`Writer::try_new`], which
+    /// [`Writer::create`]. `None` for one made by [`Writer::new`], which
     /// wrote into a sink the caller owns and has no path to publish to.
     pub path: Option<PathBuf>,
 }
@@ -1439,7 +1439,7 @@ pub struct Writer<W: Write + Seek> {
     /// first tile.
     ///
     /// Captured rather than assumed to be zero, because
-    /// [`Writer::try_new`] promises every header offset is relative to the
+    /// [`Writer::new`] promises every header offset is relative to the
     /// sink's own position and a caller may be embedding the archive in
     /// something larger.
     archive_start: Option<u64>,
@@ -1526,7 +1526,7 @@ impl<W: Write + Seek> Writer<W> {
     ///
     /// Nothing is published, because there is nothing to publish to. Use
     /// [`Writer::create`] for the atomic-rename flavour.
-    pub fn try_new(
+    pub fn new(
         out: W,
         scratch_dir: impl AsRef<Path>,
         options: WriterOptions,
@@ -3226,13 +3226,13 @@ mod tests {
     #[cfg_attr(miri, ignore)]
     fn two_writers_in_one_scratch_directory_get_distinct_prefixes() {
         let dir = temp_dir();
-        let a: Writer<std::io::Cursor<Vec<u8>>> = Writer::try_new(
+        let a: Writer<std::io::Cursor<Vec<u8>>> = Writer::new(
             std::io::Cursor::new(Vec::new()),
             dir.path(),
             WriterOptions::default(),
         )
         .unwrap();
-        let b: Writer<std::io::Cursor<Vec<u8>>> = Writer::try_new(
+        let b: Writer<std::io::Cursor<Vec<u8>>> = Writer::new(
             std::io::Cursor::new(Vec::new()),
             dir.path(),
             WriterOptions::default(),
@@ -3577,7 +3577,7 @@ mod tests {
         // root rather than by trusting the header's own count. This entry count
         // is below `ROOT_ONLY_MAX_ENTRIES`, so the root is flat.
         let bytes = std::fs::read(&destination).unwrap();
-        let header = Header::try_decode(&bytes).expect("the header decodes");
+        let header = Header::decode(&bytes).expect("the header decodes");
         let root =
             &bytes[header.root_offset as usize..(header.root_offset + header.root_length) as usize];
         let plain = header
@@ -3613,7 +3613,7 @@ mod tests {
     fn the_window_carries_every_offset_and_length() {
         let dir = temp_dir();
         let mut sink = std::io::Cursor::new(Vec::new());
-        let mut w = Writer::try_new(&mut sink, dir.path(), WriterOptions::default()).unwrap();
+        let mut w = Writer::new(&mut sink, dir.path(), WriterOptions::default()).unwrap();
 
         let payloads: Vec<Vec<u8>> = (1..=5u8).map(|n| vec![n; n as usize * 3]).collect();
         for (index, payload) in payloads.iter().enumerate() {
@@ -3734,7 +3734,7 @@ mod tests {
     fn the_barrier_a_caller_asks_for_is_still_issued() {
         let dir = temp_dir();
         let mut sink = std::io::Cursor::new(Vec::new());
-        let mut w = Writer::try_new(&mut sink, dir.path(), WriterOptions::default()).unwrap();
+        let mut w = Writer::new(&mut sink, dir.path(), WriterOptions::default()).unwrap();
         let payload = b"one tile".as_slice();
         w.add_tile(3, 0, 0, payload, content_hash(payload)).unwrap();
 
@@ -3768,7 +3768,7 @@ mod tests {
         const PAYLOADS: usize = 64;
         let dir = temp_dir();
         let mut sink = std::io::Cursor::new(Vec::new());
-        let mut w = Writer::try_new(&mut sink, dir.path(), WriterOptions::default()).unwrap();
+        let mut w = Writer::new(&mut sink, dir.path(), WriterOptions::default()).unwrap();
         for index in 0..PAYLOADS as u64 {
             let (z, x, y) = crate::pmtiles::tileid_to_zxy(21 + index).unwrap();
             let payload = format!("payload {index}").into_bytes();
@@ -4069,7 +4069,7 @@ mod tests {
         const ENTRIES: u64 = 40_000;
         let dir = temp_dir();
         let mut sink = std::io::Cursor::new(Vec::new());
-        let mut w = Writer::try_new(
+        let mut w = Writer::new(
             &mut sink,
             dir.path(),
             WriterOptions::default().with_leaf_entries(1),
@@ -4133,7 +4133,7 @@ mod tests {
     fn a_writer_that_spilled_several_runs_still_sorts() {
         let dir = temp_dir();
         let mut sink = std::io::Cursor::new(Vec::new());
-        let mut w = Writer::try_new(&mut sink, dir.path(), WriterOptions::default()).unwrap();
+        let mut w = Writer::new(&mut sink, dir.path(), WriterOptions::default()).unwrap();
         // Ids 21..=84 are zoom 3, added back to front.
         for id in (21u64..=84).rev() {
             let (z, x, y) = crate::pmtiles::tileid_to_zxy(id).unwrap();
@@ -4179,7 +4179,7 @@ mod tests {
     impl CountingSink {
         /// A sink whose archive starts `preamble` bytes in.
         ///
-        /// Not zero, deliberately. `Writer::try_new` promises every header
+        /// Not zero, deliberately. `Writer::new` promises every header
         /// offset is relative to the sink's position rather than to the file,
         /// and an arrival writer that reserved a *file* prefix instead of an
         /// *archive* prefix passes every test that starts at zero.
@@ -4276,7 +4276,7 @@ mod tests {
 
         let dir = temp_dir();
         let mut sink = CountingSink::starting_at(PREAMBLE);
-        let mut w = Writer::try_new(
+        let mut w = Writer::new(
             &mut sink,
             dir.path(),
             WriterOptions::default().with_layout(Layout::Arrival),
@@ -4340,7 +4340,7 @@ mod tests {
         let control_dir = temp_dir();
         let mut control = CountingSink::starting_at(PREAMBLE);
         let mut w =
-            Writer::try_new(&mut control, control_dir.path(), WriterOptions::default()).unwrap();
+            Writer::new(&mut control, control_dir.path(), WriterOptions::default()).unwrap();
         for (id, payload) in &tiles {
             let (z, x, y) = crate::pmtiles::tileid_to_zxy(*id).unwrap();
             w.add_tile(z, x, y, payload, content_hash(payload)).unwrap();
@@ -4422,7 +4422,7 @@ mod tests {
             budget: 100,
             written: 0,
         };
-        let mut w = Writer::try_new(
+        let mut w = Writer::new(
             &mut sink,
             dir.path(),
             WriterOptions::default().with_layout(Layout::Arrival),

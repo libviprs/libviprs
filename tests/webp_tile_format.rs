@@ -4,7 +4,7 @@
 //! `Raster::encode_webp` has existed since the webp lane landed, `TileType`
 //! has answered `"webp"` for its extension since the PMTiles header went in,
 //! and the two were never joined up: `TileFormat` had no `Webp` variant, so
-//! the mapping in `TileType::try_from_tile_format` was one-way and a
+//! the mapping in `TileType::from_tile_format` was one-way and a
 //! `--format webp` was a documentation claim. This file is the acceptance
 //! suite for joining them.
 //!
@@ -533,7 +533,7 @@ fn write_foreign_archive(path: &Path, tile_type: TileType, metadata: Metadata) {
         .with_tile_compression(Compression::None)
         .with_metadata(metadata);
     let payload = b"not really an image".to_vec();
-    let mut writer = Writer::try_new(
+    let mut writer = Writer::new(
         std::fs::File::create(path).expect("the archive file is creatable"),
         scratch,
         options,

@@ -576,7 +576,7 @@ fn run_length_collapsing_preserves_the_addressed_tile_count() {
 
 static HEADER_CASES: AtomicUsize = AtomicUsize::new(0);
 
-/// `Header::encode` and `Header::try_decode` are inverses for every field.
+/// `Header::encode` and `Header::decode` are inverses for every field.
 ///
 /// The enums go in through `from_byte` rather than being picked from the named
 /// variants, so `Other(0x2A)` is generated as often as `Png` is and the
@@ -624,19 +624,19 @@ fn headers_round_trip_through_their_127_bytes() {
             prop_assert_eq!(bytes.len(), 127);
             prop_assert_eq!(&bytes[..7], b"PMTiles");
             prop_assert_eq!(bytes[7], 3);
-            prop_assert_eq!(Header::try_decode(&bytes).unwrap(), header);
+            prop_assert_eq!(Header::decode(&bytes).unwrap(), header);
 
             // A longer buffer is accepted and only the first 127 bytes are
             // read, which is what lets a reader fetch header plus root
             // directory in one range and hand the whole thing over.
             let mut padded = bytes.to_vec();
             padded.extend_from_slice(&[0xAB; 64]);
-            prop_assert_eq!(Header::try_decode(&padded).unwrap(), header);
+            prop_assert_eq!(Header::decode(&padded).unwrap(), header);
 
             // One byte short is a refusal, not a partial decode.
             prop_assert!(
                 matches!(
-                    Header::try_decode(&bytes[..126]),
+                    Header::decode(&bytes[..126]),
                     Err(PmTilesError::ShortHeader { got: 126, want: 127 })
                 ),
                 "126 bytes decoded as a header instead of being refused"
@@ -661,7 +661,7 @@ fn arbitrary_bytes_are_never_decoded_as_a_header_by_accident() {
         config(STRUCTURAL_CASES),
         |(bytes in proptest::collection::vec(any::<u8>(), 0..300))| {
             BAD_HEADER_CASES.fetch_add(1, Ordering::Relaxed);
-            match Header::try_decode(&bytes) {
+            match Header::decode(&bytes) {
                 Ok(_) => {
                     prop_assert!(bytes.len() >= 127);
                     prop_assert_eq!(&bytes[..7], b"PMTiles");

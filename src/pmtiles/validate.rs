@@ -95,7 +95,7 @@
 //! use libviprs::pmtiles::validate::{ValidationLimits, validate};
 //! use libviprs::pmtiles::FileRangeReader;
 //!
-//! let reader = FileRangeReader::try_open("drawing.pmtiles")?;
+//! let reader = FileRangeReader::open("drawing.pmtiles")?;
 //! let report = validate(&reader, &ValidationLimits::default())?;
 //! if report.is_valid() {
 //!     println!("{} entries, {} tiles", report.tile_entries, report.addressed_tiles);
@@ -210,7 +210,7 @@ const DIRECTORY_INFLATION_ALLOWANCE: u64 = 64;
 impl Default for ValidationLimits {
     fn default() -> Self {
         Self {
-            max_directory_bytes: 16 * 1024 * 1024,
+            max_directory_bytes: super::reader::MAX_DIRECTORY_BYTES,
             max_leaf_directories: 1 << 20,
             max_leaf_depth: 4,
             max_findings: 256,
@@ -962,7 +962,7 @@ fn check_vector_metadata<R: RangeReader + ?Sized>(
             return Ok(());
         }
     };
-    match Metadata::try_from_json(&json) {
+    match Metadata::from_json(&json) {
         Ok(metadata) => {
             if let Some(reason) = vector_layers_problem(&metadata.extra) {
                 push(report, Finding::VectorLayersInvalid { reason }, limits);
@@ -1041,7 +1041,7 @@ fn read_header<R: RangeReader + ?Sized>(
         Err(e) => return Err(e.into()),
     };
 
-    match Header::try_decode(&bytes) {
+    match Header::decode(&bytes) {
         Ok(header) => Ok(Some(header)),
         Err(PmTilesError::BadMagic { found }) => {
             report.findings.push(Finding::BadMagic { found });
@@ -1729,7 +1729,7 @@ mod tests {
         // particular bytes and a regenerated fixture is a different test.
         assert_eq!(bytes.len(), 21_620, "the seed changed size");
 
-        let limits = ValidationLimits::default();
+        let limits = ValidationLimits::default().with_max_directory_bytes(16 * 1024 * 1024);
         let report = validate_bytes(&bytes, &limits).expect("a slice reads");
 
         // One leaf read, a million pointers collapsed onto it.

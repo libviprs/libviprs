@@ -548,7 +548,7 @@ fn an_object_store_range_reader_agrees_with_the_file() {
 fn the_file_range_reader_and_the_validator_agree_on_the_size() {
     let dir = scratch("size");
     let path = write_archive(&dir, "a.pmtiles");
-    let file = FileRangeReader::try_open(&path).unwrap();
+    let file = FileRangeReader::open(&path).unwrap();
     assert_eq!(
         file.size().unwrap(),
         Some(std::fs::metadata(&path).unwrap().len())

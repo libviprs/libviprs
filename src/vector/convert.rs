@@ -698,7 +698,7 @@ impl CheckReport {
 /// read at all.
 pub fn check(path: impl AsRef<Path>) -> Result<CheckReport, ConvertError> {
     let path = path.as_ref();
-    let reader = FileRangeReader::try_open(path)?;
+    let reader = FileRangeReader::open(path)?;
     let structural = validate(&reader, &ValidationLimits::default())?;
     let mut findings: Vec<String> = structural
         .findings

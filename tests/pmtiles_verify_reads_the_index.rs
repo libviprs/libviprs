@@ -194,7 +194,7 @@ fn served(dir: &Path) -> (PyramidPlan, PmTilesPyramidReader<Counting>) {
     write_archive(&archive, &plan, &gradient(512, 512));
 
     let bytes = std::fs::read(&archive).expect("read the archive back");
-    let reader = Reader::try_new(Counting::new(bytes)).expect("the archive opens");
+    let reader = Reader::new(Counting::new(bytes)).expect("the archive opens");
     reader.source().forget();
     (plan, PmTilesPyramidReader::from_reader(reader))
 }
@@ -334,7 +334,7 @@ fn a_verify_over_a_ranged_transport_reads_every_payload() {
     write_archive(&archive, &plan, &gradient(512, 512));
     let bytes = std::fs::read(&archive).expect("read the archive back");
 
-    let reader = Reader::try_new(Counting::ranged(bytes)).expect("the archive opens");
+    let reader = Reader::new(Counting::ranged(bytes)).expect("the archive opens");
     reader.source().forget();
     let pyramid = PmTilesPyramidReader::from_reader(reader);
 
@@ -413,10 +413,9 @@ struct IndexOnly {
 
 impl IndexOnly {
     fn new(bytes: Vec<u8>) -> Self {
-        let header = libviprs::pmtiles::Header::try_decode(
-            &bytes[..libviprs::pmtiles::header::HEADER_BYTES],
-        )
-        .expect("the sink wrote a v3 header");
+        let header =
+            libviprs::pmtiles::Header::decode(&bytes[..libviprs::pmtiles::header::HEADER_BYTES])
+                .expect("the sink wrote a v3 header");
         let start = header.tile_data_offset;
         Self {
             bytes,
@@ -481,7 +480,7 @@ fn an_archive_whose_tile_data_cannot_be_fetched_does_not_verify() {
     // The control: served whole, the same archive verifies. So the refusal
     // below is about the tile data being unreachable rather than about the
     // archive or the plan.
-    let whole = Reader::try_new(Counting::new(bytes.clone())).expect("the archive opens");
+    let whole = Reader::new(Counting::new(bytes.clone())).expect("the archive opens");
     pyramid_verify(
         &PmTilesPyramidReader::from_reader(whole),
         &plan,
@@ -490,7 +489,7 @@ fn an_archive_whose_tile_data_cannot_be_fetched_does_not_verify() {
     )
     .expect("served whole, this archive verifies");
 
-    let reader = Reader::try_new(IndexOnly::new(bytes)).expect("the index alone opens the archive");
+    let reader = Reader::new(IndexOnly::new(bytes)).expect("the index alone opens the archive");
     let pyramid = PmTilesPyramidReader::from_reader(reader);
 
     // The control on the fixture: the structural walk passes, so nothing but

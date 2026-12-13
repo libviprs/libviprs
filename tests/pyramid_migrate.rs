@@ -176,7 +176,7 @@ fn slice(bytes: &[u8], offset: u64, length: u64) -> &[u8] {
 }
 
 fn parse_archive(bytes: Vec<u8>, what: &str) -> Archive {
-    let header = Header::try_decode(&bytes[..HEADER_BYTES])
+    let header = Header::decode(&bytes[..HEADER_BYTES])
         .unwrap_or_else(|e| panic!("{what} has a decodable header: {e}"));
 
     let mut entries = Vec::new();

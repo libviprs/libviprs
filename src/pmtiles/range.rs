@@ -172,7 +172,7 @@ impl<R: RangeReader + ?Sized> RangeReader for std::sync::Arc<R> {
 /// ```no_run
 /// use libviprs::pmtiles::{FileRangeReader, RangeReader};
 ///
-/// let reader = FileRangeReader::try_open("drawing.pmtiles")?;
+/// let reader = FileRangeReader::open("drawing.pmtiles")?;
 /// let header_bytes = reader.read_range(0, 127)?;
 /// assert_eq!(&header_bytes[..7], b"PMTiles");
 /// # Ok::<(), libviprs::pmtiles::PmTilesError>(())
@@ -192,13 +192,13 @@ impl FileRangeReader {
     /// The length is taken once here rather than on every [`RangeReader::size`]
     /// call: an archive being read is not being written, and a `stat` per tile
     /// would be a syscall for a number that cannot change.
-    pub fn try_open(path: impl AsRef<Path>) -> Result<Self, PmTilesError> {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, PmTilesError> {
         let file = File::open(path)?;
-        Self::try_from_file(file)
+        Self::from_file(file)
     }
 
     /// Wrap a file that is already open.
-    pub fn try_from_file(file: File) -> Result<Self, PmTilesError> {
+    pub fn from_file(file: File) -> Result<Self, PmTilesError> {
         let len = file.metadata()?.len();
         Ok(Self {
             file,
@@ -328,7 +328,7 @@ impl FileRangeReader {
 ///   [`SinkError::Unsupported`](crate::sink::SinkError::Unsupported) to
 ///   `Ok(None)`.** `None` means "this backend cannot cheaply say", which is
 ///   legal and which costs the reader the four `SectionOutOfBounds` checks in
-///   [`Reader::try_new`](crate::pmtiles::Reader::try_new). A transient failure
+///   [`Reader::new`](crate::pmtiles::Reader::new). A transient failure
 ///   is not that. Written as `.ok().flatten()` it would be, and the archive
 ///   would still open, still serve tiles, and quietly have lost its bounds
 ///   checks.
@@ -518,7 +518,7 @@ mod tests {
     #[cfg_attr(miri, ignore)]
     fn a_range_comes_back_exactly_as_asked_for() {
         let (file, payload) = ramp_file();
-        let reader = FileRangeReader::try_open(file.path()).unwrap();
+        let reader = FileRangeReader::open(file.path()).unwrap();
 
         assert_eq!(reader.len(), 256);
         assert!(!reader.is_empty());
@@ -542,7 +542,7 @@ mod tests {
         // 1878-byte archive walks straight past the check and segfaults in the
         // gzip reader. Checking the sum is what makes that a refusal here.
         let (file, _) = ramp_file();
-        let reader = FileRangeReader::try_open(file.path()).unwrap();
+        let reader = FileRangeReader::open(file.path()).unwrap();
 
         assert!(
             reader.read_range(999_999, 10).is_err(),
@@ -586,7 +586,7 @@ mod tests {
     #[cfg_attr(miri, ignore)]
     fn the_out_of_range_refusal_names_the_range_and_the_file() {
         let (file, _) = ramp_file();
-        let reader = FileRangeReader::try_open(file.path()).unwrap();
+        let reader = FileRangeReader::open(file.path()).unwrap();
 
         let err = reader.read_range(250, 10).unwrap_err();
         let text = err.to_string();
@@ -627,7 +627,7 @@ mod tests {
         // implementation that returned fewer bytes would hand back a directory
         // page that stops in the middle of a column and looks complete.
         let (file, _) = ramp_file();
-        let reader = FileRangeReader::try_open(file.path()).unwrap();
+        let reader = FileRangeReader::open(file.path()).unwrap();
         let err = reader.read_range(254, 4).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
     }
@@ -636,7 +636,7 @@ mod tests {
     #[cfg_attr(miri, ignore)]
     fn an_empty_file_is_never_an_archive() {
         let file = tempfile::NamedTempFile::new().expect("temp file");
-        let reader = FileRangeReader::try_open(file.path()).unwrap();
+        let reader = FileRangeReader::open(file.path()).unwrap();
         assert!(reader.is_empty());
         assert_eq!(reader.size().unwrap(), Some(0));
         // The header alone is 127 bytes, so this is the first thing a reader
@@ -649,7 +649,7 @@ mod tests {
     fn opening_something_that_is_not_there_is_a_typed_error() {
         let missing = std::path::Path::new("/nonexistent/f11/definitely-not-here.pmtiles");
         assert!(matches!(
-            FileRangeReader::try_open(missing),
+            FileRangeReader::open(missing),
             Err(PmTilesError::Io(_))
         ));
     }
@@ -661,7 +661,7 @@ mod tests {
         // shared cursor, two threads reading two ranges interleave and hand
         // each other the wrong bytes, and the failure is intermittent.
         let (file, payload) = ramp_file();
-        let reader = FileRangeReader::try_open(file.path()).unwrap();
+        let reader = FileRangeReader::open(file.path()).unwrap();
 
         std::thread::scope(|scope| {
             for start in 0..8u64 {

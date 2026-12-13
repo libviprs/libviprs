@@ -644,7 +644,7 @@ impl PyramidReader for DirectoryPyramidReader {
 /// compiles, and [`try_open`](Self::try_open) still hands back the local-file
 /// instantiation.
 ///
-/// This mirrors [`Reader<R>`](crate::pmtiles::Reader) and `Reader::try_open`
+/// This mirrors [`Reader<R>`](crate::pmtiles::Reader) and `Reader::open`
 /// one level up, and it is deliberately not `Reader<Box<dyn RangeReader>>`.
 /// That shape would change the public signatures of
 /// [`from_reader`](Self::from_reader) and [`reader`](Self::reader), which is a
@@ -669,7 +669,7 @@ impl PmTilesPyramidReader<crate::pmtiles::FileRangeReader> {
     /// archive, and [`PyramidReadError::Io`] if it cannot be opened at all.
     pub fn try_open(path: impl AsRef<Path>) -> Result<Self, PyramidReadError> {
         Ok(Self {
-            reader: crate::pmtiles::Reader::try_open(path)?,
+            reader: crate::pmtiles::Reader::open(path)?,
         })
     }
 }
@@ -701,7 +701,7 @@ impl PmTilesPyramidReader<crate::pmtiles::ObjectStoreRangeReader> {
         key: impl Into<String>,
     ) -> Result<Self, PyramidReadError> {
         Ok(Self {
-            reader: crate::pmtiles::Reader::try_new(crate::pmtiles::ObjectStoreRangeReader::new(
+            reader: crate::pmtiles::Reader::new(crate::pmtiles::ObjectStoreRangeReader::new(
                 store, key,
             ))?,
         })

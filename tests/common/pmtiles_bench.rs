@@ -110,7 +110,7 @@ pub const SCHEMA_VERSION: u32 = 2;
 pub const ENGINE: &str = "libviprs";
 
 /// The phases a cold PMTiles open goes through, in the order
-/// `Reader::try_new` runs them, plus the lookup that follows.
+/// `Reader::new` runs them, plus the lookup that follows.
 ///
 /// `read_cold` times all six as one number, which is what issue #1021 is
 /// complaining about: the fix for a slow gzip inflate, a slow varint loop and

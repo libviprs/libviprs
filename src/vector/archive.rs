@@ -358,7 +358,7 @@ impl<W: Write + Seek> VectorArchiveWriter<W> {
         options: &VectorArchiveOptions,
     ) -> Result<Self, VectorError> {
         let schema = schema_map(options)?;
-        let inner = Writer::try_new(out, scratch_dir, options.writer_options()?)?;
+        let inner = Writer::new(out, scratch_dir, options.writer_options()?)?;
         Ok(Self { inner, schema })
     }
 
@@ -483,7 +483,7 @@ impl VectorArchive<FileRangeReader> {
     /// [`VectorError::NotVector`] when it is not a vector archive, or the
     /// container's own errors.
     pub fn try_open(path: impl AsRef<Path>) -> Result<Self, VectorError> {
-        Self::try_new(FileRangeReader::try_open(path)?)
+        Self::try_new(FileRangeReader::open(path)?)
     }
 }
 
@@ -495,7 +495,7 @@ impl<R: RangeReader> VectorArchive<R> {
     ///
     /// As [`try_open`](VectorArchive::try_open).
     pub fn try_new(source: R) -> Result<Self, VectorError> {
-        let reader = Reader::try_new(source)?;
+        let reader = Reader::new(source)?;
         let header = reader.header();
         if header.tile_type != TileType::Mvt {
             return Err(VectorError::NotVector(format!(

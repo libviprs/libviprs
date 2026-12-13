@@ -249,15 +249,15 @@ fn counted(name: &str) -> Reader<CountingReader<FileRangeReader>> {
     // Checking the hash here is what makes every assertion downstream a
     // statement about the archive the oracle produced.
     let _ = fixture_bytes(name);
-    let source = FileRangeReader::try_open(fixture_path(name))
-        .unwrap_or_else(|e| panic!("opening {name}: {e}"));
-    Reader::try_new(CountingReader::new(source))
+    let source =
+        FileRangeReader::open(fixture_path(name)).unwrap_or_else(|e| panic!("opening {name}: {e}"));
+    Reader::new(CountingReader::new(source))
         .unwrap_or_else(|e| panic!("reading the header of {name}: {e}"))
 }
 
 /// Open bytes we built here.
 fn memory_reader(bytes: Vec<u8>) -> Result<Reader<InMemory>, PmTilesError> {
-    Reader::try_new(InMemory(bytes))
+    Reader::new(InMemory(bytes))
 }
 
 // ---------------------------------------------------------------------------
@@ -1255,7 +1255,7 @@ fn metadata_is_read_lazily_and_only_once() {
 #[cfg_attr(miri, ignore)]
 fn the_libviprs_namespace_round_trips_through_an_archive() {
     let mut metadata =
-        Metadata::try_from_json(br#"{"name":"drawing"}"#).expect("the seed metadata parses");
+        Metadata::from_json(br#"{"name":"drawing"}"#).expect("the seed metadata parses");
     metadata.vnd_libviprs = Some(LibviprsMetadata::default());
     let json = metadata.to_json().expect("serialising metadata");
     assert!(
@@ -1813,7 +1813,7 @@ fn the_reader_type_is_shareable() {
 #[cfg_attr(miri, ignore)]
 fn an_archive_opens_by_path_through_the_convenience_constructor() {
     let _ = fixture_bytes(RASTER);
-    let reader = Reader::try_open(fixture_path(RASTER)).expect("the golden opens by path");
+    let reader = Reader::open(fixture_path(RASTER)).expect("the golden opens by path");
     assert_eq!(reader.min_zoom(), 0);
     assert_eq!(reader.max_zoom(), 2);
     assert_eq!(reader.tile_format(), TileType::Png);
@@ -1859,7 +1859,7 @@ fn a_tile_entry_in_a_leaf_resolves_against_tile_data_and_not_against_any_other_b
     );
 
     let archive = fixture_bytes(DISTINCT);
-    let reader = Reader::try_open(fixture_path(DISTINCT)).expect("open the distinct golden");
+    let reader = Reader::open(fixture_path(DISTINCT)).expect("open the distinct golden");
     assert_eq!(reader.header().leaf_directories_offset, leaf_offset);
     assert_eq!(reader.header().tile_data_offset, data_offset);
 

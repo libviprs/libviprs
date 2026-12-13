@@ -16,7 +16,7 @@
 //!
 //! * a server that ignores `Range` answers **200 with the whole object**, and
 //!   a bridge with no length check hands the reader a 40 GB body. The first
-//!   127 bytes of it are a perfectly valid header, `Header::try_decode`
+//!   127 bytes of it are a perfectly valid header, `Header::decode`
 //!   accepts them, and the reader then inflates whatever happens to sit at the
 //!   root offset. Nothing errors. [`WholeObjectStore`] is that server, and the
 //!   positive control below decodes those 127 bytes on purpose to show the
@@ -28,7 +28,7 @@
 //!   the legal `RangeReader` answer for it. That is exactly why the default on
 //!   `ObjectStore::size` has to be a **refusal** and the bridge may map only
 //!   [`SinkError::Unsupported`] to `Ok(None)`. `None` disables the four
-//!   `SectionOutOfBounds` checks in `Reader::try_new`, so a store whose `size`
+//!   `SectionOutOfBounds` checks in `Reader::new`, so a store whose `size`
 //!   failed transiently would silently buy a weaker reader instead of an
 //!   error. [`sizeless`] and [`BrokenSizeStore`] are the two halves of that,
 //!   and [`what_a_missing_size_costs_on_an_archive_that_is_actually_broken`]
@@ -358,7 +358,7 @@ fn the_defaulted_read_methods_refuse_and_size_does_not_answer_ok_none() {
         Ok(None) => panic!(
             "the default `size` must REFUSE. `Ok(None)` is a legal RangeReader \
              answer, so a backend inheriting it would silently disable the four \
-             SectionOutOfBounds checks in Reader::try_new"
+             SectionOutOfBounds checks in Reader::new"
         ),
         other => panic!("a write-only backend must refuse size, got {other:?}"),
     }
@@ -387,7 +387,7 @@ fn a_backend_that_ignores_the_range_is_refused_rather_than_read_from_the_front()
 
     // The control, first, because it is what makes the refusal meaningful.
     assert!(
-        Header::try_decode(&bytes[..HEADER_BYTES]).is_ok(),
+        Header::decode(&bytes[..HEADER_BYTES]).is_ok(),
         "the control: the first 127 bytes of a whole-object body ARE a valid \
          header, which is why a bridge with no length check cannot notice"
     );
@@ -407,7 +407,7 @@ fn a_backend_that_ignores_the_range_is_refused_rather_than_read_from_the_front()
     // And it stops the reader rather than producing a reader over the wrong
     // bytes.
     assert!(
-        Reader::try_new(reader).is_err(),
+        Reader::new(reader).is_err(),
         "an archive opened over a backend that ignores Range must not open"
     );
 }
@@ -434,13 +434,13 @@ fn a_truncated_body_is_refused_rather_than_handed_back_short() {
     );
 
     assert!(
-        Reader::try_new(reader).is_err(),
+        Reader::new(reader).is_err(),
         "an archive opened over a truncating backend must not open"
     );
 
     // The positive control: the same golden through an exact backend opens and
     // serves, so the refusals above are about the truncation.
-    let good = Reader::try_new(sized(bytes)).expect("the golden opens over an exact backend");
+    let good = Reader::new(sized(bytes)).expect("the golden opens over an exact backend");
     let (z, x, y) = LAST_TILE;
     assert!(good.get_tile(z, x, y).expect("a lookup").is_some());
 }
@@ -476,7 +476,7 @@ fn a_zero_length_range_is_answered_without_touching_the_backend() {
 #[test]
 #[cfg_attr(miri, ignore)] // reads the committed oracle golden from disk
 fn a_backend_with_no_size_opens_the_archive_and_serves_tiles() {
-    let reader = Reader::try_new(sizeless(golden())).expect("an archive with no known size opens");
+    let reader = Reader::new(sizeless(golden())).expect("an archive with no known size opens");
 
     assert_eq!(
         reader.archive_size(),
@@ -494,7 +494,7 @@ fn a_backend_with_no_size_opens_the_archive_and_serves_tiles() {
 
     // And it is the same tile the sized backend serves, so "it opened" is not
     // standing in for "it read the right thing".
-    let sized_reader = Reader::try_new(sized(golden())).expect("the sized backend opens");
+    let sized_reader = Reader::new(sized(golden())).expect("the sized backend opens");
     assert_eq!(
         Some(tile),
         sized_reader.get_tile(z, x, y).expect("a lookup"),
@@ -523,13 +523,13 @@ fn a_transient_size_failure_stops_the_open_rather_than_reading_as_unknown() {
         );
 
         // The bridge's own answer first, so the assertion below is not resting
-        // on whatever `Reader::try_new` happens to do with it.
+        // on whatever `Reader::new` happens to do with it.
         assert!(
             reader.size().is_err(),
             "a failed size must stay a failure; only SinkError::Unsupported means unknown"
         );
 
-        let err = Reader::try_new(reader)
+        let err = Reader::new(reader)
             .expect_err("a reader must not open over a backend whose size failed");
         assert!(
             matches!(err, PmTilesError::Io(_)),
@@ -541,7 +541,7 @@ fn a_transient_size_failure_stops_the_open_rather_than_reading_as_unknown() {
     // the SAME store shape with the SAME exact ranges opens fine when `size`
     // refuses with `Unsupported` instead of failing.
     assert!(
-        Reader::try_new(sizeless(golden())).is_ok(),
+        Reader::new(sizeless(golden())).is_ok(),
         "the control: only SinkError::Unsupported reads as an unknown size"
     );
 }
@@ -561,14 +561,14 @@ fn what_a_missing_size_costs_on_an_archive_that_is_actually_broken() {
     let mut truncated = golden();
     truncated.truncate(900);
 
-    let err = Reader::try_new(sized(truncated.clone()))
+    let err = Reader::new(sized(truncated.clone()))
         .expect_err("a truncated archive is refused when the size is known");
     assert!(
         matches!(err, PmTilesError::SectionOutOfBounds { .. }),
         "the bounds check is what refuses it, got {err:?}"
     );
 
-    let reader = Reader::try_new(sizeless(truncated))
+    let reader = Reader::new(sizeless(truncated))
         .expect("without a size there is no total to check the sections against");
     assert_eq!(reader.archive_size(), None);
 
@@ -599,7 +599,7 @@ fn what_a_missing_size_costs_on_an_archive_that_is_actually_broken() {
     );
     moved_root[8..16].copy_from_slice(&999_999u64.to_le_bytes());
 
-    let err = Reader::try_new(sized(moved_root.clone()))
+    let err = Reader::new(sized(moved_root.clone()))
         .expect_err("a root past the end is refused when the size is known");
     assert!(
         matches!(err, PmTilesError::SectionOutOfBounds { .. }),
@@ -610,7 +610,7 @@ fn what_a_missing_size_costs_on_an_archive_that_is_actually_broken() {
     // root's own 16 KiB budget: a second line of defence that happens to cover
     // this one shape and covers nothing about the other three sections.
     let err =
-        Reader::try_new(sizeless(moved_root)).expect_err("the root budget still refuses this one");
+        Reader::new(sizeless(moved_root)).expect_err("the root budget still refuses this one");
     assert!(
         matches!(err, PmTilesError::RootDirectoryTooLarge { .. }),
         "a different, weaker refusal than the bounds check, got {err:?}"
@@ -634,7 +634,7 @@ fn what_a_missing_size_costs_on_an_archive_that_is_actually_broken() {
 #[cfg_attr(miri, ignore)] // reads the committed oracle golden from disk
 fn opening_an_archive_is_one_size_and_two_ranges_at_the_header_s_own_offsets() {
     let bytes = golden();
-    let header = Header::try_decode(&bytes[..HEADER_BYTES]).expect("the golden's header decodes");
+    let header = Header::decode(&bytes[..HEADER_BYTES]).expect("the golden's header decodes");
     assert!(
         header.root_length > 0,
         "the control: an archive with an empty root would make the second \
@@ -642,7 +642,7 @@ fn opening_an_archive_is_one_size_and_two_ranges_at_the_header_s_own_offsets() {
     );
 
     let store = Arc::new(RecordingStore::new(bytes));
-    let reader = Reader::try_new(ObjectStoreRangeReader::new(
+    let reader = Reader::new(ObjectStoreRangeReader::new(
         store.clone(),
         "tiles/drawing.pmtiles",
     ))
@@ -723,7 +723,7 @@ fn an_object_store_failure_keeps_its_typed_sink_error_in_the_source_chain() {
         "archive.pmtiles",
     );
 
-    let err = Reader::try_new(reader).expect_err("the size failed, so the open fails");
+    let err = Reader::new(reader).expect_err("the size failed, so the open fails");
     let sink = sink_error_in_chain(&err).expect(
         "the concrete SinkError must survive into the source() chain rather than \
          being stringified",
@@ -759,10 +759,10 @@ fn an_object_store_failure_keeps_its_typed_sink_error_in_the_source_chain() {
 #[cfg_attr(miri, ignore)] // reads the committed oracle golden from disk
 fn a_boxed_and_an_arced_range_reader_can_open_an_archive() {
     let boxed: Box<dyn RangeReader> = Box::new(InMemory(golden()));
-    let from_box = Reader::try_new(boxed).expect("a boxed trait object opens an archive");
+    let from_box = Reader::new(boxed).expect("a boxed trait object opens an archive");
 
     let arced: Arc<dyn RangeReader> = Arc::new(InMemory(golden()));
-    let from_arc = Reader::try_new(arced).expect("an arced trait object opens an archive");
+    let from_arc = Reader::new(arced).expect("an arced trait object opens an archive");
 
     let (z, x, y) = LAST_TILE;
     let a = from_box
@@ -777,7 +777,7 @@ fn a_boxed_and_an_arced_range_reader_can_open_an_archive() {
 
     // A sized implementation behind a box too, so the impls are not secretly
     // specific to `dyn`.
-    let sized_box = Reader::try_new(Box::new(InMemory(golden())))
+    let sized_box = Reader::new(Box::new(InMemory(golden())))
         .expect("a box around a concrete reader opens too");
     assert_eq!(sized_box.archive_size(), Some(1878));
 }
@@ -833,7 +833,7 @@ fn the_pyramid_reader_opens_over_an_injected_store() {
 #[test]
 #[cfg_attr(miri, ignore)] // reads the committed oracle golden from disk
 fn from_reader_and_reader_work_for_a_non_file_backend() {
-    let inner = Reader::try_new(sized(golden())).expect("the golden opens");
+    let inner = Reader::new(sized(golden())).expect("the golden opens");
     let pyramid = PmTilesPyramidReader::from_reader(inner);
 
     assert_eq!(pyramid.reader().archive_size(), Some(1878));
@@ -843,7 +843,7 @@ fn from_reader_and_reader_work_for_a_non_file_backend() {
     // The boxed instantiation #1119 names as the escape hatch for anyone who
     // wants a runtime-chosen backend without a type parameter.
     let boxed: Reader<Box<dyn RangeReader>> =
-        Reader::try_new(Box::new(InMemory(golden())) as Box<dyn RangeReader>)
+        Reader::new(Box::new(InMemory(golden())) as Box<dyn RangeReader>)
             .expect("a boxed backend opens");
     let pyramid = PmTilesPyramidReader::from_reader(boxed);
     assert_eq!(

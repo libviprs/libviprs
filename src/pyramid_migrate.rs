@@ -110,7 +110,7 @@
 //!   which is `None` for a foreign archive and would wave the refusal through.
 //! * **[`TileFormat::Raw`].** A PMTiles tile is a self-describing image blob
 //!   and raw pixel bytes are not one. This does not match on `Raw` itself: it
-//!   calls [`TileType::try_from_tile_format`] and propagates, the same line
+//!   calls [`TileType::from_tile_format`] and propagates, the same line
 //!   `PmTilesSinkBuilder::build` runs, so the day a `Webp` variant lands there
 //!   is one place to change rather than two.
 //! * **[`ResumeMode::Resume`] and [`ResumeMode::Verify`].** Refused before a
@@ -370,7 +370,7 @@ pub fn migrate_to_pmtiles(
         .tile_format
         .or_else(|| reader.tile_format())
         .ok_or(SinkError::MissingField("MigrateOptions::tile_format"))?;
-    let tile_type = TileType::try_from_tile_format(tile_format).map_err(SinkError::PmTiles)?;
+    let tile_type = TileType::from_tile_format(tile_format).map_err(SinkError::PmTiles)?;
 
     let mut writer_options = options.writer;
     writer_options.tile_type = tile_type;
