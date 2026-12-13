@@ -1031,6 +1031,10 @@ annotated   fs-detected  tests/pvec_1792_wipeout_frame_once.rs::issue_1792_every
 annotated   fs-detected  tests/pvec_1792_wipeout_frame_once.rs::issue_1792_two_variable_objects_resolve_to_the_lowest_handle_every_run
 annotated   fs-detected  tests/pvec_1850_flat_peak.rs::a_failed_publish_leaves_nothing_in_staging_or_spill_1850
 annotated   fs-detected  tests/pvec_1850_flat_peak.rs::the_pvec_sink_peak_stays_flat_with_a_spilling_writer_1850
+annotated   fs-detected  tests/pvec_1852_side_by_side.rs::issue_1852_a_corpus_cell_has_a_pvec_artifact_and_an_epic_l_derivative
+annotated   fs-detected  tests/pvec_1852_side_by_side.rs::issue_1852_the_same_cell_converted_twice_gives_the_same_sizes
+annotated   fs-detected  tests/pvec_1852_side_by_side.rs::sizes
+annotated   fs-detected  tests/pvec_1852_side_by_side.rs::timing
 annotated   fs-detected  tests/pvec_302_scene_gate.rs::blueprint_mix_writes_only_features_the_driver_supports
 annotated   fs-detected  tests/pvec_api_surface.rs::issue_1093_components_name_no_provider_specific_type
 annotated   fs-detected  tests/pvec_1481_memory.rs::the_baseline_has_a_stage_row_per_scale_with_every_stage
@@ -1122,6 +1126,7 @@ annotated   fs-detected  tests/pvec_dwg_pdf_differential.rs::the_raster_axis_nam
 annotated   fs-detected  tests/pvec_dwg_pdf_differential.rs::the_rotated_pair_swaps_the_pdf_extent_and_a_rotation_blind_comparison_would_fail
 annotated   fs-detected  tests/pvec_dwg_spline_structural.rs::no_code_path_turns_a_spline_into_polylines_or_arcs
 annotated   fs-detected  tests/pvec_e33b_instance_model.rs::issue_1843_the_benchmarks_doc_carries_the_table_and_the_verdict
+annotated   fs-detected  tests/pvec_e33b_instance_model.rs::table
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_a_perturbed_expectation_fails_at_the_compare_stage_naming_the_property
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_a_refusal_the_truth_expects_is_met_and_no_curve_comes_out
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_each_stage_is_named_when_it_is_the_one_that_fails

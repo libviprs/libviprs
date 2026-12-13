@@ -905,6 +905,10 @@ name = "pvec_1850_flat_peak"
 required-features = ["pvec-raster"]
 
 [[test]]
+name = "pvec_1852_side_by_side"
+required-features = ["pvec-convert"]
+
+[[test]]
 name = "pvec_1332_pdf_images"
 required-features = ["pvec-raster"]
 
