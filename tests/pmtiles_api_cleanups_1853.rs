@@ -1,4 +1,7 @@
-use libviprs::pmtiles::PmTilesError;
+use libviprs::pmtiles::range::FileRangeReader;
+use libviprs::pmtiles::reader::MAX_DIRECTORY_BYTES;
+use libviprs::pmtiles::validate::ValidationLimits;
+use libviprs::pmtiles::{Header, Metadata, PmTilesError, Reader, Writer, WriterOptions};
 use libviprs::pmtiles::header::TileType;
 use libviprs::sink::TileFormat;
 
@@ -11,10 +14,32 @@ fn the_error_type_does_not_name_the_sink_layer() {
 
 #[test]
 fn a_raw_tile_format_is_refused_by_name() {
-    let error = TileType::try_from_tile_format(TileFormat::Raw).expect_err("raw has no tile type");
+    let error = TileType::from_tile_format(TileFormat::Raw).expect_err("raw has no tile type");
     assert!(matches!(
         error,
         PmTilesError::UnsupportedTileFormat { format: "raw" }
     ));
     assert_eq!(error.to_string(), "raw has no PMTiles tile type");
+}
+
+#[test]
+fn the_fallible_constructors_drop_the_try_prefix() {
+    assert!(Header::decode(&[]).is_err());
+    assert!(Metadata::from_json(b"[]").is_err());
+    assert!(FileRangeReader::open("/nonexistent/1853.pmtiles").is_err());
+    let file = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+    assert!(FileRangeReader::from_file(file).is_ok());
+    assert!(Reader::open("/nonexistent/1853.pmtiles").is_err());
+    assert!(Reader::new(std::io::Cursor::new(Vec::<u8>::new())).is_err());
+    let scratch = std::env::temp_dir().join("lv-1853-scratch");
+    let sink = std::io::Cursor::new(Vec::new());
+    assert!(Writer::new(sink, &scratch, WriterOptions::default()).is_ok());
+}
+
+#[test]
+fn the_validator_and_the_reader_share_one_directory_limit() {
+    assert_eq!(
+        ValidationLimits::default().max_directory_bytes,
+        MAX_DIRECTORY_BYTES
+    );
 }
