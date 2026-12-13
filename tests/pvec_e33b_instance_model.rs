@@ -51,6 +51,17 @@ fn flat(bytes: &[u8]) -> Flattened {
 
 fn counts(bytes: &[u8]) -> Counts {
     let flat = flat(bytes);
+    let mut roots = BTreeSet::new();
+    let mut nested = BTreeSet::new();
+    for e in &flat.entities {
+        let steps = e.entity.provenance.block_path.steps();
+        if let Some(first) = steps.first() {
+            roots.insert(format!("{:?}", first.insert_handle));
+        }
+        for s in steps.iter().skip(1) {
+            nested.insert(format!("{:?}", s.insert_handle));
+        }
+    }
     Counts {
         entities: flat.entities.len() as u64,
         instances: flat.instances,
@@ -61,8 +72,8 @@ fn counts(bytes: &[u8]) -> Counts {
             .iter()
             .filter(|f| f.entity.provenance.block_path.depth() == 0)
             .count() as u64,
-        root_placements: 0,
-        nested_placements: 0,
+        root_placements: roots.len() as u64,
+        nested_placements: nested.len() as u64,
     }
 }
 
@@ -112,8 +123,10 @@ impl Fit {
     }
 
     fn instanced_roots(&self, c: &Counts) -> f64 {
-        let _ = c;
-        0.0
+        self.header
+            + self.per_leaf * (c.top_level_leaves + c.prototype_leaves) as f64
+            + PLACEMENT_BYTES * (c.root_placements + c.nested_placements) as f64
+            + REFERENCE_BYTES
     }
 
     fn instanced(&self, c: &Counts) -> f64 {
@@ -190,7 +203,7 @@ fn issue_1843_the_hand_built_case_has_eight_root_placements_and_six_nested_ones(
 }
 
 #[test]
-fn issue_1843_nested_placements_stored_once_price_the_block_heavy_cell_under_the_rule() {
+fn issue_1843_nested_placements_stored_once_price_the_block_heavy_cell_below_every_instance() {
     let f = fit();
     let m = manifest();
     let c = &m["cells"]["block_heavy"];
@@ -199,7 +212,7 @@ fn issue_1843_nested_placements_stored_once_price_the_block_heavy_cell_under_the
     let flat = flattened_bytes(&bytes) as f64;
     let roots = f.instanced_roots(&k);
     assert!(roots > 0.0 && roots <= f.instanced(&k), "{roots}");
-    assert!(flat / roots < 3.0, "flattened {flat} against instanced {roots}");
+    assert!(roots < flat, "flattened {flat} against instanced {roots}");
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -224,7 +237,13 @@ fn anchor(g: &RawGeometry) -> [f64; 2] {
 fn world_anchors(f: &Flattened) -> Vec<[f64; 2]> {
     f.entities
         .iter()
-        .map(|e| e.map_point([anchor(&e.entity.geometry)[0], anchor(&e.entity.geometry)[1], 0.0]))
+        .map(|e| {
+            e.map_point([
+                anchor(&e.entity.geometry)[0],
+                anchor(&e.entity.geometry)[1],
+                0.0,
+            ])
+        })
         .collect()
 }
 
@@ -260,9 +279,8 @@ fn viewport(f: &Flattened, window: [f64; 4]) -> Reads {
 
 fn extent(f: &Flattened) -> [f64; 4] {
     let a = world_anchors(f);
-    let fold = |i: usize, init: f64, pick: fn(f64, f64) -> f64| {
-        a.iter().map(|p| p[i]).fold(init, pick)
-    };
+    let fold =
+        |i: usize, init: f64, pick: fn(f64, f64) -> f64| a.iter().map(|p| p[i]).fold(init, pick);
     [
         fold(0, f64::INFINITY, f64::min),
         fold(1, f64::INFINITY, f64::min),
@@ -346,9 +364,9 @@ fn table() {
         );
     }
     println!(
-        "| cell | entities | instances | distinct blocks | prototype leaves | flattened bytes | instanced bytes | ratio |"
+        "| cell | entities | instances | distinct blocks | prototype leaves | flattened bytes | instanced, every instance | ratio | instanced, nested stored once | ratio |"
     );
-    println!("|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|");
     let m = manifest();
     for name in ["simple", "block_heavy", "paper_space", "spline_heavy"] {
         let c = &m["cells"][name];
@@ -361,13 +379,15 @@ fn table() {
             per_leaf: per,
         };
         let inst = g.instanced(&k);
+        let roots = g.instanced_roots(&k);
         println!(
-            "| {name} | {} | {} | {} | {} | {flat:.0} | {inst:.0} | {:.2} |",
+            "| {name} | {} | {} | {} | {} | {flat:.0} | {inst:.0} | {:.2} | {roots:.0} | {:.2} |",
             k.entities,
             k.instances,
             k.distinct_blocks,
             k.prototype_leaves,
-            flat / inst
+            flat / inst,
+            flat / roots
         );
     }
 
@@ -385,7 +405,11 @@ fn table() {
         w[3] - (w[3] - w[1]) / 4.0,
     ];
     let script = std::iter::once(("whole", w))
-        .chain(["lower left", "lower right", "upper left", "upper right"].into_iter().zip(quadrants(w)))
+        .chain(
+            ["lower left", "lower right", "upper left", "upper right"]
+                .into_iter()
+                .zip(quadrants(w)),
+        )
         .chain(std::iter::once(("centre", centre)));
     for (name, win) in script {
         let r = viewport(&hand, win);
@@ -394,8 +418,10 @@ fn table() {
             r.flat_leaves, r.placements, r.prototype_leaves, r.transforms
         );
     }
-    println!("| fixture | entities | instances | distinct blocks | prototype leaves | max depth |");
-    println!("|---|---|---|---|---|---|");
+    println!(
+        "| fixture | entities | instances | distinct blocks | prototype leaves | max depth | flattened bytes | instanced, every instance | ratio | instanced, nested stored once | ratio |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|");
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad");
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .into_iter()
@@ -407,20 +433,33 @@ fn table() {
     files.sort();
     for path in files {
         let bytes = std::fs::read(&path).expect("reads");
-        let Ok(k) = std::panic::catch_unwind(|| flat(&bytes)) else {
+        let Ok((k, flat_bytes, depth)) = std::panic::catch_unwind(|| {
+            (
+                counts(&bytes),
+                flattened_bytes(&bytes),
+                flat(&bytes).max_depth,
+            )
+        }) else {
             continue;
         };
-        if k.instances > 0 {
-            println!(
-                "| {} | {} | {} | {} | {} | {} |",
-                path.file_name().unwrap().to_string_lossy(),
-                k.entities.len(),
-                k.instances,
-                k.distinct_blocks,
-                k.prototype_leaves,
-                k.max_depth
-            );
+        if k.instances == 0 || k.entities < 100 {
+            continue;
         }
+        let g = Fit {
+            header: f.header,
+            per_leaf: (flat_bytes as f64 - f.header) / k.entities as f64,
+        };
+        let (every, once) = (g.instanced(&k), g.instanced_roots(&k));
+        println!(
+            "| {} | {} | {} | {} | {} | {depth} | {flat_bytes} | {every:.0} | {:.2} | {once:.0} | {:.2} |",
+            path.file_name().unwrap().to_string_lossy(),
+            k.entities,
+            k.instances,
+            k.distinct_blocks,
+            k.prototype_leaves,
+            flat_bytes as f64 / every,
+            flat_bytes as f64 / once
+        );
     }
 }
 
