@@ -85,6 +85,10 @@ fn fonts_dir(tag: &str, with_shape_file: bool) -> PathBuf {
 }
 
 fn drawing(view_height: f64, psltscale: bool) -> Vec<u8> {
+    drawing_with(view_height, psltscale, false)
+}
+
+fn drawing_with(view_height: f64, psltscale: bool, text: bool) -> Vec<u8> {
     let mut doc = CadDocument::new();
     doc.header.paper_space_linetype_scaling = psltscale;
     let layout = doc.add_layout(SHEET).expect("layout");
@@ -104,14 +108,24 @@ fn drawing(view_height: f64, psltscale: bool) -> Vec<u8> {
     l.plot_origin_x = 0.0;
     l.plot_origin_y = 0.0;
     l.plot_flags.print_lineweights = true;
-    let style = shape_style(&mut doc);
+    let style = if text {
+        doc.text_styles
+            .get("Standard")
+            .map_or(Handle::NULL, |s| s.handle)
+    } else {
+        shape_style(&mut doc)
+    };
     let mut lt = LineType::new("FENCELINE1");
     lt.elements = vec![
         LineTypeElement::dash(5.0),
         LineTypeElement {
             length: 0.0,
             complex: Some(LineTypeComplexData {
-                content: LineTypeComplexContent::Shape { shape_number: 1 },
+                content: if text {
+                    LineTypeComplexContent::Text { text: "GAS".into() }
+                } else {
+                    LineTypeComplexContent::Shape { shape_number: 1 }
+                },
                 style_handle: style,
                 scale: 1.0,
                 rotation: 0.0,
@@ -189,4 +203,56 @@ fn issue_1848_with_psltscale_clear_a_shape_element_follows_the_window_at_1_to_2(
 #[cfg_attr(miri, ignore)]
 fn issue_1848_with_psltscale_clear_a_shape_element_follows_the_window_at_1_to_4() {
     all_near(&box_sides_mm("e4", 400.0, false), 0.5);
+}
+
+fn text_size(tag: &str, view_height: f64, psltscale: bool) -> f64 {
+    let fonts = fonts_dir(tag, false);
+    let dest = fonts.join("o.pdf");
+    PdfPlot::new(
+        CadSource::Bytes(&drawing_with(view_height, psltscale, true)),
+        &dest,
+    )
+    .unit(SourceUnit::Millimeters)
+    .view_profile(ViewProfile::print_profile(SHEET))
+    .layouts([SHEET])
+    .fonts(&fonts)
+    .texts(true)
+    .convert_with::<AcadrustProvider>()
+    .unwrap_or_else(|e| panic!("the sheet plots: {e:?}"));
+    let doc = Document::load(&dest).unwrap();
+    let ops = doc
+        .get_and_decode_page_content(doc.get_pages()[&1])
+        .unwrap()
+        .operations;
+    let sizes: Vec<f64> = ops
+        .iter()
+        .filter(|o| o.operator == "Tf")
+        .map(|o| num(&o.operands[1]))
+        .collect();
+    assert!(!sizes.is_empty(), "no text element drawn");
+    sizes[0]
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1848_with_psltscale_set_a_text_element_keeps_its_paper_size_at_any_scale() {
+    let at_2 = text_size("t1", 200.0, true);
+    let at_4 = text_size("t2", 400.0, true);
+    assert!((at_2 - at_4).abs() < 1e-3 * at_2, "{at_2} against {at_4}");
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1848_with_psltscale_clear_a_text_element_follows_the_window() {
+    let at_2 = text_size("t3", 200.0, false);
+    let at_4 = text_size("t4", 400.0, false);
+    assert!((at_2 / at_4 - 2.0).abs() < 1e-3, "{at_2} against {at_4}");
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1848_a_text_element_with_psltscale_set_is_twice_the_clear_one_at_1_to_2() {
+    let set = text_size("t5", 200.0, true);
+    let clear = text_size("t6", 200.0, false);
+    assert!((set / clear - 2.0).abs() < 1e-3, "{set} against {clear}");
 }
