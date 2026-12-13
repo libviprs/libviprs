@@ -104,3 +104,27 @@ Pen and text colours and pen widths (a stroke and a text take the entity's own s
 brush colour), bitmaps inside an EMF, curves, clip regions beyond their bounding box,
 and a Windows metafile preview, which is not played. A frame is one row per line it draws, as a
 leader is.
+
+## Entity keys (scheme 1): how they fail
+
+The key of a DWG entity is scheme byte 1, the window flag and the viewport handle, the block path's insert handles, the entity handle (or its class and layer when it has none, and the key is then weak), the generator byte and the part number. It is made by `pvec::identity::entity_key`. A key follows the handle, so every case below is a handle change, and the report counts say how many keys retired and how many were created. `tests/pvec_e39b_revision_chain.rs` holds one test per case that needs no PDF keys.
+
+| What happened to the drawing | Keys |
+| --- | --- |
+| An entity is moved or edited, same handle | Same key, reported changed |
+| An entity is erased and drawn again later | The old key retires and stays retired, the new one has a new handle |
+| A dynamic block parameter changes | The insert keeps its key, its members get new handles and retire |
+| WBLOCK into a new drawing, or RECOVER on damaged objects | Every handle is renumbered, every key retires |
+| An xref is bound | The bound members get new handles, the old ones retire |
+| A paper-space viewport is re-created | Everything seen through it retires, the viewport handle is part of the key |
+| A hatch's loops are reordered by a tool | Keys follow the loop's position, not the loop |
+| A PDF is replotted with a shifted origin | Every key retires and the counts say so (not tested yet: needs PDF keys, #1865) |
+| Two compiles from one parent | They hand the same new keys to different entities, the header has to show it (not tested yet: needs the lineage header, #1865) |
+
+### Architecture equality
+
+The key bytes do not depend on the architecture. Run the same command on an arm64 host and on an amd64 host and compare; both have to pass, and `issue_1865_scheme_one_key_bytes_are_the_same_on_every_architecture` pins the bytes of one key:
+
+```
+cargo test --features dwg-acadrust --test pvec_e39b_revision_chain
+```
