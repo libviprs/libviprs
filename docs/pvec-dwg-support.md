@@ -118,8 +118,16 @@ The key of a DWG entity is scheme byte 1, the window flag and the viewport handl
 | An xref is bound | The bound members get new handles, the old ones retire |
 | A paper-space viewport is re-created | Everything seen through it retires, the viewport handle is part of the key |
 | A hatch's loops are reordered by a tool | Keys follow the loop's position, not the loop |
-| A PDF is replotted with a shifted origin | Every key retires and the counts say so (not tested yet: needs PDF keys, #1865) |
-| Two compiles from one parent | They hand the same new keys to different entities, the header has to show it (not tested yet: needs the lineage header, #1865) |
+| A PDF is replotted with a shifted origin | Every key retires and the counts say so (`issue_1842_shifting_every_coordinate_retires_every_id` in `tests/pvec_e39_keys_pdf.rs`) |
+| Two compiles from one parent | They hand the same new id to different keys, and the headers show the same parent and a different artifact digest, so a viewer that checks the parent chain refuses the wrong one (`issue_1865_two_forks_of_one_parent_give_the_same_new_id_to_different_keys` in `tests/pvec_e39_lineage.rs`) |
+
+### Conversions that carry ids
+
+`PvecConversion::identity(previous)` and `PdfConversion::identity(previous)` write the keys through `push_keyed` and return the id map in `id_map`. `previous` is the bytes of the parent artifact and its id map, or `None` for the first revision, whose lineage seed is the SHA-256 of the source file. The part number of a DWG key is the position of the entity among those that share the rest of the key, in id order. A conversion that spills to files refuses an identity (`WriteError::IdentityNeedsMemory`), because the pinned PVec writer refuses it as IDENT-08.
+
+### PDF keys (scheme 2)
+
+The key of a PDF path is scheme byte 2, the page number, the first 16 bytes of the SHA-256 of the curve's canonical bytes (a kind tag from 1 to 9, then the coordinates, knots and weights as little-endian f64 bits with negative zero folded into zero, counts as little-endian u64, and a trimmed or composite curve followed by its basis or segments) and a counter for identical curves on the page, made by `pvec::identity::pdf_entity_key`. Operator order and object numbers are not in it, so reordering them keeps every id. Moving one path retires its id and allocates a new one, and shifting every coordinate retires all of them.
 
 ### Architecture equality
 
@@ -127,4 +135,5 @@ The key bytes do not depend on the architecture. Run the same command on an arm6
 
 ```
 cargo test --features dwg-acadrust --test pvec_e39b_revision_chain
+cargo test --features pvec-convert,pvec-raster --test pvec_e39_keys_pdf --test pvec_e39_lineage
 ```

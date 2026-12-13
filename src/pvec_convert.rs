@@ -82,6 +82,7 @@ use crate::pvec::flatten::{
     BlockResolver, FlatEntity, FlattenBounds, FlattenError, LineageStore, SkipReason,
     SkippedInsert, UnplacedLeaf,
 };
+use crate::pvec::identity::{EntityKey, SCHEME_DWG_HANDLE, entity_key};
 use crate::pvec::mapping::{kind_of, row_for};
 use crate::pvec::normalized::NormalizeError;
 use crate::pvec::ordering::key_cmp;
@@ -101,8 +102,8 @@ use crate::pvec::style::{
 };
 use crate::pvec::transform::{ComposedTransform, promote};
 use crate::pvec::writer::{
-    CapabilityId, LeafConfig, OpenArtifact, SpillConfig, WriteConfig, WriteError, metres_per_unit,
-    open_geometry, open_streamed,
+    CapabilityId, KeyedInput, LeafConfig, OpenArtifact, SpillConfig, WriteConfig, WriteError,
+    metres_per_unit, open_geometry, open_geometry_keyed, open_streamed,
 };
 use crate::pvec::{
     Annotation, AttachmentKind, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity,
@@ -205,6 +206,7 @@ pub struct PvecConversionOutput {
     pub hatch_backgrounds: std::collections::BTreeSet<u32>,
     pub links: Vec<EntityLink>,
     pub notes: Vec<String>,
+    pub id_map: Option<Vec<u8>>,
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub thumbnail: Option<Vec<u8>>,
 }
@@ -247,6 +249,7 @@ pub struct PvecConversion<'a> {
     ole_previews: bool,
     hyperlinks: bool,
     revision: Option<SourceRevision>,
+    identity: Option<Option<(Vec<u8>, Vec<u8>)>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -327,22 +330,25 @@ impl<'a> PvecConversion<'a> {
             ole_previews: false,
             hyperlinks: true,
             revision: None,
+            identity: None,
         }
     }
 
     #[must_use]
-    pub fn source_revision(mut self, label: impl Into<String>) -> Self {
-        self.revision = Some(SourceRevision {
-            source_digest: [0; 32],
-            source_length: 0,
-            producer_params: [0; 32],
-            source_kind: 0,
-            label: label.into(),
-        });
+    pub fn identity(mut self, previous: Option<(Vec<u8>, Vec<u8>)>) -> Self {
+        if self.revision.is_none() {
+            self.revision = Some(SourceRevision::new([0; 32], 0, [0; 32], 0, String::new()));
+        }
+        self.identity = Some(previous);
         self
     }
 
-    /// On by default; `hyperlinks(false)` switches it off.
+    #[must_use]
+    pub fn source_revision(mut self, label: impl Into<String>) -> Self {
+        self.revision = Some(SourceRevision::new([0; 32], 0, [0; 32], 0, label.into()));
+        self
+    }
+
     #[must_use]
     pub fn hyperlinks(mut self, on: bool) -> Self {
         self.hyperlinks = on;
@@ -672,6 +678,9 @@ impl<'a> PvecConversion<'a> {
         put("gate", format!("{:?}", self.gate));
         put("calibration", format!("{:?}", self.calibration));
         put("components", format!("{:?}", self.components));
+        if self.identity.is_some() {
+            put("identity", "1".to_owned());
+        }
         put("regions", format!("{:?}", self.regions));
         put("texts", self.texts.to_string());
         put("fills", self.fills.to_string());
@@ -785,8 +794,10 @@ impl<'a> PvecConversion<'a> {
             arc_sides,
             ole_previews,
             hyperlinks,
+            identity,
             ..
         } = self;
+        let keyed = identity.is_some();
         let observer = observer.as_deref();
         let tell = |event: EngineEvent| {
             if let Some(o) = observer {
@@ -1932,6 +1943,7 @@ impl<'a> PvecConversion<'a> {
             .as_ref()
             .map_or(unit, |s| s.unit.or(unit))
             .filter(|_| sheet.as_ref().and_then(|s| s.frame).is_none())
+            .filter(|_| self.identity.is_none())
             .filter(|_| {
                 !items.iter().any(|item| match item {
                     Item::Leaf(f) => f.entity.provenance.class_name == "IMAGE",
@@ -3215,8 +3227,14 @@ impl<'a> PvecConversion<'a> {
                     {
                         through[k] += 1;
                     }
+                    let key = keyed
+                        .then(|| {
+                            entity_key(window.map(|k| windows[k].0.handle), &raw.provenance, 0, 0)
+                        })
+                        .filter(|_| done.geometry.geometry().is_some());
                     let outcome = Outcome {
                         id,
+                        key,
                         handle: raw.provenance.handle.map(|h| h.get()),
                         viewport: window.map(|k| windows[k].0.handle.get()),
                         done,
@@ -3450,6 +3468,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth: consumed.peak,
             sides: consumed.sides,
+            keys: consumed.keys,
             links,
             walls,
             wall_source,
@@ -3501,6 +3520,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth,
             mut sides,
+            keys,
             links,
             walls,
             wall_source,
@@ -3554,6 +3574,7 @@ impl<'a> PvecConversion<'a> {
         } else {
             None
         };
+        let identity = self.identity.clone();
         let mut revision = self.revision.clone();
         let Self {
             dest,
@@ -3668,6 +3689,25 @@ impl<'a> PvecConversion<'a> {
             std::cell::RefCell::new(BTreeMap::new());
         let written_links: std::cell::RefCell<Vec<EntityLink>> =
             std::cell::RefCell::new(Vec::new());
+        let id_keys: BTreeMap<EntityId, Vec<u8>> = {
+            let mut sorted: Vec<&(EntityId, EntityKey)> = keys.iter().collect();
+            sorted.sort_by_key(|(id, _)| *id);
+            let mut next_part: BTreeMap<&[u8], u32> = BTreeMap::new();
+            sorted
+                .into_iter()
+                .map(|(id, key)| {
+                    let part = next_part.entry(&key.bytes).or_insert(0);
+                    let mut bytes = key.bytes.clone();
+                    let end = bytes.len() - 4;
+                    bytes[end..].copy_from_slice(&part.to_le_bytes());
+                    *part += 1;
+                    (*id, bytes)
+                })
+                .collect()
+        };
+        let weak_keys = keys.iter().filter(|(_, k)| k.weak).count();
+        let id_map: std::cell::RefCell<Option<Vec<u8>>> = std::cell::RefCell::new(None);
+        let seed = revision.as_ref().map_or([0u8; 32], |r| r.source_digest);
         let open = |geometries: Vec<(EntityId, Normalized2DGeometry)>,
                     streamed: Option<Result<OpenArtifact, WriteError>>,
                     spill: Option<&SpillConfig>,
@@ -3684,6 +3724,7 @@ impl<'a> PvecConversion<'a> {
                 Some(_) if streamed.is_some() => {
                     streamed.expect("a streamed open was just checked")
                 }
+                Some(_) if identity.is_some() => Err(WriteError::IdentityNeedsMemory),
                 Some(spill) if config.leaves.is_some() && open_area.is_none() => open_streamed(
                     &config,
                     geometries.into_iter().map(Ok::<_, NormalizeError>),
@@ -3692,15 +3733,32 @@ impl<'a> PvecConversion<'a> {
                     on_chunk,
                 ),
                 _ => {
-                    let opened = open_geometry(
-                        &config,
-                        geometries.iter().map(|(id, g)| (*id, g)),
-                        Vec::new(),
-                        open_area,
-                        spill,
-                        &cancel,
-                        on_chunk,
-                    );
+                    let opened = match &identity {
+                        Some(previous) => open_geometry_keyed(
+                            &config,
+                            geometries.iter().map(|(id, g)| (*id, g)),
+                            open_area,
+                            &KeyedInput {
+                                scheme: SCHEME_DWG_HANDLE,
+                                keys: &id_keys,
+                                seed: &seed,
+                                previous: previous
+                                    .as_ref()
+                                    .map(|(b, m)| (b.as_slice(), m.as_slice())),
+                            },
+                            &cancel,
+                            on_chunk,
+                        ),
+                        None => open_geometry(
+                            &config,
+                            geometries.iter().map(|(id, g)| (*id, g)),
+                            Vec::new(),
+                            open_area,
+                            spill,
+                            &cancel,
+                            on_chunk,
+                        ),
+                    };
                     drop(geometries);
                     opened
                 }
@@ -3918,7 +3976,13 @@ impl<'a> PvecConversion<'a> {
                     })
                 }
                 opened => opened.and_then(|(open, summary, found)| {
-                    let artifact = open.finish().map_err(write_error)?;
+                    let artifact = if identity.is_some() {
+                        let (artifact, map) = open.finish_keyed().map_err(write_error)?;
+                        *id_map.borrow_mut() = Some(map);
+                        artifact
+                    } else {
+                        open.finish().map_err(write_error)?
+                    };
                     publish_streamed_with(
                         dest,
                         &cancel,
@@ -4014,7 +4078,14 @@ impl<'a> PvecConversion<'a> {
             text_faces: text_faces.into_inner(),
             hatch_backgrounds: hatch_backgrounds.into_inner(),
             links: written_links.into_inner(),
-            notes: geodata_notes,
+            notes: {
+                let mut notes = geodata_notes;
+                if weak_keys > 0 {
+                    notes.push(format!("identity: {weak_keys} keys are weak (no handle)"));
+                }
+                notes
+            },
+            id_map: id_map.into_inner(),
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
         })
@@ -4035,6 +4106,7 @@ pub struct EntityLink {
 }
 
 struct Classified {
+    keys: Vec<(EntityId, EntityKey)>,
     geometries: Vec<(EntityId, Normalized2DGeometry)>,
     opened: Option<Result<OpenArtifact, WriteError>>,
     stored: Vec<(EntityId, Classification)>,
@@ -4357,6 +4429,7 @@ impl SortTables {
 
 struct Outcome {
     id: EntityId,
+    key: Option<EntityKey>,
     handle: Option<u64>,
     viewport: Option<u64>,
     done: Done,
@@ -4372,6 +4445,7 @@ struct Consumed {
     stored: Vec<(EntityId, Classification)>,
     diagnostics: Vec<Diagnostic>,
     sides: Vec<(EntityId, Side)>,
+    keys: Vec<(EntityId, EntityKey)>,
     peak: u32,
 }
 
@@ -4394,12 +4468,14 @@ fn consume(
         stored: Vec::new(),
         diagnostics: Vec::new(),
         sides: Vec::new(),
+        keys: Vec::new(),
         peak: 0,
     };
     let mut received = 0u64;
     let mut take = |outcome: Outcome| -> (EntityId, Normalized2DGeometry) {
         let Outcome {
             id,
+            key,
             handle,
             viewport,
             done,
@@ -4430,6 +4506,9 @@ fn consume(
         out.rows.push(row);
         if let Some(side) = side {
             out.sides.push((id, side));
+        }
+        if let Some(key) = key {
+            out.keys.push((id, key));
         }
         if done.geometry.geometry().is_some() {
             out.stored.push((id, done.classification));

@@ -977,7 +977,7 @@ const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 /// #1820 adds 1: the `tests/pvec_1658_annotation_text.rs` cell that converts multileaders at the middle and bottom rows in a temp dir. It said 1925 before this line moved.
 /// #1826 takes 29 away and adds 2: 28 ACadSharp test cells moved to `crates/libviprs-dwg-acadsharp` with the provider (this scan reads only the root crate), the 1035 acadsharp cell is gone, and `tests/split_1826_acadsharp_companion.rs` reads two files. It said 1926 before this line moved.
 /// #1828 adds 1: `tests/package_size_1828.rs` packages the crate into a temp dir. It said 1899 before this line moved.
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1921;
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1935;
 
 /// Repo root (the directory holding the root `Cargo.toml`).
 fn repo_root() -> &'static Path {

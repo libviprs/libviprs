@@ -1165,6 +1165,7 @@ annotated   fs-detected  tests/pvec_dwg_spline_structural.rs::no_code_path_turns
 annotated   fs-detected  tests/pvec_e32_conversion_iterator.rs::issue_1831_a_refused_curve_does_not_restart_the_pass_in_a_spilled_conversion
 annotated   fs-detected  tests/pvec_e32_conversion_iterator.rs::issue_1831_the_refusal_is_still_one_row_against_its_own_entity
 annotated   fs-detected  tests/pvec_e32_conversion_iterator.rs::issue_1831_the_spilled_artifact_is_the_in_memory_one
+annotated   fs-detected  tests/pvec_e32_conversion_iterator.rs::issue_1831_the_writer_takes_entities_while_classification_is_still_producing
 annotated   fs-detected  tests/pvec_e32_streamed_conversion.rs::issue_1831_a_cancel_at_any_chunk_returns_cancelled_with_nothing_written_and_no_spill
 annotated   fs-detected  tests/pvec_e32_streamed_conversion.rs::issue_1831_a_cancel_during_a_streamed_publish_keeps_the_previous_pair
 annotated   fs-detected  tests/pvec_e32_streamed_conversion.rs::issue_1831_a_curve_with_no_box_cannot_reach_either_write
@@ -1183,6 +1184,19 @@ annotated   fs-detected  tests/pvec_e37_source_revision.rs::issue_1833_each_pape
 annotated   fs-detected  tests/pvec_e37_source_revision.rs::issue_1833_one_byte_of_the_source_or_one_setting_changes_the_record
 annotated   fs-detected  tests/pvec_e37_source_revision.rs::issue_1833_the_label_is_the_callers_and_nothing_else_moves
 annotated   fs-detected  tests/pvec_e37_source_revision.rs::issue_1833_without_the_option_the_artifact_is_what_it_was
+annotated   fs-detected  tests/pvec_e39_keys_pdf.rs::issue_1842_one_moved_path_retires_its_id_and_allocates_one
+annotated   fs-detected  tests/pvec_e39_keys_pdf.rs::issue_1842_reordered_operators_and_a_renumbered_object_keep_every_id
+annotated   fs-detected  tests/pvec_e39_keys_pdf.rs::issue_1842_scheme_two_key_bytes_are_pinned
+annotated   fs-detected  tests/pvec_e39_keys_pdf.rs::issue_1842_shifting_every_coordinate_retires_every_id
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_a_conversion_that_spills_to_files_refuses_an_identity
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_a_second_revision_stays_in_the_lineage_and_names_its_parent
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_an_erased_and_redrawn_entity_stays_retired_through_a_conversion
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_converting_a_drawing_twice_gives_identical_bytes_and_id_map
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_the_lineage_seed_is_the_digest_of_the_source
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1865_a_block_placed_twice_gives_each_placement_its_own_ids
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1865_a_regenerated_dynamic_block_keeps_its_inserts_and_retires_the_members
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1865_editing_a_block_definition_marks_both_placements_changed_and_retires_none
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1865_two_forks_of_one_parent_give_the_same_new_id_to_different_keys
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_a_perturbed_expectation_fails_at_the_compare_stage_naming_the_property
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_a_refusal_the_truth_expects_is_met_and_no_curve_comes_out
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_each_stage_is_named_when_it_is_the_one_that_fails
