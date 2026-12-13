@@ -180,6 +180,15 @@ impl TextTracker {
             text_clipped,
         } = *context;
         let Some(font) = self.params.font.clone() else {
+            let shown = match operator {
+                "TJ" => matches!(operands.first(), Some(Object::Array(items))
+                    if items.iter().any(|i| matches!(i, Object::String(b, _) if !b.is_empty()))),
+                "\"" => matches!(operands.get(2), Some(Object::String(b, _)) if !b.is_empty()),
+                _ => matches!(operands.first(), Some(Object::String(b, _)) if !b.is_empty()),
+            };
+            if shown && (render_mode == 0 || render_mode == 2) {
+                self.unrecovered = self.unrecovered.saturating_add(1);
+            }
             return;
         };
         let mut pieces: Vec<(&[u8], f64)> = Vec::new();
