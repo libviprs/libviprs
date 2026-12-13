@@ -266,6 +266,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn round_trips_every_record_shape() {
         let dir = tempfile::tempdir().unwrap();
         let records = sample();
@@ -274,6 +275,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn a_second_append_extends_the_same_log() {
         let dir = tempfile::tempdir().unwrap();
         let records = sample();
@@ -283,12 +285,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn a_missing_log_loads_empty() {
         let dir = tempfile::tempdir().unwrap();
         assert!(load(dir.path(), "plan-a").is_empty());
     }
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn another_plan_hash_loads_nothing() {
         let dir = tempfile::tempdir().unwrap();
         append(dir.path(), "plan-a", &sample(), &RealDurability).unwrap();
@@ -296,6 +300,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn a_torn_tail_keeps_the_frames_before_it() {
         let dir = tempfile::tempdir().unwrap();
         let records = sample();
@@ -312,6 +317,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn a_flipped_byte_stops_the_replay_at_that_frame() {
         let dir = tempfile::tempdir().unwrap();
         let records = sample();
@@ -326,6 +332,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn heal_cuts_a_torn_tail_so_the_next_append_stays_readable() {
         let dir = tempfile::tempdir().unwrap();
         let records = sample();
@@ -346,6 +353,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn heal_removes_a_log_from_another_plan() {
         let dir = tempfile::tempdir().unwrap();
         append(dir.path(), "plan-a", &sample(), &RealDurability).unwrap();
