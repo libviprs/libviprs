@@ -961,6 +961,9 @@ annotated   fs-detected  tests/pvec_1718_polyline_width.rs::issue_1718_a_hostile
 annotated   fs-detected  tests/pvec_1742_geomap_note.rs::issue_1742_a_drawing_without_a_map_has_no_map_note
 annotated   fs-detected  tests/pvec_1742_geomap_note.rs::issue_1742_a_map_class_object_is_noted
 annotated   fs-detected  tests/pvec_1742_geomap_note.rs::issue_1742_a_map_entity_is_noted
+annotated   fs-detected  tests/pvec_1742_page_clips.rs::i1844_a_text_clip_over_only_a_picture_says_so
+annotated   fs-detected  tests/pvec_1742_page_clips.rs::i1844_a_text_clip_over_only_text_says_so
+annotated   fs-detected  tests/pvec_1742_page_clips.rs::i1844_text_and_pictures_outside_a_text_clip_need_no_note
 annotated   fs-detected  tests/pvec_1742_page_clips.rs::n1742b_a_convex_page_clip_cuts_a_fill
 annotated   fs-detected  tests/pvec_1742_page_clips.rs::n1742b_a_fill_a_non_convex_page_clip_cuts_is_left_out_and_says_so
 annotated   fs-detected  tests/pvec_1742_page_clips.rs::n1742b_a_form_box_cuts_the_pictures_of_the_form
