@@ -325,13 +325,13 @@ pdfium-render = { version = "0.9.4", default-features = false, features = [
 proptest = "1"
 acadsharp-rs = { git = "https://github.com/libviprs/acadsharp-rs", rev = "f23f37bd453e02e660ef655faa381c45509d8ac1", version = "0.1.0" }
 acadrust = { git = "https://github.com/libviprs/acadrust", rev = "6952c28dfc34996ac4d16adbfd56f80799005d24", version = "0.6.9" }
-pvec-numeric = { git = "https://github.com/libviprs/pvec", rev = "8eca036ada09ae9f981e7a666dccbeefd7c1cf69" }
-pvec-geometry = { git = "https://github.com/libviprs/pvec", rev = "8eca036ada09ae9f981e7a666dccbeefd7c1cf69" }
-pvec-entity = { git = "https://github.com/libviprs/pvec", rev = "8eca036ada09ae9f981e7a666dccbeefd7c1cf69" }
-pvec-capabilities = { git = "https://github.com/libviprs/pvec", rev = "8eca036ada09ae9f981e7a666dccbeefd7c1cf69" }
-pvec-facade = { package = "pvec-facade", git = "https://github.com/libviprs/pvec", rev = "8eca036ada09ae9f981e7a666dccbeefd7c1cf69", features = ["unstable-stream"] }
-pvec-container = { git = "https://github.com/libviprs/pvec", rev = "8eca036ada09ae9f981e7a666dccbeefd7c1cf69" }
-pvec-components = { git = "https://github.com/libviprs/pvec", rev = "8eca036ada09ae9f981e7a666dccbeefd7c1cf69" }
+pvec-numeric = { git = "https://github.com/libviprs/pvec", rev = "c7bd36e943439d1490415d58030e12112d6e4421" }
+pvec-geometry = { git = "https://github.com/libviprs/pvec", rev = "c7bd36e943439d1490415d58030e12112d6e4421" }
+pvec-entity = { git = "https://github.com/libviprs/pvec", rev = "c7bd36e943439d1490415d58030e12112d6e4421" }
+pvec-capabilities = { git = "https://github.com/libviprs/pvec", rev = "c7bd36e943439d1490415d58030e12112d6e4421" }
+pvec-facade = { package = "pvec-facade", git = "https://github.com/libviprs/pvec", rev = "c7bd36e943439d1490415d58030e12112d6e4421", features = ["unstable-stream"] }
+pvec-container = { git = "https://github.com/libviprs/pvec", rev = "c7bd36e943439d1490415d58030e12112d6e4421" }
+pvec-components = { git = "https://github.com/libviprs/pvec", rev = "c7bd36e943439d1490415d58030e12112d6e4421" }
 # `phasecor`). Chosen over an FFTW binding to keep the crate pure Rust; its
 # mixed-radix planner (with Bluestein fallback) handles every image size, not
 # just powers of two, matching what libvips gets from FFTW.
@@ -819,7 +819,7 @@ required-features = ["pvec-write"]
 # 0.1.0 crates were published from, with no `version`: `cargo publish` strips a dev-dependency
 # without one, so the published crate never asks crates.io for it (#1819). The [patch] at the end of
 # this file points its PVec dependencies at the registry crates, so one copy of each builds.
-pvec-scene = { git = "https://github.com/libviprs/pvec", rev = "8eca036ada09ae9f981e7a666dccbeefd7c1cf69" }
+pvec-scene = { git = "https://github.com/libviprs/pvec", rev = "c7bd36e943439d1490415d58030e12112d6e4421" }
 # Runs the fuzz targets' bodies on their seed corpus in the ordinary suite (tests/pvec_1437_fuzz_seeds.rs).
 arbitrary = { workspace = true }
 loom = { workspace = true }

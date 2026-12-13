@@ -9,7 +9,7 @@ use libviprs::pvec::identity::entity_key;
 use libviprs::pvec::publish::open_published;
 use libviprs::pvec::writer::SpillConfig;
 use libviprs::pvec::{InstancePath, ProvenanceStub, SourceUnit};
-use libviprs::pvec_convert::{PvecConversion, PvecConvertError};
+use libviprs::pvec_convert::PvecConversion;
 use pvec_container::identity::IdMap;
 
 fn drawing(lines: &[(u64, f64)]) -> Vec<u8> {

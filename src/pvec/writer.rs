@@ -72,8 +72,6 @@ pub enum WriteError {
     MissingKey(EntityId),
     #[error("the previous revision is not a PVec artifact with an identity")]
     PreviousRevision,
-    #[error("a write that keeps its pushes in files cannot carry an identity yet (pvec IDENT-08)")]
-    IdentityNeedsMemory,
 }
 
 pub(crate) fn metres_per_unit(unit: SourceUnit) -> Result<f64, WriteError> {
@@ -287,6 +285,7 @@ pub fn write_geometry_keyed<'a>(
             seed,
             previous,
         },
+        None,
         cancel,
         on_chunk,
     )?
@@ -298,6 +297,7 @@ pub(crate) fn open_geometry_keyed<'a>(
     items: impl IntoIterator<Item = (EntityId, &'a Normalized2DGeometry)>,
     area: Option<[f64; 4]>,
     input: &KeyedInput<'_>,
+    spill: Option<&SpillConfig>,
     cancel: &CancelToken,
     on_chunk: &mut dyn FnMut(u64, u64),
 ) -> Result<OpenArtifact, WriteError> {
@@ -324,7 +324,7 @@ pub(crate) fn open_geometry_keyed<'a>(
         seed: input.seed,
         previous: parent.as_ref().map(|(h, d, m)| (h, *d, *m)),
     };
-    prepare(config, items, area, None, Some(&keyed), cancel, on_chunk)
+    prepare(config, items, area, spill, Some(&keyed), cancel, on_chunk)
 }
 
 impl OpenArtifact {
@@ -399,23 +399,26 @@ impl OpenArtifact {
         cancel: &CancelToken,
         on_chunk: &mut dyn FnMut(u64, u64),
         out: &mut dyn Write,
+        id_map: Option<&mut Vec<u8>>,
     ) -> Result<StreamedArtifact, WriteError> {
-        let length = self
-            .writer
-            .finish_to(&mut ChunkWrite {
-                inner: out,
-                cancel,
-                on_chunk,
-                entities: self.written,
-                bytes: 0,
-            })
-            .map_err(|e| {
-                if cancel.is_cancelled() {
-                    WriteError::Cancelled
-                } else {
-                    WriteError::Pvec(e)
-                }
-            })?;
+        let mut sink = ChunkWrite {
+            inner: out,
+            cancel,
+            on_chunk,
+            entities: self.written,
+            bytes: 0,
+        };
+        let finished = match id_map {
+            Some(map) => self.writer.finish_to_with_id_map(&mut sink, map),
+            None => self.writer.finish_to(&mut sink),
+        };
+        let length = finished.map_err(|e| {
+            if cancel.is_cancelled() {
+                WriteError::Cancelled
+            } else {
+                WriteError::Pvec(e)
+            }
+        })?;
         if cancel.is_cancelled() {
             return Err(WriteError::Cancelled);
         }
@@ -480,7 +483,7 @@ pub fn write_geometry_to<'a>(
     out: &mut dyn Write,
 ) -> Result<StreamedArtifact, WriteError> {
     open_geometry(config, items, streams, None, Some(spill), cancel, on_chunk)?
-        .seal_into(cancel, on_chunk, out)
+        .seal_into(cancel, on_chunk, out, None)
 }
 
 pub fn write_geometry_streamed(
@@ -495,7 +498,7 @@ pub fn write_geometry_streamed(
     let mut open = open_streamed(config, items, spill, cancel, on_chunk)?;
     let streams = streams(&open.source_ids);
     open.components(streams, cancel)?;
-    open.seal_into(cancel, on_chunk, out)
+    open.seal_into(cancel, on_chunk, out, None)
 }
 
 pub(crate) fn open_streamed(

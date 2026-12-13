@@ -488,6 +488,7 @@ impl<'a> PdfConversion<'a> {
                     seed: &seed,
                     previous: previous.as_ref().map(|(b, m)| (b.as_slice(), m.as_slice())),
                 },
+                None,
                 &self.cancel,
                 &mut |_, _| {},
             ),
