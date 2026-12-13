@@ -2107,3 +2107,8 @@ annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_the_miri_c
 annotated   fs-detected  tests/split_1826_acadsharp_companion.rs::issue_1826_the_changelog_says_it_breaks
 annotated   fs-detected  tests/split_1826_acadsharp_companion.rs::issue_1826_the_companion_carries_the_provider_and_is_never_published
 annotated   fs-detected  tests/package_size_1828.rs::issue_1828_the_package_fits_the_crates_io_limit_and_leaves_the_test_data_out
+annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_matches_vips_oracle_on_impulse_masks
+annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_matches_vips_oracle_on_boxsum
+annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_equals_integer_path_on_every_kernel_and_image
+annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_falls_back_when_the_sum_could_overflow_i32
+annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_keeps_the_integer_path_for_other_formats

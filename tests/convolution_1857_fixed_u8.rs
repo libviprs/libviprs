@@ -79,6 +79,7 @@ fn sha(r: &Raster) -> String {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1857_fixed_u8_matches_vips_oracle_on_impulse_masks() {
     for name in ["sharp", "blur", "line", "sobelk", "box5", "box5_1d"] {
         let kernel = read_mat(&format!("{name}.mat"));
@@ -92,6 +93,7 @@ fn issue_1857_fixed_u8_matches_vips_oracle_on_impulse_masks() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1857_fixed_u8_matches_vips_oracle_on_boxsum() {
     let image = read_netpbm(&capture_dir().join("fixtures/boxsum1147.pgm"));
     let out = image.try_conv_u8_fixed(&read_mat("blur.mat")).unwrap();
@@ -143,6 +145,7 @@ fn images() -> Vec<Raster> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1857_fixed_u8_equals_integer_path_on_every_kernel_and_image() {
     for (ki, kernel) in kernels().iter().enumerate() {
         for (ii, image) in images().iter().enumerate() {
@@ -157,6 +160,7 @@ fn issue_1857_fixed_u8_equals_integer_path_on_every_kernel_and_image() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1857_fixed_u8_falls_back_when_the_sum_could_overflow_i32() {
     let kernel = Kernel {
         data: vec![vec![1.0e9; 5]; 5],
@@ -170,6 +174,7 @@ fn issue_1857_fixed_u8_falls_back_when_the_sum_could_overflow_i32() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1857_fixed_u8_keeps_the_integer_path_for_other_formats() {
     let data: Vec<u8> = (0..16u16).flat_map(|v| (v * 4001).to_ne_bytes()).collect();
     let image = Raster::new(4, 4, PixelFormat::Gray16, data).unwrap();
