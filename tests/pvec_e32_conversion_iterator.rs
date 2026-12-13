@@ -1,8 +1,3 @@
-//! Issue #1831 (E3.2), the conversion step: `PvecConversion` hands the writer an iterator over what it
-//! classified, so the geometry of an entity goes once it is pushed and a refused curve does not restart the
-//! pass. Written red, before the conversion pulls. The oracle is the same conversion with no spill, which
-//! stays on the in-memory path. Needs `--features pvec-convert`.
-
 #![cfg(feature = "pvec-convert")]
 
 use std::fs;
@@ -19,7 +14,6 @@ use libviprs::pvec::{
 use libviprs::pvec_convert::PvecConversion;
 use libviprs::{EngineEvent, EngineObserver};
 
-/// 3000 circles with one arc-and-line polyline among them, which PVec's writer refuses (WRT-08).
 struct Mock {
     caps: ProviderCaps,
 }
@@ -133,7 +127,6 @@ fn conv<'a>(dest: &'a Path) -> PvecConversion<'a> {
         })
 }
 
-/// The entity count of every chunk event that is a pushed batch (no bytes yet), in order.
 struct Batches(Mutex<Vec<u64>>);
 
 impl EngineObserver for Batches {
@@ -147,7 +140,6 @@ impl EngineObserver for Batches {
     }
 }
 
-/// One run, spilled when `spill` is set: the artifact's bytes, how many were written and the batch counts.
 fn run(tag: &str, spill: bool) -> (Vec<u8>, u64, Vec<u64>) {
     let (dir, root) = (scratch(tag), scratch(&format!("{tag}-root")));
     let seen = Arc::new(Batches(Mutex::new(Vec::new())));
@@ -217,4 +209,41 @@ fn issue_1831_the_refusal_is_still_one_row_against_its_own_entity() {
     for d in [dir, root] {
         let _ = fs::remove_dir_all(d);
     }
+}
+
+struct Order(Mutex<String>);
+
+impl EngineObserver for Order {
+    fn on_event(&self, event: EngineEvent) {
+        match event {
+            EngineEvent::ConversionBatchNormalized { .. } => self.0.lock().unwrap().push('N'),
+            EngineEvent::ConversionChunkWritten { bytes: 0, .. } => {
+                self.0.lock().unwrap().push('P')
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1831_the_writer_takes_entities_while_classification_is_still_producing() {
+    let (dir, root) = (scratch("order"), scratch("order-root"));
+    let seen = Arc::new(Order(Mutex::new(String::new())));
+    conv(&dir.join("o.pvec"))
+        .observer(seen.clone())
+        .spill(SpillConfig {
+            root: root.clone(),
+            budget: 4096,
+        })
+        .convert_with::<Mock>()
+        .unwrap();
+    let order = seen.0.lock().unwrap().clone();
+    for d in [dir, root] {
+        let _ = fs::remove_dir_all(d);
+    }
+    assert!(
+        order.find('P') < order.rfind('N'),
+        "every batch was normalized before the writer saw one: {order}"
+    );
 }

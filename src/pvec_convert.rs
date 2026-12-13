@@ -1939,8 +1939,35 @@ impl<'a> PvecConversion<'a> {
         let mut through = vec![0u64; windows.len()];
         let mut unreported: Vec<u64> = Vec::new();
         let counting = self.plot_mode;
+        let stream_config = sheet
+            .as_ref()
+            .map_or(unit, |s| s.unit.or(unit))
+            .filter(|_| sheet.as_ref().and_then(|s| s.frame).is_none())
+            .filter(|_| self.identity.is_none())
+            .filter(|_| {
+                !items.iter().any(|item| match item {
+                    Item::Leaf(f) => f.entity.provenance.class_name == "IMAGE",
+                    Item::Model(p, n) => p.decisions.names[p.leaves[*n].class as usize] == "IMAGE",
+                    _ => false,
+                })
+            })
+            .zip(self.leaves)
+            .map(|(unit, leaves)| WriteConfig {
+                unit,
+                leaves: Some(leaves),
+                producer_version: self.producer_version,
+            });
+        let stream = stream_config.as_ref().zip(self.spill.as_ref());
         let consumed = std::thread::scope(|scope| {
-            let consumer = scope.spawn(|| consume(rx, &sent, observer, counting));
+            let consumer = scope.spawn(|| {
+                consume(
+                    rx,
+                    &sent,
+                    observer,
+                    counting,
+                    stream.map(|(config, spill)| (config, spill, cancel)),
+                )
+            });
             let mut failure = None;
             for (n, &at) in perm.iter().enumerate() {
                 if n.is_multiple_of(BATCH) && cancel.is_cancelled() {
@@ -3431,6 +3458,7 @@ impl<'a> PvecConversion<'a> {
         };
         Ok(Classified {
             geometries: consumed.geometries,
+            opened: consumed.opened,
             stored: consumed.stored,
             rows: consumed.rows,
             tally: consumed.tally,
@@ -3482,6 +3510,7 @@ impl<'a> PvecConversion<'a> {
         }
         let Classified {
             mut geometries,
+            opened: streamed,
             stored,
             mut rows,
             mut tally,
@@ -3680,6 +3709,7 @@ impl<'a> PvecConversion<'a> {
         let id_map: std::cell::RefCell<Option<Vec<u8>>> = std::cell::RefCell::new(None);
         let seed = revision.as_ref().map_or([0u8; 32], |r| r.source_digest);
         let open = |geometries: Vec<(EntityId, Normalized2DGeometry)>,
+                    streamed: Option<Result<OpenArtifact, WriteError>>,
                     spill: Option<&SpillConfig>,
                     on_chunk: &mut dyn FnMut(u64, u64)|
          -> Result<
@@ -3691,6 +3721,9 @@ impl<'a> PvecConversion<'a> {
             PvecConvertError,
         > {
             let opened = match spill {
+                Some(_) if streamed.is_some() => {
+                    streamed.expect("a streamed open was just checked")
+                }
                 Some(_) if identity.is_some() => Err(WriteError::IdentityNeedsMemory),
                 Some(spill) if config.leaves.is_some() && open_area.is_none() => open_streamed(
                     &config,
@@ -3930,7 +3963,7 @@ impl<'a> PvecConversion<'a> {
         let thumbnail_blank = false;
         let blank_paper = (thumbnail_blank || self.empty_sheet_ok) && area.is_some();
         let published = match &spill {
-            None => match open(geometries, None, &mut on_chunk) {
+            None => match open(geometries, None, None, &mut on_chunk) {
                 Err(PvecConvertError::Write(WriteError::NoGeometry)) if blank_paper => {
                     seal(None, &[], None, None).map(|(report, fidelity)| (report, fidelity, 0))
                 }
@@ -3979,17 +4012,17 @@ impl<'a> PvecConversion<'a> {
                 &cancel,
                 &mut |_| {},
                 |out| {
-                    let (open, summary, found) = match open(geometries, Some(spill), &mut on_chunk)
-                    {
-                        Err(PvecConvertError::Write(WriteError::AllRefused(refused))) => {
-                            let (report, fidelity) = seal(None, &refused, None, None)?;
-                            return Err(PvecConvertError::NothingStorable {
-                                report: Box::new(report),
-                                fidelity: Box::new(fidelity),
-                            });
-                        }
-                        opened => opened?,
-                    };
+                    let (open, summary, found) =
+                        match open(geometries, streamed, Some(spill), &mut on_chunk) {
+                            Err(PvecConvertError::Write(WriteError::AllRefused(refused))) => {
+                                let (report, fidelity) = seal(None, &refused, None, None)?;
+                                return Err(PvecConvertError::NothingStorable {
+                                    report: Box::new(report),
+                                    fidelity: Box::new(fidelity),
+                                });
+                            }
+                            opened => opened?,
+                        };
                     let artifact = open
                         .seal_into(&cancel, &mut on_chunk, out)
                         .map_err(write_error)?;
@@ -4075,6 +4108,7 @@ pub struct EntityLink {
 struct Classified {
     keys: Vec<(EntityId, EntityKey)>,
     geometries: Vec<(EntityId, Normalized2DGeometry)>,
+    opened: Option<Result<OpenArtifact, WriteError>>,
     stored: Vec<(EntityId, Classification)>,
     rows: ReportBuilder,
     tally: Tally,
@@ -4407,6 +4441,7 @@ struct Consumed {
     tally: Tally,
     rows: ReportBuilder,
     geometries: Vec<(EntityId, Normalized2DGeometry)>,
+    opened: Option<Result<OpenArtifact, WriteError>>,
     stored: Vec<(EntityId, Classification)>,
     diagnostics: Vec<Diagnostic>,
     sides: Vec<(EntityId, Side)>,
@@ -4419,6 +4454,7 @@ fn consume(
     sent: &AtomicU64,
     observer: Option<&dyn EngineObserver>,
     counting: bool,
+    stream: Option<(&WriteConfig, &SpillConfig, &CancelToken)>,
 ) -> Consumed {
     let mut out = Consumed {
         tally: Tally::new(),
@@ -4428,6 +4464,7 @@ fn consume(
             ReportBuilder::new()
         },
         geometries: Vec::new(),
+        opened: None,
         stored: Vec::new(),
         diagnostics: Vec::new(),
         sides: Vec::new(),
@@ -4435,16 +4472,16 @@ fn consume(
         peak: 0,
     };
     let mut received = 0u64;
-    for Outcome {
-        id,
-        key,
-        handle,
-        viewport,
-        done,
-        diagnostic,
-        side,
-    } in rx
-    {
+    let mut take = |outcome: Outcome| -> (EntityId, Normalized2DGeometry) {
+        let Outcome {
+            id,
+            key,
+            handle,
+            viewport,
+            done,
+            diagnostic,
+            side,
+        } = outcome;
         received += 1;
         let depth = sent.load(Ordering::Acquire).saturating_sub(received);
         out.peak = out.peak.max(u32::try_from(depth).unwrap_or(u32::MAX));
@@ -4476,13 +4513,47 @@ fn consume(
         if done.geometry.geometry().is_some() {
             out.stored.push((id, done.classification));
         }
-        out.geometries.push((id, done.geometry));
         if received.is_multiple_of(BATCH as u64)
             && let Some(o) = observer
         {
             o.on_event(EngineEvent::ConversionBatchNormalized { entities: received });
         }
-    }
+        (id, done.geometry)
+    };
+    let mut rx = rx.into_iter();
+    let mut geometries = Vec::new();
+    let opened = match stream {
+        Some((config, spill, cancel)) => {
+            let mut chunk = 0u64;
+            let mut on_chunk = |entities: u64, bytes: u64| {
+                chunk += 1;
+                if let Some(o) = observer {
+                    o.on_event(EngineEvent::ConversionChunkWritten {
+                        chunk,
+                        entities,
+                        bytes,
+                    });
+                }
+            };
+            let opened = open_streamed(
+                config,
+                rx.by_ref().map(|o| Ok::<_, NormalizeError>(take(o))),
+                spill,
+                cancel,
+                &mut on_chunk,
+            );
+            rx.for_each(drop);
+            Some(opened)
+        }
+        None => {
+            for outcome in rx {
+                geometries.push(take(outcome));
+            }
+            None
+        }
+    };
+    out.geometries = geometries;
+    out.opened = opened;
     out
 }
 
