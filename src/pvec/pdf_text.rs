@@ -359,7 +359,7 @@ impl Font {
             code_bytes: 1,
             vertical: false,
             to_unicode,
-            latin1: !is_type0,
+            latin1: !is_type0 && subtype != b"Type3",
             first_char: 0,
             widths: Vec::new(),
             cid_widths: BTreeMap::new(),
