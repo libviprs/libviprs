@@ -25,11 +25,23 @@ fn main() {
         .collect();
     let image = Raster::new(w, h, PixelFormat::Rgb8, data).unwrap();
     for (name, kernel) in [
-        ("gauss_s1.4", Kernel::gaussmat(1.4, 0.1, false, Precision::Integer)),
-        ("box5", Kernel { data: vec![vec![1.0; 5]; 5], scale: 25.0 }),
+        (
+            "gauss_s1.4",
+            Kernel::gaussmat(1.4, 0.1, false, Precision::Integer),
+        ),
+        (
+            "box5",
+            Kernel {
+                data: vec![vec![1.0; 5]; 5],
+                scale: 25.0,
+            },
+        ),
     ] {
         let integer = median_ms(|| image.conv(&kernel, Precision::Integer));
         let fixed = median_ms(|| image.try_conv_u8_fixed(&kernel).unwrap());
-        println!("{name} integer_ms={integer:.1} fixed_ms={fixed:.1} ratio={:.2}", integer / fixed);
+        println!(
+            "{name} integer_ms={integer:.1} fixed_ms={fixed:.1} ratio={:.2}",
+            integer / fixed
+        );
     }
 }

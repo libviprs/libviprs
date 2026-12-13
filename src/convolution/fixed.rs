@@ -22,7 +22,9 @@ impl Raster {
         let reach: i64 = ints
             .coeff
             .iter()
-            .try_fold(0i64, |sum, &c| sum.checked_add(c.checked_abs()?.checked_mul(255)?))
+            .try_fold(0i64, |sum, &c| {
+                sum.checked_add(c.checked_abs()?.checked_mul(255)?)
+            })
             .unwrap_or(i64::MAX);
         let rounding = ints.scale / 2;
         let fits = |v: i64| i32::try_from(v).is_ok();
