@@ -8,8 +8,9 @@ use crate::cad::support_files::{Lookup, SupportDir};
 use crate::pvec::dwg_acadrust::run_advance;
 use crate::pvec::pdf_image::{PdfImageError, decode_for_placement};
 use crate::pvec::{
-    PdfFillRule, PdfPathSegment, PdfVectorError, PdfVectorLimits, RawGeometry, RawVertex,
-    UnderlayFact, extract_page_paths_from_bytes, pdf_layers::pdf_manifest,
+    PdfFillPattern, PdfFillRule, PdfPaintIntent, PdfPathEntity, PdfPathSegment, PdfStrokeParams,
+    PdfVectorError, PdfVectorLimits, RawGeometry, RawVertex, UnderlayFact,
+    extract_page_paths_from_bytes, pdf_layers::pdf_manifest,
 };
 
 const MAX_POLYLINES: usize = 100_000;
@@ -544,7 +545,46 @@ pub(super) fn draw(
             .get(f)
             .map(|c| (c.first_paint_order, c.end_paint_order))
     };
-    'entities: for entity in &page.entities {
+    let sh_entities: Vec<PdfPathEntity> = page
+        .shading_ops
+        .iter()
+        .filter(|op| !op.soft_masked)
+        .map(|op| PdfPathEntity {
+            segments: vec![
+                PdfPathSegment::MoveTo([0.0, 0.0]),
+                PdfPathSegment::LineTo([page.width, 0.0]),
+                PdfPathSegment::LineTo([page.width, page.height]),
+                PdfPathSegment::LineTo([0.0, page.height]),
+                PdfPathSegment::Close,
+            ],
+            paint: PdfPaintIntent {
+                fill: Some(PdfFillRule::NonZero),
+                stroke: false,
+                close: true,
+            },
+            clip: None,
+            fill_colour: [0, 0, 0],
+            stroke_colour: [0, 0, 0],
+            fill_alpha: 255,
+            stroke_alpha: 255,
+            ctm_scale: 1.0,
+            ctm_anisotropy: 1.0,
+            fill_pattern: Some(PdfFillPattern::Shading(op.shading)),
+            pattern_unread: false,
+            active_clips: op.active_clips.clone(),
+            soft_masked: false,
+            text_clipped: false,
+            stroke_params: PdfStrokeParams {
+                width: None,
+                dash: None,
+            },
+            provenance: op.provenance.clone(),
+        })
+        .collect();
+    let mut painted_in_order: Vec<&PdfPathEntity> =
+        page.entities.iter().chain(&sh_entities).collect();
+    painted_in_order.sort_by_key(|e| (e.provenance.sequence, e.provenance.operator != "sh"));
+    'entities: for entity in painted_in_order {
         let sequence = entity.provenance.sequence;
         forms_at(path_range, sequence, &mut open_forms, &mut next_form);
         left_out |= entity.text_clipped && (entity.paint.fill.is_some() || entity.paint.stroke);
@@ -744,7 +784,7 @@ pub(super) fn draw(
             }
         }
     }
-    left_out |= !page.shading_ops.is_empty()
+    left_out |= page.shading_ops.iter().any(|op| op.soft_masked)
         || page.shadings_not_sampled > 0
         || page.tilings_not_read > 0
         || page.texts_not_recovered > 0;

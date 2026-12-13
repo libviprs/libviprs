@@ -1,0 +1,20 @@
+src/exr.rs::the_fuzz_corpus_decodes_or_fails_exactly_as_named	walks the fuzz corpus directory on disk, which is the thing it checks
+src/fits.rs::the_embedded_corpus_lists_every_seed_file	compares the embedded corpus with the directory listing, so it reads the directory
+src/gif.rs::every_save_entry_point_writes_the_same_bytes	saves through the path API into a temp directory, which is the thing it checks
+src/jxl.rs::the_embedded_corpus_lists_every_seed_file	compares the embedded corpus with the directory listing, so it reads the directory
+src/jxl.rs::without_the_feature_every_entry_point_is_a_typed_refusal	saves through the path API into a temp directory, which is the thing it checks
+src/radiance.rs::save_radiance_writes_a_file_decode_radiance_reads_back	saves through the path API into a temp directory, which is the thing it checks
+src/radiance.rs::the_embedded_corpus_lists_every_seed_file	compares the embedded corpus with the directory listing, so it reads the directory
+tests/exr_ported_surface.rs::the_sniff_route_reaches_the_exr_codec_from_both_entry_points	writes a misnamed file to a temp directory and decodes it by path, which is the sniffing route under test
+tests/jxl_ported_surface.rs::encode_and_save_round_trip_exactly	saves through the path API into a temp directory, which is the thing it checks
+tests/jxl_ported_surface.rs::the_shared_dispatchers_carry_jxl	decodes and saves by path through the shared dispatchers in a temp directory
+tests/jxl_ported_surface.rs::without_the_feature_the_surface_is_unchanged_and_typed	saves by path in a temp directory to check the typed refusal
+tests/webp_ported_surface.rs::encode_and_save_round_trip_exactly	saves through the path API into a temp directory, which is the thing it checks
+tests/webp_ported_surface.rs::the_shared_dispatchers_carry_webp	decodes and saves by path through the shared dispatchers in a temp directory
+tests/webp_tile_format.rs::a_foreign_archive_with_unparseable_metadata_still_describes	builds a tile tree or archive on disk with FsSink or a PMTiles file in a temp directory, which is what verify reads back
+tests/webp_tile_format.rs::a_foreign_webp_archive_reports_its_format	builds a tile tree or archive on disk with FsSink or a PMTiles file in a temp directory, which is what verify reads back
+tests/webp_tile_format.rs::a_pmtiles_webp_archive_round_trips_pixel_exact	builds a tile tree or archive on disk with FsSink or a PMTiles file in a temp directory, which is what verify reads back
+tests/webp_tile_format.rs::a_webp_tree_verifies_through_a_format_blind_sink_monolithic	builds a tile tree or archive on disk with FsSink or a PMTiles file in a temp directory, which is what verify reads back
+tests/webp_tile_format.rs::a_webp_tree_verifies_through_a_format_blind_sink_streaming	builds a tile tree or archive on disk with FsSink or a PMTiles file in a temp directory, which is what verify reads back
+tests/webp_tile_format.rs::a_webp_tree_with_a_hole_still_fails_through_a_format_blind_sink	builds a tile tree or archive on disk with FsSink or a PMTiles file in a temp directory, which is what verify reads back
+tests/webp_tile_format.rs::an_archive_from_a_newer_libviprs_is_named_rather_than_blanked	builds a tile tree or archive on disk with FsSink or a PMTiles file in a temp directory, which is what verify reads back

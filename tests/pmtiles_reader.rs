@@ -1,70 +1,3 @@
-//! The PMTiles indexed reader, pinned against go-pmtiles (issue #988).
-//!
-//! # Why none of this round-trips against our own writer
-//!
-//! A reader and a writer that share a misreading of the specification
-//! round-trip perfectly and both look correct. The reader is therefore pinned
-//! against `tests/fixtures/pmtiles/`, which holds three archives every byte of
-//! which was written by `go-pmtiles` v1.31.2, and five JSON files of reference
-//! values that program produced. Nothing in this file compares our reader
-//! against our writer, and nothing in it is a number somebody transcribed out
-//! of our own decoder.
-//!
-//! The vectors are **loaded by path at run time**, not pasted in as literals,
-//! because a transcribed constant is indistinguishable from an invented one.
-//! Each file's sha256 is checked before it is parsed and the number of rows
-//! parsed out of it is checked against a pinned count, so a parse that quietly
-//! yields nothing fails loudly instead of passing every assertion made over
-//! the empty set.
-//!
-//! # The five things a reader gets wrong, and where each one is caught
-//!
-//! * **The base an offset inside a leaf is relative to.** A tile entry found
-//!   in a leaf is relative to `tile_data_offset`, not to the leaf's own start
-//!   and not to `leaf_directory_offset`. `leaves-z0z7.pmtiles` is the only
-//!   fixture anywhere that exercises it: entry offsets 0 and 72 must land at
-//!   absolute 725 and 797. Caught by
-//!   [`the_leaf_path_runs_and_every_entry_behind_it_resolves`], which asserts
-//!   the exact set of byte ranges the reader fetched.
-//!   `all_twenty_one_thousand_entries_behind_the_leaves_come_back_correct`
-//!   is the same pin at full width.
-//! * **Absence versus a run.** The lookup finds the largest entry whose tile
-//!   id is at most the one asked for, so a miss lands on the preceding entry
-//!   rather than finding nothing. Only `T < tile_id + run_length` separates a
-//!   hit from a miss, and a reader that skips it returns a real, decodable,
-//!   wrong tile for every hole in the archive. Caught by
-//!   [`a_coordinate_the_archive_does_not_hold_is_absent_rather_than_the_previous_tile`].
-//! * **Both shapes of deduplication.** Identical tiles at consecutive ids
-//!   become one entry with a run length above 1; identical tiles that are not
-//!   consecutive become separate entries pointing at the same offset. Caught
-//!   by [`both_shapes_of_deduplication_resolve_and_both_are_exercised`], which
-//!   counts how many of each it actually resolved rather than assuming the
-//!   fixture reached them.
-//! * **Bounds.** The reference implementation checks `length > fileSize` and
-//!   never `offset + length`, so it walks past a root offset of 999999 in an
-//!   1878-byte file and then nil-dereferences. Caught by
-//!   [`a_root_offset_past_the_end_is_refused_where_the_reference_nil_dereferences`].
-//! * **Reading more than it has to.** Caught by
-//!   [`a_single_tile_read_touches_the_header_the_root_and_one_payload_range`],
-//!   through a [`RangeReader`] that logs every range it is asked for.
-//!
-//! # The instrumented reader is an execution counter, not only an assertion
-//!
-//! A suite driven by the two leafless goldens never runs the leaf traversal at
-//! all and goes green anyway. So the tests that care about a code path assert
-//! that the path executed: a read landing inside
-//! `[leaf_directory_offset, +leaf_directory_length)` for the leaf tests, and a
-//! non-zero count of each dedupe shape for `dupes-z0z3`. A guard that still
-//! passes when the thing it inspects disappears is not a guard.
-//!
-//! # Where a fixture is built here rather than taken from the oracle
-//!
-//! The hardening tests need archives go-pmtiles will not write: a root that is
-//! not gzip, a metadata section that expands without bound, a leaf chain five
-//! deep. Those are built in this file out of `Header::encode` and
-//! `serialize_entries`, and they are only ever used to check what the reader
-//! *refuses*. No assertion about what the format *means* rests on one.
-
 use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -83,24 +16,11 @@ use sha2::{Digest, Sha256};
 #[path = "common/pmtiles_oracle.rs"]
 mod oracle;
 
-// ---------------------------------------------------------------------------
-// The fixtures, and the pins that say they are the ones the oracle produced
-// ---------------------------------------------------------------------------
-
-/// The three golden archives, by the names they have in the fixture
-/// directory.
-///
-/// The sha256 of each, and of every vector file, lives in
-/// `tests/common/pmtiles_oracle.rs`. That module is shared with the format
-/// suite and the writer suite on purpose: a fixture regenerated from a
-/// different go-pmtiles release has to break one constant, not three copies of
-/// it that can drift apart.
 const RASTER: &str = "raster-z0z2.pmtiles";
 const DUPES: &str = "dupes-z0z3.pmtiles";
 const LEAVES: &str = "leaves-z0z7.pmtiles";
 const DISTINCT: &str = "distinct-z0z7.pmtiles";
 
-/// A golden's bytes, sha256-checked against the oracle's provenance.
 fn fixture_bytes(name: &str) -> Vec<u8> {
     match name {
         RASTER => oracle::golden(RASTER, oracle::RASTER_GOLDEN_SHA256),
@@ -115,8 +35,6 @@ fn fixture_path(name: &str) -> PathBuf {
     oracle::fixtures_dir().join(name)
 }
 
-/// One vector file, sha256-checked and confirmed to name the pinned
-/// go-pmtiles release in its own `produced_by` block.
 fn vectors(name: &str) -> Value {
     match name {
         "tiles.json" => oracle::vectors("tiles.json", oracle::TILES_JSON_SHA256),
@@ -138,7 +56,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// A JSON number as a `u64`, with the path named in the failure.
 fn u64_at(value: &Value, key: &str) -> u64 {
     value[key]
         .as_u64()
@@ -158,16 +75,6 @@ fn rows<'a>(value: &'a Value, key: &str) -> &'a Vec<Value> {
         .unwrap_or_else(|| panic!("{key} is not an array"))
 }
 
-// ---------------------------------------------------------------------------
-// A RangeReader that records what it was asked for
-// ---------------------------------------------------------------------------
-
-/// Wraps any [`RangeReader`] and logs every `(offset, len)` it serves.
-///
-/// This is the execution counter the acceptance criteria ask for. It answers
-/// two different questions with the same log: "did the reader stay off the
-/// rest of the archive" and "did the code path I think I am testing actually
-/// run".
 struct CountingReader<R: RangeReader> {
     inner: R,
     log: Mutex<Vec<(u64, usize)>>,
@@ -181,7 +88,6 @@ impl<R: RangeReader> CountingReader<R> {
         }
     }
 
-    /// Every range served so far, in order.
     fn reads(&self) -> Vec<(u64, usize)> {
         self.log.lock().expect("read log is not poisoned").clone()
     }
@@ -190,13 +96,10 @@ impl<R: RangeReader> CountingReader<R> {
         self.log.lock().expect("read log is not poisoned").clear();
     }
 
-    /// Total bytes handed out, which is what "never reads the whole archive"
-    /// is really a claim about.
     fn bytes_read(&self) -> usize {
         self.reads().iter().map(|(_, len)| len).sum()
     }
 
-    /// The ranges served that fall inside `[start, start + length)`.
     fn reads_within(&self, start: u64, length: u64) -> Vec<(u64, usize)> {
         self.reads()
             .into_iter()
@@ -219,8 +122,6 @@ impl<R: RangeReader> RangeReader for CountingReader<R> {
     }
 }
 
-/// A [`RangeReader`] over bytes already in memory, for the archives this file
-/// builds rather than reads.
 struct InMemory(Vec<u8>);
 
 impl RangeReader for InMemory {
@@ -244,37 +145,21 @@ impl RangeReader for InMemory {
     }
 }
 
-/// Open a golden through a logging reader, over the real file.
 fn counted(name: &str) -> Reader<CountingReader<FileRangeReader>> {
-    // Checking the hash here is what makes every assertion downstream a
-    // statement about the archive the oracle produced.
     let _ = fixture_bytes(name);
-    let source = FileRangeReader::try_open(fixture_path(name))
-        .unwrap_or_else(|e| panic!("opening {name}: {e}"));
-    Reader::try_new(CountingReader::new(source))
+    let source =
+        FileRangeReader::open(fixture_path(name)).unwrap_or_else(|e| panic!("opening {name}: {e}"));
+    Reader::new(CountingReader::new(source))
         .unwrap_or_else(|e| panic!("reading the header of {name}: {e}"))
 }
 
-/// Open bytes we built here.
 fn memory_reader(bytes: Vec<u8>) -> Result<Reader<InMemory>, PmTilesError> {
-    Reader::try_new(InMemory(bytes))
+    Reader::new(InMemory(bytes))
 }
 
-// ---------------------------------------------------------------------------
-// The fixtures are what they claim to be
-// ---------------------------------------------------------------------------
-
-/// Row counts pinned so a parse that silently yields nothing cannot pass.
-///
-/// An empty result has two explanations and only one of them is the code being
-/// right, so every vector file this suite reads is checked for the number of
-/// rows it is supposed to carry before anything is asserted over those rows.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_vector_files_are_the_ones_the_oracle_produced_and_they_parse_to_the_rows_they_claim() {
-    // Hashes first. Every loader below checks the file's sha256 against the
-    // shared pin and its `produced_by` block against the release tag before
-    // handing anything back, so reading all eight is the check.
     for name in [RASTER, DUPES, LEAVES, DISTINCT] {
         assert!(!fixture_bytes(name).is_empty(), "{name} is empty");
     }
@@ -288,8 +173,6 @@ fn the_vector_files_are_the_ones_the_oracle_produced_and_they_parse_to_the_rows_
         assert!(vectors(name).is_object(), "vectors/{name} is not an object");
     }
 
-    // `tileid.json` carries its own count block, so it is checked against
-    // itself as well as against this file.
     let tileid = vectors("tileid.json");
     assert_eq!(
         rows(&tileid, "convention_discriminators").len(),
@@ -337,9 +220,6 @@ fn the_vector_files_are_the_ones_the_oracle_produced_and_they_parse_to_the_rows_
         "the 21844 entries behind the six leaves"
     );
 
-    // Every committed golden has to be described, and every archive described
-    // has to be committed. A block for an archive nobody commits is read by
-    // nothing, and an archive with no block is compared against nothing.
     let header = vectors("header.json");
     let described: Vec<&String> = header["archives"]
         .as_object()
@@ -360,12 +240,6 @@ fn the_vector_files_are_the_ones_the_oracle_produced_and_they_parse_to_the_rows_
     );
 }
 
-// ---------------------------------------------------------------------------
-// Header, and the accessors that read out of it
-// ---------------------------------------------------------------------------
-
-/// Every header field, and the four accessors on top of them, against what
-/// `pmtiles.DeserializeHeader` reports for the same bytes.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_header_decodes_to_what_go_pmtiles_reports_for_every_golden() {
@@ -455,9 +329,6 @@ fn the_header_decodes_to_what_go_pmtiles_reports_for_every_golden() {
     }
 }
 
-/// Opening an archive reads the header and the root directory and nothing
-/// else. Metadata in particular is lazy: it is the one section a reader can
-/// skip entirely, and on a vector archive it can be megabytes.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn opening_an_archive_reads_the_header_and_the_root_and_stops() {
@@ -477,7 +348,6 @@ fn opening_an_archive_reads_the_header_and_the_root_and_stops() {
         "the root directory, exactly as the header sizes it"
     );
 
-    // The metadata section was not touched.
     assert!(
         reader
             .source()
@@ -487,11 +357,6 @@ fn opening_an_archive_reads_the_header_and_the_root_and_stops() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Tiles
-// ---------------------------------------------------------------------------
-
-/// Every coordinate go-pmtiles serves a payload for comes back byte for byte.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn every_tile_go_pmtiles_serves_comes_back_byte_for_byte() {
@@ -520,13 +385,6 @@ fn every_tile_go_pmtiles_serves_comes_back_byte_for_byte() {
     assert_eq!(checked, 25, "11 + 8 + 6 rows across the three goldens");
 }
 
-/// A coordinate the archive does not hold is `Ok(None)`, not the previous
-/// tile's bytes.
-///
-/// The oracle's own `absent` rows are the zoom-below and zoom-above cases. The
-/// rest are derived, and they are the ones that matter: a hole *inside* the id
-/// space, which is exactly where a reader missing the run-end check returns a
-/// real, decodable, wrong tile.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_coordinate_the_archive_does_not_hold_is_absent_rather_than_the_previous_tile() {
@@ -549,11 +407,6 @@ fn a_coordinate_the_archive_does_not_hold_is_absent_rather_than_the_previous_til
     }
     assert_eq!(checked, 4, "the oracle's own absent probes");
 
-    // The derived half. `raster-z0z2` holds zooms 0 to 2 and nothing above, so
-    // every zoom-3 id is a hole *after* the last entry, and a reader that
-    // treats "landed on an entry" as a hit serves the z=2 tile that precedes
-    // it. There is no zoom-3 entry at all, so the lookup lands on the last
-    // entry of zoom 2 and must then fail the run-end check.
     let reader = counted(RASTER);
     for (z, x, y) in [(3, 0, 0), (3, 7, 7), (3, 4, 2), (4, 0, 0), (5, 31, 31)] {
         assert_eq!(
@@ -563,19 +416,10 @@ fn a_coordinate_the_archive_does_not_hold_is_absent_rather_than_the_previous_til
         );
     }
 
-    // And the positive control for that negative: the tiles either side of the
-    // hole are present, so the assertion above is not passing because the
-    // reader refuses everything.
     assert!(reader.get_tile(2, 3, 3).expect("a hit").is_some());
     assert!(reader.get_tile(0, 0, 0).expect("a hit").is_some());
 }
 
-/// A hole between two runs, built rather than found.
-///
-/// None of the three goldens has an interior hole: go-pmtiles' `convert`
-/// writes complete pyramids. So this builds the archive the spec digest
-/// describes, tiles 5 and 9 with 6, 7 and 8 missing, and asks for the gap. A
-/// reader without the run-end check returns tile 5's bytes for all three.
 #[test]
 fn a_hole_between_two_runs_is_absent_and_not_the_run_before_it() {
     let a = b"AAAA".to_vec();
@@ -610,12 +454,10 @@ fn a_hole_between_two_runs_is_absent_and_not_the_run_before_it() {
     for id in [6, 7, 8] {
         assert_eq!(at(id), None, "tile {id} is a hole, not tile 5 again");
     }
-    // Below the first entry, which is the other absence shape.
     assert_eq!(at(4), None, "tile 4 is below the first entry");
     assert_eq!(at(0), None, "tile 0 is below the first entry");
 }
 
-/// A run serves every id it covers, and stops at its end.
 #[test]
 fn a_run_serves_its_whole_span_and_not_one_id_past_it() {
     let payload = b"RUNRUNRUN".to_vec();
@@ -644,12 +486,6 @@ fn a_run_serves_its_whole_span_and_not_one_id_past_it() {
     );
 }
 
-/// An out-of-grid coordinate is refused, where go-pmtiles masks it into a
-/// different valid tile and serves that tile's bytes.
-///
-/// `vectors/tiles.json`'s `out_of_range` rows are behaviour and not a target:
-/// the file says so itself. The assertion is that we refuse, and that we do
-/// not return the payload the reference served.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_coordinate_outside_its_own_zoom_grid_is_refused_where_go_pmtiles_masks_it() {
@@ -661,8 +497,6 @@ fn a_coordinate_outside_its_own_zoom_grid_is_refused_where_go_pmtiles_masks_it()
             let z = u64_at(row, "z") as u8;
             let x = u64_at(row, "x") as u32;
             let y = u64_at(row, "y") as u32;
-            // go-pmtiles exited 0 and wrote a real payload for every one of
-            // these, which is the point.
             assert_eq!(u64_at(row, "exit_code"), 0, "{name} {z}/{x}/{y}");
             assert!(u64_at(row, "length") > 0, "{name} {z}/{x}/{y}");
 
@@ -678,8 +512,6 @@ fn a_coordinate_outside_its_own_zoom_grid_is_refused_where_go_pmtiles_masks_it()
     assert_eq!(checked, 5, "the oracle's five out-of-range probes");
 }
 
-/// A zoom above 31 cannot be addressed by a `u64` tile id and is refused
-/// rather than saturated, which is what the reference does.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_zoom_the_id_space_cannot_address_is_refused_rather_than_saturated() {
@@ -691,23 +523,12 @@ fn a_zoom_the_id_space_cannot_address_is_refused_rather_than_saturated() {
             "zoom {z} must be refused, got {got:?}"
         );
     }
-    // Positive control: zoom 31 is addressable, so the refusal above is about
-    // the ceiling and not about every large zoom.
     assert_eq!(
         reader.get_tile(31, 0, 0).expect("zoom 31 is addressable"),
         None
     );
 }
 
-// ---------------------------------------------------------------------------
-// The read pattern
-// ---------------------------------------------------------------------------
-
-/// One `get_tile` touches the header, the root, and one payload range.
-///
-/// The acceptance criterion is "demonstrated single-tile read touches only
-/// header + directory pages + one payload range", so this counts the ranges
-/// rather than timing anything.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_single_tile_read_touches_the_header_the_root_and_one_payload_range() {
@@ -715,8 +536,6 @@ fn a_single_tile_read_touches_the_header_the_root_and_one_payload_range() {
     let reader = counted(RASTER);
     let header = *reader.header();
 
-    // Two reads so far: header and root. Clear them, so what follows is the
-    // cost of the tile alone.
     assert_eq!(reader.source().reads().len(), 2);
     reader.source().clear();
 
@@ -743,7 +562,6 @@ fn a_single_tile_read_touches_the_header_the_root_and_one_payload_range() {
         "the payload read lands inside the tile data section"
     );
 
-    // The whole archive was never read. 127 + 35 + 74 is 236 of 1878.
     assert!(
         reader.source().bytes_read() < archive_len,
         "the reader must not have read the whole archive"
@@ -755,7 +573,6 @@ fn a_single_tile_read_touches_the_header_the_root_and_one_payload_range() {
     );
 }
 
-/// `tile_exists` answers without fetching the payload.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn tile_exists_answers_without_reading_the_payload() {
@@ -774,18 +591,6 @@ fn tile_exists_answers_without_reading_the_payload() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Deduplication, both shapes
-// ---------------------------------------------------------------------------
-
-/// Every one of the 85 addressed tiles of `dupes-z0z3` resolves, and both
-/// shapes of deduplication were actually exercised while doing it.
-///
-/// The counters are the point. A green sweep over an archive that happened to
-/// contain neither shape would prove nothing, so this counts how many lookups
-/// were served by a run rather than by their own entry, and how many landed on
-/// an offset shared by entries that are not adjacent, and refuses to pass
-/// unless both happened.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn both_shapes_of_deduplication_resolve_and_both_are_exercised() {
@@ -805,8 +610,6 @@ fn both_shapes_of_deduplication_resolve_and_both_are_exercised() {
     );
     assert_eq!(addressed, 85);
 
-    // Offsets carried by more than one entry are the non-adjacent dedupe
-    // shape. `dupes-z0z3` has offset 148 on four entries 21, 49, 63 and 76.
     let shared_offsets: Vec<u64> = {
         let mut offsets: Vec<u64> = entries.iter().map(|e| e.offset).collect();
         offsets.sort_unstable();
@@ -873,21 +676,13 @@ fn both_shapes_of_deduplication_resolve_and_both_are_exercised() {
         served_from_a_shared_offset >= 1,
         "no lookup landed on a shared offset, so that path never ran"
     );
-    // The fixture's numbers, so a future regeneration that quietly loses one
-    // of the two shapes fails here rather than weakening the test in silence.
-    // 18 is the run shape: a run of 4 and a run of 16 each serve every id
-    // after their first from the same entry, so 3 + 15.
     assert_eq!(served_by_a_run, 18, "85 addressed tiles across 67 entries");
-    // 21 is the shared-offset shape: the four offset-148 tiles, plus the z0
-    // tile and the sixteen z2 tiles that are all the same red PNG at offset 0.
     assert_eq!(
         served_from_a_shared_offset, 21,
         "4 at offset 148, 1 + 16 at offset 0"
     );
 }
 
-/// The root directory of the two leafless goldens is the entry list
-/// go-pmtiles decoded, field for field.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_root_directory_is_the_entry_list_go_pmtiles_decoded() {
@@ -918,22 +713,6 @@ fn the_root_directory_is_the_entry_list_go_pmtiles_decoded() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Leaves
-// ---------------------------------------------------------------------------
-
-/// The leaf path runs, and the ranges it fetched are the ones the oracle
-/// recorded.
-///
-/// This is the leaf offset base pinned as tightly as it can be. Two sets of
-/// ranges are asserted exactly:
-///
-/// * the six leaf reads, at absolute 334, 405, 470, 536, 602 and 667, which is
-///   `leaf_directory_offset` plus the pointer's relative offset;
-/// * the payload reads, at absolute 725 and 797, which is `tile_data_offset`
-///   plus the entry's offset. A reader that used the leaf's own start or
-///   `leaf_directory_offset` as the base for a tile entry found inside a leaf
-///   produces different numbers here and fails.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_leaf_path_runs_and_every_entry_behind_it_resolves() {
@@ -945,7 +724,6 @@ fn the_leaf_path_runs_and_every_entry_behind_it_resolves() {
     assert_eq!(header.leaf_directories_offset, 334);
     assert_eq!(header.tile_data_offset, 725);
 
-    // The root is six leaf pointers and nothing else.
     let want_root = rows(&leaves["root_directory"], "entries");
     let got_root = reader.root_entries();
     assert_eq!(got_root.len(), 6);
@@ -961,7 +739,6 @@ fn the_leaf_path_runs_and_every_entry_behind_it_resolves() {
         assert!(entry.is_leaf(), "root[{index}] is a leaf pointer");
     }
 
-    // One tile out of every leaf, so every leaf is fetched at least once.
     reader.source().clear();
     for row in want_root {
         let id = u64_at(row, "tile_id");
@@ -972,10 +749,6 @@ fn the_leaf_path_runs_and_every_entry_behind_it_resolves() {
             .unwrap_or_else(|| panic!("tile {id} came back absent"));
         assert_eq!(tile.len(), 72);
     }
-    // The first entry of all six leaves happens to carry entry offset 0, so
-    // the loop above only ever reaches the first of the two payloads. These
-    // are two of the oracle's own hit rows, both recorded at entry offset 72,
-    // and without them the exact payload set below would be half a test.
     for (z, x, y) in [(5u8, 10u32, 11u32), (7, 63, 64)] {
         assert!(
             reader.get_tile(z, x, y).expect("a lookup").is_some(),
@@ -1021,7 +794,6 @@ fn the_leaf_path_runs_and_every_entry_behind_it_resolves() {
         "the reader fetched exactly the six leaves the oracle recorded"
     );
 
-    // The payloads, which is where the base matters.
     let mut payload_reads = reader
         .source()
         .reads_within(header.tile_data_offset, header.tile_data_length);
@@ -1034,14 +806,6 @@ fn the_leaf_path_runs_and_every_entry_behind_it_resolves() {
     );
 }
 
-/// Every one of the 21844 entries behind the six leaves resolves to the
-/// payload the oracle recorded for it.
-///
-/// The sweep matters because the six pointers only prove the first entry of
-/// each leaf. This walks the whole id space of the archive, 0 through 21844,
-/// and checks each against the entry columns in `directory-leaves.json`. A
-/// binary search that is off by one inside a leaf, or a run that is resolved
-/// one id too far, shows up here and nowhere else.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn all_twenty_one_thousand_entries_behind_the_leaves_come_back_correct() {
@@ -1049,7 +813,6 @@ fn all_twenty_one_thousand_entries_behind_the_leaves_come_back_correct() {
     let reader = counted(LEAVES);
     let header = *reader.header();
 
-    // Expand the oracle's entry columns into id -> (offset, length).
     let mut expected: Vec<Option<(u64, u64)>> = vec![None; 21_845];
     let mut entry_count = 0usize;
     for leaf in rows(&leaves, "leaf_directories") {
@@ -1081,8 +844,6 @@ fn all_twenty_one_thousand_entries_behind_the_leaves_come_back_correct() {
         "the archive addresses every id from 0 to 21844"
     );
 
-    // Both payloads, read straight out of the tile data section, so the
-    // comparison below is against bytes and not against our own decode.
     let archive = fixture_bytes(LEAVES);
     let payload_at = |offset: u64, length: u64| -> Vec<u8> {
         let start = (header.tile_data_offset + offset) as usize;
@@ -1127,11 +888,6 @@ fn all_twenty_one_thousand_entries_behind_the_leaves_come_back_correct() {
     );
 }
 
-/// A leaf fetched once is not fetched again for the next tile in it.
-///
-/// The cache is a performance feature and it is deliberately off the
-/// correctness path, but "the reader re-reads the leaf for every tile" is the
-/// kind of regression nothing else in this file would notice.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_leaf_read_once_serves_the_next_tile_without_a_second_fetch() {
@@ -1139,7 +895,6 @@ fn a_leaf_read_once_serves_the_next_tile_without_a_second_fetch() {
     let header = *reader.header();
 
     reader.source().clear();
-    // Tile id 0. The first leaf covers ids 0 to 4096.
     assert!(reader.get_tile(0, 0, 0).expect("a lookup").is_some());
     let first = reader
         .source()
@@ -1151,8 +906,6 @@ fn a_leaf_read_once_serves_the_next_tile_without_a_second_fetch() {
     assert_eq!(first, 1, "the first tile fetched its leaf");
 
     reader.source().clear();
-    // Tile id 1, which is in that same leaf. Zoom 7 is not: its first tile is
-    // id 5461, which lives in the second leaf.
     assert_eq!(zxy_to_tileid(1, 0, 0).expect("an addressable id"), 1);
     assert!(reader.get_tile(1, 0, 0).expect("a lookup").is_some());
     let second = reader
@@ -1165,16 +918,6 @@ fn a_leaf_read_once_serves_the_next_tile_without_a_second_fetch() {
     assert_eq!(second, 0, "the second tile reused the cached leaf");
 }
 
-// ---------------------------------------------------------------------------
-// Metadata
-// ---------------------------------------------------------------------------
-
-/// The goldens' metadata parses, and every key in it survives.
-///
-/// All three are **foreign** metadata objects: go-pmtiles wrote them and not
-/// one of their keys is a field our struct names, so this is the case that
-/// proves the passthrough map is doing its job rather than serde quietly
-/// dropping what it does not recognise.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_metadata_of_a_foreign_archive_parses_and_keeps_its_keys() {
@@ -1201,7 +944,6 @@ fn the_metadata_of_a_foreign_archive_parses_and_keeps_its_keys() {
         let reader = counted(name);
         let meta: &Metadata = reader.metadata().unwrap_or_else(|e| panic!("{name}: {e}"));
 
-        // Round-tripping it back to JSON is how a dropped key becomes visible.
         let got: Value =
             serde_json::from_slice(&meta.to_json().expect("serialising")).expect("valid JSON");
         for key in want_keys {
@@ -1218,7 +960,6 @@ fn the_metadata_of_a_foreign_archive_parses_and_keeps_its_keys() {
     }
 }
 
-/// Metadata is fetched at most once, and only when it is asked for.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn metadata_is_read_lazily_and_only_once() {
@@ -1243,19 +984,11 @@ fn metadata_is_read_lazily_and_only_once() {
     );
 }
 
-/// The libviprs namespace survives a write and a read through a real archive.
-///
-/// The stored spelling is asserted on the bytes, not only through the round
-/// trip. A round trip through our own serialiser and our own parser is blind
-/// to a symmetric rename: call the key `vnd_libviprs` in both directions and
-/// every assertion below still passes while the archive stops being readable
-/// by anyone else. I found that by mutating the rename and watching this test
-/// stay green.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_libviprs_namespace_round_trips_through_an_archive() {
     let mut metadata =
-        Metadata::try_from_json(br#"{"name":"drawing"}"#).expect("the seed metadata parses");
+        Metadata::from_json(br#"{"name":"drawing"}"#).expect("the seed metadata parses");
     metadata.vnd_libviprs = Some(LibviprsMetadata::default());
     let json = metadata.to_json().expect("serialising metadata");
     assert!(
@@ -1283,15 +1016,6 @@ fn the_libviprs_namespace_round_trips_through_an_archive() {
     assert_eq!(namespace.libviprs_meta_version, 1);
 }
 
-// ---------------------------------------------------------------------------
-// Hostile input
-// ---------------------------------------------------------------------------
-
-/// Build a well-formed archive, then hand `tweak` the header to break.
-///
-/// Layout is header, root, metadata, leaves, tile data, which is the order the
-/// spec's diagram shows. Every section is reached through its own offset, so
-/// the order is a convenience rather than something a reader may rely on.
 fn build_archive(
     root: &[Entry],
     leaves: &[Vec<Entry>],
@@ -1349,7 +1073,6 @@ fn build_archive(
     out
 }
 
-/// The relative offsets of the leaves `build_archive` would lay out.
 fn leaf_offsets(leaves: &[Vec<Entry>]) -> Vec<(u64, u32)> {
     let mut at = 0u64;
     let mut out = Vec::new();
@@ -1405,9 +1128,6 @@ fn a_truncated_archive_is_refused_rather_than_read_short() {
     let mut bytes = fixture_bytes(RASTER);
     bytes.truncate(900);
     let got = memory_reader(bytes);
-    // The tile data section is the one that no longer fits. Naming the variant
-    // matters: an archive this broken is refused by several layers and only
-    // the bounds check is the one this test is about.
     assert!(
         matches!(&got, Err(PmTilesError::SectionOutOfBounds { .. })),
         "got {:?}",
@@ -1415,12 +1135,6 @@ fn a_truncated_archive_is_refused_rather_than_read_short() {
     );
 }
 
-/// The case that makes `pmtiles verify` segfault.
-///
-/// Its four bounds checks are all `length > fileSize` and none of them is
-/// `offset + length > fileSize`, so a root offset of 999999 in an 1878-byte
-/// file passes every one, and `DeserializeEntries` then discards the gzip
-/// error and nil-dereferences the reader. We check the sum.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_root_offset_past_the_end_is_refused_where_the_reference_nil_dereferences() {
@@ -1438,8 +1152,6 @@ fn a_root_offset_past_the_end_is_refused_where_the_reference_nil_dereferences() 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_section_whose_offset_and_length_overflow_is_refused_without_wrapping() {
-    // Root offset near the top of the range with a non-zero length, so
-    // `offset + length` wraps unless the addition is checked.
     let mut bytes = fixture_bytes(RASTER);
     bytes[8..16].copy_from_slice(&(u64::MAX - 8).to_le_bytes());
     bytes[16..24].copy_from_slice(&64u64.to_le_bytes());
@@ -1464,9 +1176,6 @@ fn a_root_length_past_the_end_is_refused() {
     );
 }
 
-/// A root that is not gzip is a typed error. This is the other half of the
-/// reference's crash: it writes `reader, _ = gzip.NewReader(data)` and then
-/// dereferences a nil reader.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_root_that_is_not_gzip_is_a_typed_error_and_not_a_panic() {
@@ -1484,13 +1193,6 @@ fn a_root_that_is_not_gzip_is_a_typed_error_and_not_a_panic() {
     );
 }
 
-/// The root must fit in the first 16384 bytes, which the spec makes a MUST so
-/// a latency-sensitive client can fetch the header and the whole root at once.
-///
-/// The archive here is genuinely big enough to hold the root where the header
-/// says it is, so the only thing wrong with it is the budget. An archive that
-/// was also too short would be caught by the section bounds first and this
-/// test would be measuring the wrong rule.
 #[test]
 fn a_root_reaching_past_the_sixteen_kilobyte_budget_is_refused() {
     let entries = [Entry {
@@ -1503,7 +1205,6 @@ fn a_root_reaching_past_the_sixteen_kilobyte_budget_is_refused() {
         .compress(&serialize_entries(&entries).expect("the root serialises"))
         .expect("gzip");
 
-    // Start the root four bytes short of the budget, so it ends past it.
     let root_offset = MAX_ROOT_SPAN - 4;
     let tail = root_offset + root.len() as u64;
     let header = Header {
@@ -1534,9 +1235,6 @@ fn a_root_reaching_past_the_sixteen_kilobyte_budget_is_refused() {
     );
 }
 
-/// A metadata section that expands without bound is refused at the ceiling
-/// rather than inflated into memory. No length field in PMTiles v3 is an
-/// uncompressed length, so the cap is the only defence there is.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn a_metadata_bomb_is_refused_at_the_ceiling_rather_than_inflated() {
@@ -1548,8 +1246,6 @@ fn a_metadata_bomb_is_refused_at_the_ceiling_rather_than_inflated() {
         run_length: 1,
     }];
     let archive = build_archive(&root, &[], &bomb_source, b"TILE", |_| {});
-    // The compressed metadata is tiny; the point is that the reader never
-    // finds out how big it would have been.
     assert!(
         archive.len() < 64 * 1024,
         "the bomb compresses to {} bytes, which is the whole point",
@@ -1565,7 +1261,6 @@ fn a_metadata_bomb_is_refused_at_the_ceiling_rather_than_inflated() {
     );
 }
 
-/// The same for a directory, which is the one a reader cannot make lazy.
 #[test]
 fn a_directory_bomb_is_refused_at_the_ceiling_rather_than_inflated() {
     let bomb = Compression::Gzip
@@ -1599,8 +1294,6 @@ fn a_directory_bomb_is_refused_at_the_ceiling_rather_than_inflated() {
     );
 }
 
-/// A tile entry naming bytes outside the tile data section is refused rather
-/// than served from wherever the sum happens to land.
 #[test]
 fn a_tile_entry_pointing_outside_the_tile_data_section_is_refused() {
     let root = vec![Entry {
@@ -1610,7 +1303,6 @@ fn a_tile_entry_pointing_outside_the_tile_data_section_is_refused() {
         run_length: 1,
     }];
     let archive = build_archive(&root, &[], b"{}", b"TILE", |header| {
-        // Shrink the declared section so the entry reaches past its end.
         header.tile_data_length = 2;
     });
     let reader = memory_reader(archive).expect("the archive opens");
@@ -1621,7 +1313,6 @@ fn a_tile_entry_pointing_outside_the_tile_data_section_is_refused() {
     );
 }
 
-/// A leaf pointer naming bytes outside the leaf section, likewise.
 #[test]
 fn a_leaf_pointer_pointing_outside_the_leaf_section_is_refused() {
     let leaf = vec![Entry {
@@ -1649,16 +1340,6 @@ fn a_leaf_pointer_pointing_outside_the_leaf_section_is_refused() {
     );
 }
 
-/// A leaf chain deeper than the cap is refused rather than followed forever.
-///
-/// The spec only "discourages" more than one level and states no limit, so a
-/// reader that does not impose one of its own can be walked in a circle by a
-/// hostile archive. This is the tightest circle there is: one leaf whose only
-/// entry is a pointer to itself.
-///
-/// The self-reference is a fixed point, because the length written inside the
-/// leaf is the compressed length of the leaf that contains it, so it is solved
-/// by iterating rather than computed. Convergence is asserted, not assumed.
 #[test]
 fn a_leaf_chain_deeper_than_the_cap_is_refused() {
     let gzipped = |leaf: &[Entry]| {
@@ -1702,12 +1383,8 @@ fn a_leaf_chain_deeper_than_the_cap_is_refused() {
     );
 }
 
-/// A directory claiming more entries than its bytes can hold is refused
-/// before anything is allocated for them.
 #[test]
 fn a_directory_claiming_more_entries_than_its_bytes_can_hold_is_refused() {
-    // A hand-built directory body: the count varint says a million, and the
-    // buffer is twenty bytes long.
     let mut body = Vec::new();
     libviprs::pmtiles::varint::encode_uvarint(1_000_000, &mut body);
     body.extend_from_slice(&[1u8; 20]);
@@ -1735,8 +1412,6 @@ fn a_directory_claiming_more_entries_than_its_bytes_can_hold_is_refused() {
     );
 }
 
-/// An internal compression this build cannot decode is a named refusal, not a
-/// wrong answer.
 #[test]
 fn an_internal_compression_this_build_cannot_decode_is_refused_by_name() {
     let root = vec![Entry {
@@ -1758,8 +1433,6 @@ fn an_internal_compression_this_build_cannot_decode_is_refused_by_name() {
     }
 }
 
-/// A tile compression this build cannot decode is fine, because a reader that
-/// hands the stored bytes onward never has to decompress a tile.
 #[test]
 fn a_tile_compression_this_build_cannot_decode_still_serves_the_stored_bytes() {
     let root = vec![Entry {
@@ -1780,8 +1453,6 @@ fn a_tile_compression_this_build_cannot_decode_still_serves_the_stored_bytes() {
     assert_eq!(reader.header().tile_compression, Compression::Brotli);
 }
 
-/// The reader is usable from several threads at once, which is what the whole
-/// `RangeReader: Send + Sync` shape is for.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn one_reader_serves_several_threads_at_once() {
@@ -1797,9 +1468,6 @@ fn one_reader_serves_several_threads_at_once() {
     });
 }
 
-/// `Reader` is the type a downstream caller names, so this is the compile-time
-/// half of the surface check: it must be `Send + Sync` for the engine to share
-/// one across workers.
 #[test]
 fn the_reader_type_is_shareable() {
     fn assert_send_sync<T: Send + Sync>() {}
@@ -1807,40 +1475,17 @@ fn the_reader_type_is_shareable() {
     assert_send_sync::<Reader<FileRangeReader>>();
 }
 
-/// The convenience constructor reaches an archive by path, which is the entry
-/// point everything above the reader will actually use.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn an_archive_opens_by_path_through_the_convenience_constructor() {
     let _ = fixture_bytes(RASTER);
-    let reader = Reader::try_open(fixture_path(RASTER)).expect("the golden opens by path");
+    let reader = Reader::open(fixture_path(RASTER)).expect("the golden opens by path");
     assert_eq!(reader.min_zoom(), 0);
     assert_eq!(reader.max_zoom(), 2);
     assert_eq!(reader.tile_format(), TileType::Png);
     assert!(reader.get_tile(0, 0, 0).expect("a lookup").is_some());
 }
 
-/// A tile entry found inside a leaf resolves against `tile_data_offset`, and
-/// against nothing else that happens to work on one fixture.
-///
-/// # Why this needs a second leaf golden
-///
-/// `leaves-z0z7` is the archive every other leaf cell here runs on, and it
-/// cannot see the mistake that matters most. The spec keys an entry's base off
-/// the entry kind rather than off the directory it was read from, so a writer
-/// and a reader that make the same wrong choice round-trip perfectly and the
-/// only thing that can catch it is a fixture where the candidates differ.
-/// Every leaf in `leaves-z0z7` holds tile entries starting at offset 0, which
-/// makes "rebase each leaf onto its own first entry" the identity. Measured:
-/// a reader doing exactly that passes all 128 tests in this crate's PMTiles
-/// suite, `all_twenty_one_thousand_entries_behind_the_leaves_come_back_correct`
-/// included, because that cell resolves every entry against recorded entry data
-/// and the rebase does not move any of it.
-///
-/// `distinct-z0z7`'s five leaves start at 0, 49164, 98324, 147497 and 196597,
-/// so four of the five move. Its first leaf still starts at 0 and cannot tell
-/// a self-rebase from the right base, which is why that comparison is skipped
-/// rather than counted as evidence.
 #[test]
 fn a_tile_entry_in_a_leaf_resolves_against_tile_data_and_not_against_any_other_base() {
     let headers = vectors("header.json");
@@ -1859,7 +1504,7 @@ fn a_tile_entry_in_a_leaf_resolves_against_tile_data_and_not_against_any_other_b
     );
 
     let archive = fixture_bytes(DISTINCT);
-    let reader = Reader::try_open(fixture_path(DISTINCT)).expect("open the distinct golden");
+    let reader = Reader::open(fixture_path(DISTINCT)).expect("open the distinct golden");
     assert_eq!(reader.header().leaf_directories_offset, leaf_offset);
     assert_eq!(reader.header().tile_data_offset, data_offset);
 
@@ -1920,8 +1565,6 @@ fn a_tile_entry_in_a_leaf_resolves_against_tile_data_and_not_against_any_other_b
                 ("root_offset", root_offset),
             ] {
                 if base == data_offset {
-                    // The first leaf's entries do start at 0, and then this
-                    // candidate *is* the right base. Not evidence either way.
                     continue;
                 }
                 let Some(wrong) = at(base + entry.offset, entry.length) else {
@@ -1950,25 +1593,11 @@ fn a_tile_entry_in_a_leaf_resolves_against_tile_data_and_not_against_any_other_b
     );
 }
 
-// ---------------------------------------------------------------------------
-// The leaf cache is keyed on the range, not on where the range starts
-// ---------------------------------------------------------------------------
-
-/// The zoom the collision archive addresses its tiles at.
-///
-/// Three, because its id span is 21 through 84 and every id below is one the
-/// archive can carry in one directory.
 const COLLIDING_ZOOM: u8 = 3;
 
-/// The id the short leaf pointer covers, and the id only the long one reaches.
 const SHORT_POINTER_ID: u64 = 30;
 const LONG_POINTER_ID: u64 = 65;
 
-/// The coordinate at `zoom` whose tile id is `tile_id`.
-///
-/// Searched rather than computed, because PMTiles orders a zoom by its Hilbert
-/// curve and the inverse of that is not something worth writing twice. The
-/// search is over 64 coordinates.
 fn coordinate_of(zoom: u8, tile_id: u64) -> (u32, u32) {
     let side = 1u32 << zoom;
     for y in 0..side {
@@ -1981,25 +1610,9 @@ fn coordinate_of(zoom: u8, tile_id: u64) -> (u32, u32) {
     panic!("no coordinate at z={zoom} has tile id {tile_id}");
 }
 
-/// An archive whose root points two entries at one leaf-section offset with
-/// two different lengths.
-///
-/// This is legal. Nothing in the format says a leaf pointer's offset is unique
-/// across the root, and the two ranges here are `[0, len0)` and
-/// `[0, len0 + len1)` of the leaf section, which are two different directories:
-/// the first decodes, the second is the first followed by another leaf's bytes
-/// and is a typed refusal.
-///
-/// The internal compression is `None` rather than gzip, which is what makes the
-/// second range a refusal rather than a silent success: `GzDecoder` stops at
-/// the end of the first member, so a gzip archive would inflate the long range
-/// to exactly the short range's bytes and the two would agree by accident.
 fn archive_with_two_pointers_at_one_leaf_offset() -> Vec<u8> {
     let tile_data: &[u8] = b"AAAABBBB";
 
-    // The leaf the short pointer addresses. Its second entry carries a run
-    // long enough to cover `LONG_POINTER_ID`, so a lookup that reaches these
-    // entries by mistake comes back with a tile rather than with `None`.
     let leaf = vec![
         Entry {
             tile_id: SHORT_POINTER_ID,
@@ -2014,8 +1627,6 @@ fn archive_with_two_pointers_at_one_leaf_offset() -> Vec<u8> {
             run_length: 50,
         },
     ];
-    // A second leaf, whose only job is to put bytes after the first one so the
-    // long range has something extra in it.
     let filler = vec![Entry {
         tile_id: 100,
         offset: 0,
@@ -2087,26 +1698,10 @@ fn archive_with_two_pointers_at_one_leaf_offset() -> Vec<u8> {
     out
 }
 
-/// A warm reader answers a lookup the way a cold reader answers it.
-///
-/// The invariant the leaf cache is written under, restated in the module doc
-/// above: a cold cache changes how many reads happen and never what they
-/// return. It was false. `cached_leaf` matched on the offset alone while the
-/// decode is a function of `(offset, length)`, so the two root pointers this
-/// archive carries at one offset collided, and the same coordinate on the same
-/// bytes came back as `Err(TrailingDirectoryBytes)` from a cold reader and as
-/// a tile from a reader that had followed the other pointer first.
-///
-/// That also made the reader non-deterministic on input somebody else wrote,
-/// which is the property the fuzzing and the differential oracle in #991 rest
-/// on: the same archive has to produce the same answer whatever order the
-/// lookups arrive in.
 #[test]
 fn a_warm_leaf_cache_answers_a_lookup_the_way_a_cold_one_does() {
     let bytes = archive_with_two_pointers_at_one_leaf_offset();
 
-    // The control, first. Two root entries really do point at one offset with
-    // two lengths, so the collision is reachable rather than described.
     let control = memory_reader(bytes.clone()).expect("the archive opens");
     let pointers: Vec<(u64, u32)> = control
         .root_entries()
@@ -2127,13 +1722,9 @@ fn a_warm_leaf_cache_answers_a_lookup_the_way_a_cold_one_does() {
     let (short_x, short_y) = coordinate_of(COLLIDING_ZOOM, SHORT_POINTER_ID);
     let (long_x, long_y) = coordinate_of(COLLIDING_ZOOM, LONG_POINTER_ID);
 
-    // Cold: a reader that has never followed the short pointer.
     let cold_reader = memory_reader(bytes.clone()).expect("the archive opens");
     let cold = cold_reader.get_tile(COLLIDING_ZOOM, long_x, long_y);
 
-    // Warm: the same lookup on a reader that followed the short pointer first,
-    // so the leaf section's offset 0 is already in the cache under the short
-    // pointer's length.
     let warm_reader = memory_reader(bytes).expect("the archive opens");
     let first = warm_reader
         .get_tile(COLLIDING_ZOOM, short_x, short_y)
@@ -2145,8 +1736,6 @@ fn a_warm_leaf_cache_answers_a_lookup_the_way_a_cold_one_does() {
     );
     let warm = warm_reader.get_tile(COLLIDING_ZOOM, long_x, long_y);
 
-    // `PmTilesError` is not `PartialEq`, and a rendered pair of results says
-    // more in a failure than a boolean would.
     assert_eq!(
         format!("{cold:?}"),
         format!("{warm:?}"),

@@ -1591,21 +1591,17 @@ impl<'a> PvecConversion<'a> {
             )
             .map_err(PvecConvertError::Flatten)?;
         let (mut flat_lines, mut leader_lines) = line_leaves(provider, &flat.entities);
-        // A SHAPE's strokes and the shape elements of complex linetypes (#1751).
         let mut shape_ctx = shapes::ShapeCtx::new(fonts.as_deref());
-        let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx);
+        let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx, Some(1.0));
         let (mut shape_texts, mut shape_inherits) = (symbols.texts, symbols.inherits);
         flat_lines.extend(symbols.leaves);
         leader_lines.extend(symbols.replaced);
-        // An OLE2FRAME's preview, when the caller asked for it (#1705): its lines join the leader
-        // lines, and the rest of it waits here for its own leaf.
         let mut ole_drawn: BTreeMap<LeafKey, ole_preview::OleDrawn> = BTreeMap::new();
         if *ole_previews {
             let (lines, drawn) = ole_leaves(provider, &flat.entities);
             flat_lines.extend(lines);
             ole_drawn = drawn;
         }
-        // A PDF underlay's strokes, or what it says (#1742).
         let underlay = underlay_leaves(
             provider,
             &flat.entities,
@@ -1615,8 +1611,6 @@ impl<'a> PvecConversion<'a> {
         );
         let underlay_notes = underlay.notes;
         flat_lines.extend(underlay.lines);
-        // What the page of an underlay fills and writes: each is a leaf of its own, on the entity's
-        // layer and in its own shaded colour (#1806).
         shape_texts.extend(underlay.annotations);
         shape_inherits.extend(
             underlay
@@ -1626,8 +1620,6 @@ impl<'a> PvecConversion<'a> {
         );
         let underlay_colours = underlay.carriers;
         let underlay_places = underlay.places;
-        // The graphics saved with a custom object (#1749): its strokes join the lines, its regions
-        // and text wait for its own leaf like an OLE frame's, and every stroke counts as an entity.
         let proxies = proxy_leaves(provider, &flat.entities);
         flat_lines.extend(proxies.lines);
         ole_drawn.extend(proxies.rest);
@@ -1646,24 +1638,17 @@ impl<'a> PvecConversion<'a> {
             }));
         }
 
-        // The leaves the profile kept. The view pass decides visibility and the flatten pass owns
-        // the composed maps, so a flattened leaf is drawn when the view pass kept the same one.
-        // Each is kept with its effective layer, which the layer stream names (#1633).
         let mut kept: BTreeMap<(Option<u64>, String, String), String> = view
             .included
             .iter()
             .map(|e| (leaf_key(e), e.effective_layer.clone()))
             .collect();
-        // The colour each kept leaf is drawn in, found by the view pass (#1638); what a viewport
-        // shows is read from the model's own pass below.
         let mut paints: BTreeMap<(Option<u64>, String, String), LeafPaint> = view
             .included
             .iter()
             .map(|v| (leaf_key(v), v.paint))
             .collect();
         drop(view.included);
-        // A text element of a complex linetype is drawn on the layer and in the colour of the entity
-        // whose linetype it is (#1751).
         for (new, host) in &shape_inherits {
             if let Some(layer) = kept.get(host).cloned() {
                 kept.insert(new.clone(), layer);
@@ -1675,15 +1660,12 @@ impl<'a> PvecConversion<'a> {
         for (new, _, colour) in &underlay_colours {
             paints.insert(new.clone(), LeafPaint::Colour(*colour));
         }
-        // A DIMENSION the view pass expanded as an INSERT of its block has no row of its own
-        // (#1658), so the report counts them under `DIMENSION.expanded`.
         let dimensions_expanded: u64 = view
             .expanded_classes
             .iter()
             .filter(|(class, _)| is_dimension_class(class))
             .map(|(_, n)| n)
             .sum();
-        // So is an ACAD_TABLE drawn from its *T block (#1748).
         let tables_expanded: u64 = view
             .expanded_classes
             .iter()
@@ -1855,17 +1837,63 @@ impl<'a> PvecConversion<'a> {
                 }
             }
         }
-        // What the model pass kept, by leaf: its layer and its colour. They stay in the pass, and the
-        // sheet's own maps are asked first.
+        let mut element_leaves: Vec<(usize, FlatEntity)> = Vec::new();
+        if let Some(p) = &pass
+            && !p.deferred.is_empty()
+        {
+            let per_unit = sheet.as_ref().map_or(1.0, |s| s.per_unit);
+            for &k in &drawn {
+                let Window::Drawn { map, rect, .. } = &windows[k].1 else {
+                    continue;
+                };
+                let paper = per_unit / map[0].hypot(map[1]);
+                if !(paper.is_finite() && paper > 0.0) {
+                    continue;
+                }
+                let frame = self.plot_mode.then(|| grown(*rect));
+                let hosts: Vec<FlatEntity> = p
+                    .deferred
+                    .iter()
+                    .filter(|h| {
+                        p.keeps(&flat_key(h))
+                            && frame.is_none_or(|r| leaf_box(h).is_none_or(|b| meets(b, map, r)))
+                    })
+                    .cloned()
+                    .collect();
+                let made = shapes::symbol_leaves(provider, &hosts, &mut shape_ctx, Some(paper));
+                let frozen = &windows[k].0.frozen_layers;
+                let mut dropped: BTreeSet<LeafKey> = BTreeSet::new();
+                for (new, host) in made.inherits {
+                    let layer = p.layer_of(&host).map(str::to_owned);
+                    if layer
+                        .as_deref()
+                        .is_some_and(|l| frozen.iter().any(|f| f.eq_ignore_ascii_case(l)))
+                    {
+                        dropped.insert(new);
+                        continue;
+                    }
+                    if let Some(layer) = layer {
+                        kept.insert(new.clone(), layer);
+                    }
+                    if let Some(paint) = p.paint_of(&host).copied() {
+                        paints.insert(new, paint);
+                    }
+                }
+                shape_texts.extend(made.texts);
+                element_leaves.extend(
+                    made.leaves
+                        .into_iter()
+                        .filter(|f| !dropped.contains(&flat_key(f)))
+                        .map(|f| (k, f)),
+                );
+            }
+        }
         let model_layer = |k: &LeafKey| pass.as_ref().and_then(|p| p.layer_of(k));
         let paint_of = |k: &LeafKey| {
             paints
                 .get(k)
                 .or_else(|| pass.as_ref().and_then(|p| p.paint_of(k)))
         };
-        // The colour a stroke is drawn in. The strokes of a custom object's graphics carry their own
-        // (the graphics set it), so a colour of theirs that is an index or a true colour is the
-        // paint; anything else is the view pass's for the object (#1749).
         let paint_for = |p: &ProvenanceStub, s: &EntityStyle| -> Option<LeafPaint> {
             if (proxy_coloured.contains(&p.class_name)
                 || pass
@@ -1876,8 +1904,6 @@ impl<'a> PvecConversion<'a> {
             {
                 return Some(LeafPaint::Colour(c));
             }
-            // A stroke of a PDF underlay's page carries the page's own colour (#1742), which the view
-            // pass does not know.
             if p.class_name == "PDFUNDERLAY"
                 && let SourceFact::Present(c @ SourceColour::True { .. }) = s.colour
             {
@@ -1885,15 +1911,8 @@ impl<'a> PvecConversion<'a> {
             }
             paint_of(&leaf_key_of(p)).copied()
         };
-        // Where each item draws: the paper itself, or through window k. The rank puts what the
-        // viewports show under the sheet's own entities when `draw_viewports_first` says so. A
-        // model leaf is listed once per drawn viewport and its map is composed only when it is
-        // classified, so nothing is copied per viewport up front.
         let paper_rank = if first { u32::MAX } else { 0 };
         let mut via: Vec<(u32, Option<usize>)> = vec![(paper_rank, None); items.len()];
-        // The model leaves each drawn viewport classifies. A plot takes only those whose box meets
-        // the viewport's window, grown by a margin for the stroke (#1713); a published sheet takes
-        // every kept leaf, so its rows and ids stay as they are.
         let mut chosen: Vec<Vec<usize>> = Vec::new();
         if let Some(p) = &pass {
             for &k in &drawn {
@@ -1913,10 +1932,6 @@ impl<'a> PvecConversion<'a> {
                 );
             }
         }
-        // Each drawn viewport classifies the leaves it takes, so the conversion handles the sheet's
-        // own items, those leaves, and the model's excluded and skipped rows once. The sheet and the
-        // model were each walked under their own guard, so the product is checked here, before
-        // anything is listed (#1580).
         if let Some(p) = &pass {
             let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
             let listed: usize = chosen.iter().map(Vec::len).sum();
@@ -1940,16 +1955,19 @@ impl<'a> PvecConversion<'a> {
             }
             over(
                 "viewport leaves",
-                self.carried.saturating_add(p.held).saturating_add(
-                    // A leaf a viewport takes costs about 64 bytes while it is listed and classified.
-                    count(listed).saturating_mul(64),
-                ),
+                self.carried
+                    .saturating_add(p.held)
+                    .saturating_add(count(listed).saturating_mul(64)),
             )?;
             for (n, &k) in drawn.iter().enumerate() {
                 for &i in &chosen[n] {
                     items.push(Item::Model(p, i));
                     via.push((u32::try_from(k).unwrap_or(u32::MAX - 2) + 1, Some(k)));
                 }
+            }
+            for (k, f) in &element_leaves {
+                items.push(Item::Leaf(f));
+                via.push((u32::try_from(*k).unwrap_or(u32::MAX - 2) + 1, Some(*k)));
             }
         }
         let once = u32::try_from(windows.len()).unwrap_or(u32::MAX - 2) + 1;
@@ -5718,45 +5736,29 @@ impl Decisions {
     }
 }
 
-/// What one pass over model space leaves behind (#1713): the leaves it flattened, which of them
-/// the profile keeps, and a conservative box for each so a viewport can take only the ones it shows.
-/// The view pass's own rows are dropped once their layer and colour are kept, and the leaves are held
-/// compactly (#1726): the pass is the largest thing a plot carries from sheet to sheet.
 pub(crate) struct ModelPass {
     key: ViewProfile,
     excluded: Vec<ExcludedEntity>,
     skipped: Vec<SkippedInsert>,
     unplaced: Vec<UnplacedLeaf>,
-    /// The flattened leaves, then the lines drawn for annotations.
     leaves: Vec<Leaf>,
-    /// Per leaf: its box in model coordinates, rounded outwards to single precision; NaN where no
-    /// cheap box is known.
     boxes: Vec<[f32; 4]>,
     paths: Vec<crate::pvec::InstancePath>,
     matrices: Vec<[f64; 6]>,
     styles: Vec<EntityStyle>,
     decisions: Decisions,
-    /// What the OLE2FRAME leaves among them draw besides lines (#1705).
     ole: BTreeMap<LeafKey, ole_preview::OleDrawn>,
-    /// What the shape files of its SHAPEs and complex linetypes gave (#1751).
     shape_notes: Vec<String>,
-    /// What the text elements of complex linetypes say, by the handle of their carrier (#1751).
+    deferred: Vec<FlatEntity>,
     texts: BTreeMap<u64, crate::pvec::Annotation>,
-    /// What the pass has to say about the underlays it met (#1742).
     notes: Vec<String>,
-    /// The underlay each carrier of its pages belongs to, by their handles.
     places: BTreeMap<crate::cad::ItemHandle, crate::cad::ItemHandle>,
-    /// The classes of the custom objects among them (#1749), and those whose strokes carry a colour of
-    /// their own.
     proxy_classes: BTreeSet<String>,
     proxy_coloured: BTreeSet<String>,
-    /// The flattened leaves the profile keeps.
     shown: usize,
-    /// What the pass holds, in bytes, counted from what it built.
     held: u64,
 }
 
-/// The largest single-precision number not above `x`, and the smallest not below it.
 fn f32_floor(x: f64) -> f32 {
     let f = x as f32;
     if f64::from(f) > x { f.next_down() } else { f }
@@ -5766,7 +5768,6 @@ fn f32_ceil(x: f64) -> f32 {
     if f64::from(f) < x { f.next_up() } else { f }
 }
 
-/// A guard's refusal while the model pass is read, as the budget's own: the guard counts against the
 /// ceiling left once the opened drawing is paid for.
 fn as_budget(e: PvecConvertError, carried: u64, ceiling: u64, layout: &str) -> PvecConvertError {
     let observed = match &e {
@@ -5856,7 +5857,13 @@ impl ModelPass {
             .map_err(|e| refused(PvecConvertError::Flatten(e)))?;
         let (mut lines, mut leader_lines) = line_leaves(provider, &flat.entities);
         let mut shape_ctx = shapes::ShapeCtx::new(fonts);
-        let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx);
+        let symbols = shapes::symbol_leaves(
+            provider,
+            &flat.entities,
+            &mut shape_ctx,
+            (!provider.paper_space_linetype_scaling()).then_some(1.0),
+        );
+        let deferred = symbols.deferred;
         let mut texts = symbols.texts;
         for (new, host) in &symbols.inherits {
             if let Some(r) = decisions.row(host) {
@@ -6055,6 +6062,7 @@ impl ModelPass {
             decisions,
             ole,
             shape_notes: shape_ctx.notes,
+            deferred,
             texts,
             notes,
             places,

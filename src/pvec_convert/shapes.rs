@@ -1,17 +1,3 @@
-//! SHAPE entities and the shape elements of complex linetypes (#1751).
-//!
-//! Neither has an outline in the drawing: a SHAPE names a shape of a compiled shape file through its
-//! style, and a complex linetype names the same through the style of each of its elements. The
-//! caller's fonts directory (the lookup of #1746) finds the file, `acadrust::shx` reads it, and the
-//! strokes come out as lines and arcs carried by the entity that asked for them, so the layer rules,
-//! the view pass and every viewport treat them as they do the entity. A file that is not there is
-//! a note and the entity keeps what it had: a SHAPE draws nothing and a complex linetype its dashes.
-//!
-//! A linetype element sits where the table lists it along the pattern, from the start of the curve,
-//! at its offset (along the line, then across it), turned from the line's direction by its rotation
-//! and scaled by its scale, all of them times the entity's linetype scale and the header's. A
-//! polyline with PLINEGEN off starts the pattern anew on each side.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
@@ -26,39 +12,27 @@ use crate::pvec::provider::{
     RawVertex, ShapeFact, SourceFact, SourceLinetype, SymbolContent, TextAnchorV,
 };
 
-/// The most bytes of shape files a conversion reads in all. A shape file is an SHX like a font, so one
-/// file takes the caps of [`crate::cad::plot_files`] ([`MAX_PLOT_SHX_BYTES`] a file, [`MAX_PLOT_FONTS`]
-/// files), and only this total is the shape reader's own (#1793).
 const MAX_TOTAL_BYTES: usize = 128 * 1024 * 1024;
-/// The most elements one entity places, and the most a conversion places in all.
 const MAX_PER_ENTITY: usize = 4096;
 const MAX_TOTAL: usize = 200_000;
-/// A circle or an arc is sampled in steps of this many radians (2.5 degrees).
 const STEP: f64 = std::f64::consts::PI / 72.0;
 
-/// Why a shape file gave nothing.
 enum Miss {
     NotFound,
     Bad,
 }
 
-/// The shape files of a conversion, each read once, and the notes they gave.
 pub(super) struct ShapeCtx {
     dir: Option<SupportDir>,
     fonts: HashMap<String, Result<ShxFont, bool>>,
     linetypes: HashMap<String, Option<ComplexLinetype>>,
     bytes: usize,
     placed: usize,
-    /// The handle of the next text a linetype places. A text element is not an entity of the
-    /// drawing, so it takes one past any a drawing can hold and the provider is never asked for it.
     next_handle: u64,
-    /// What the pass has to say, in the vocabulary of the sheet's notes, each once.
     pub notes: Vec<String>,
 }
 
 impl ShapeCtx {
-    /// A context that looks files up in `dir`; a directory that does not open was refused before
-    /// the plot started, so none here is the same as none given.
     pub(super) fn new(dir: Option<&Path>) -> Self {
         Self {
             dir: dir.and_then(|d| SupportDir::open(d).ok()),
@@ -77,7 +51,6 @@ impl ShapeCtx {
         }
     }
 
-    /// The shape file the style names, read and parsed once.
     fn font(&mut self, file: &str) -> Result<&ShxFont, Miss> {
         let mut stored = file.to_owned();
         if !stored.is_empty()
@@ -138,7 +111,6 @@ impl ShapeCtx {
     }
 }
 
-/// Where a shape stands: its origin, its size, its width factor, its slant and its turn.
 struct Place {
     origin: Point3,
     scale: f64,
@@ -157,13 +129,11 @@ impl Place {
             self.origin[1] + x * s + y * c,
         ]
     }
-    /// A circular arc stays one when the map keeps circles round and does not mirror them.
     fn keeps_arcs(&self) -> bool {
         self.scale > 0.0 && self.x_scale == 1.0 && self.oblique == 0.0
     }
 }
 
-/// The lines and arcs of shape `code` of `font` at `place`, runs of joined strokes as one polyline.
 fn strokes(font: &ShxFont, code: u32, place: &Place) -> Option<Vec<RawGeometry>> {
     let drawn = font.strokes(code, false).ok()?;
     let z = place.origin[2];
@@ -236,7 +206,6 @@ fn strokes(font: &ShxFont, code: u32, place: &Place) -> Option<Vec<RawGeometry>>
     Some(out)
 }
 
-/// The code of the shape a SHAPE or a linetype element means: its number, or its name in the file.
 fn code_of(font: &ShxFont, number: u32, name: &str) -> Option<u32> {
     if number != 0 && font.glyph(number).is_some() {
         return Some(number);
@@ -250,8 +219,6 @@ fn code_of(font: &ShxFont, number: u32, name: &str) -> Option<u32> {
     None
 }
 
-/// The points a host curve is walked along: one path, or one for each side of a polyline whose
-/// pattern starts anew on each. `None` for a curve this walk does not follow.
 fn host_paths(g: &RawGeometry, per_side: bool) -> Option<Vec<Vec<Point3>>> {
     let flat = |n: &Point3| n[0].abs() < 1e-12 && n[1].abs() < 1e-12 && n[2] > 0.0;
     match g {
@@ -263,7 +230,6 @@ fn host_paths(g: &RawGeometry, per_side: bool) -> Option<Vec<Vec<Point3>>> {
             end_angle,
             normal,
         } if flat(normal) => {
-            // A remainder, not a loop of added turns: a loop never ends for an angle like -1e18 (#1791).
             let mut sweep = end_angle - start_angle;
             if sweep <= 0.0 {
                 sweep = sweep % std::f64::consts::TAU + std::f64::consts::TAU;
@@ -333,7 +299,6 @@ fn host_paths(g: &RawGeometry, per_side: bool) -> Option<Vec<Vec<Point3>>> {
                 return None;
             }
             let sweep = sweep.min(std::f64::consts::TAU);
-            // The minor semi-axis is the major turned a quarter, times the ratio.
             let minor = [-major_axis[1] * minor_ratio, major_axis[0] * minor_ratio];
             let n = ((sweep / STEP).ceil() as usize).clamp(1, 144);
             Some(vec![
@@ -362,9 +327,6 @@ fn host_paths(g: &RawGeometry, per_side: bool) -> Option<Vec<Vec<Point3>>> {
     }
 }
 
-/// The points of a non-periodic B-spline (rational when it has weights), sampled along its domain, or
-/// `None` for one this walk cannot follow: a periodic one, a knot vector that does not fit the degree and
-/// the control points, or weights that are not positive numbers (#1791).
 fn spline_points(
     degree: u32,
     control: &[Point3],
@@ -404,13 +366,11 @@ fn spline_points(
     let (mut left, mut right) = (vec![0.0; p + 1], vec![0.0; p + 1]);
     for s in 0..=samples {
         let t = lo + (hi - lo) * s as f64 / samples as f64;
-        // The span k with knots[k] <= t < knots[k + 1], the last non-empty one for t = hi.
         let k = if t >= hi {
             (p..n).rev().find(|&k| knots[k] < knots[k + 1])?
         } else {
             (p..n).rev().find(|&k| knots[k] <= t)?
         };
-        // The p + 1 basis functions that are not zero on the span (The NURBS Book, A2.2).
         basis[0] = 1.0;
         for j in 1..=p {
             left[j] = t - knots[k + 1 - j];
@@ -451,7 +411,6 @@ fn arc_points(c: Point3, r: f64, start: f64, sweep: f64) -> Vec<Point3> {
         .collect()
 }
 
-/// A polyline side from `a` to `b`, sampled when it bulges.
 fn side_points(a: &RawVertex, b: &RawVertex, z: f64) -> Vec<Point3> {
     if a.bulge == 0.0 || !a.bulge.is_finite() {
         return vec![[a.x, a.y, z], [b.x, b.y, z]];
@@ -469,15 +428,12 @@ fn side_points(a: &RawVertex, b: &RawVertex, z: f64) -> Vec<Point3> {
     let r = (a.x - c[0]).hypot(a.y - c[1]);
     let a0 = (a.y - c[1]).atan2(a.x - c[0]);
     let mut pts = arc_points([c[0], c[1], z], r, a0, 4.0 * a.bulge.atan());
-    // The ends are the vertices, not what the sampling lands on.
     let last = pts.len() - 1;
     pts[0] = [a.x, a.y, z];
     pts[last] = [b.x, b.y, z];
     pts
 }
 
-/// The point at distance `d` along `path` (whose cumulative lengths are `at`) and the angle of the
-/// line there.
 fn along(path: &[Point3], at: &[f64], d: f64) -> (Point3, f64) {
     let i = at.partition_point(|l| *l < d).clamp(1, path.len() - 1);
     let (a, b) = (path[i - 1], path[i]);
@@ -497,25 +453,20 @@ fn along(path: &[Point3], at: &[f64], d: f64) -> (Point3, f64) {
     )
 }
 
-/// What the leaves of one pass draw besides themselves.
 #[derive(Default)]
 pub(super) struct Symbols {
-    /// The strokes of their SHAPEs and of the shape elements of their complex linetypes, and a
-    /// carrier for each text element, each a leaf of its own with the entity's provenance and
-    /// placement.
     pub leaves: Vec<FlatEntity>,
-    /// The keys of the SHAPE leaves that were drawn, which are left out.
     pub replaced: BTreeSet<super::LeafKey>,
-    /// What each text carrier says, by its handle.
     pub texts: BTreeMap<u64, Annotation>,
-    /// For each carrier's key, the key of the entity it came from, whose layer and colour it takes.
     pub inherits: Vec<(super::LeafKey, super::LeafKey)>,
+    pub deferred: Vec<FlatEntity>,
 }
 
 pub(super) fn symbol_leaves<P: DwgProvider>(
     provider: &P,
     leaves: &[FlatEntity],
     ctx: &mut ShapeCtx,
+    element_scale: Option<f64>,
 ) -> Symbols {
     let mut out = Symbols::default();
     let global = Some(provider.global_linetype_scale())
@@ -551,6 +502,10 @@ pub(super) fn symbol_leaves<P: DwgProvider>(
             .or_insert_with(|| provider.complex_linetype(name))
             .clone();
         let Some(lt) = lt else { continue };
+        let Some(element_scale) = element_scale else {
+            out.deferred.push(f.clone());
+            continue;
+        };
         let entity_scale = Some(*scale)
             .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or(1.0);
@@ -563,8 +518,14 @@ pub(super) fn symbol_leaves<P: DwgProvider>(
             ctx.note(format!("linetype-shape-not-drawn {name}"));
             continue;
         };
-        let (geometry, texts) =
-            along_pattern(&lt, name, &paths, per_side, entity_scale * global, ctx);
+        let (geometry, texts) = along_pattern(
+            &lt,
+            name,
+            &paths,
+            per_side,
+            entity_scale * global * element_scale,
+            ctx,
+        );
         out.leaves.extend(carry(f, geometry));
         for annotation in texts {
             let handle = ctx.next_handle;
@@ -582,7 +543,6 @@ pub(super) fn symbol_leaves<P: DwgProvider>(
     out
 }
 
-/// The leaf a text element is drawn from: a TEXT the provider is not asked about.
 fn text_carrier(f: &FlatEntity, provenance: ProvenanceStub) -> FlatEntity {
     let mut style = f.entity.style.clone();
     style.linetype = continuous();
@@ -603,7 +563,6 @@ fn continuous() -> SourceFact<SourceLinetype> {
     })
 }
 
-/// One leaf for each geometry, with the entity's provenance and style, and a continuous linetype.
 fn carry(f: &FlatEntity, geometry: Vec<RawGeometry>) -> Vec<FlatEntity> {
     let mut style = f.entity.style.clone();
     style.linetype = continuous();
@@ -619,7 +578,6 @@ fn carry(f: &FlatEntity, geometry: Vec<RawGeometry>) -> Vec<FlatEntity> {
         .collect()
 }
 
-/// What a SHAPE draws, or `None` with the note that says why not.
 fn shape_geometry(fact: &ShapeFact, ctx: &mut ShapeCtx) -> Option<Vec<RawGeometry>> {
     let file = if fact.file.is_empty() {
         "(no shape file)".to_owned()
@@ -648,16 +606,10 @@ fn shape_geometry(fact: &ShapeFact, ctx: &mut ShapeCtx) -> Option<Vec<RawGeometr
     strokes(font, code, &place)
 }
 
-/// Where a side's pattern starts and ends when it is centred, the way the dashes of an uncut side of a
-/// polyline with PLINEGEN off are (#1699): a pattern of whole dash and gap pairs that starts on a dash
-/// and whose last dash is not a dot, fitted n >= 1 times, with half of what is left over as a solid
-/// lead and as a solid tail. `None` leaves the pattern to start at the side's start.
 fn centred(lt: &ComplexLinetype, wanted: bool, side: f64, scale: f64) -> Option<(f64, f64)> {
     if !wanted {
         return None;
     }
-    // The pattern as the line style writes it, every element on the alternating slots of a dash
-    // array: a gap first, or two gaps in a row, get a zero dash before them.
     let mut slots: Vec<f64> = Vec::new();
     for e in &lt.pen {
         let pen_down = *e >= 0.0 || e.is_nan();
@@ -686,8 +638,6 @@ fn centred(lt: &ComplexLinetype, wanted: bool, side: f64, scale: f64) -> Option<
     Some((half, half + periods * period - gap))
 }
 
-/// The elements of `lt` along `paths`, `scale` times as large as the table has them: the
-/// geometry of its shapes and the annotations of its texts.
 fn along_pattern(
     lt: &ComplexLinetype,
     name: &str,
@@ -715,8 +665,6 @@ fn along_pattern(
         if !(total.is_finite() && total > 0.0) {
             continue;
         }
-        // A straight side of a polyline with PLINEGEN off has its pattern centred, with a solid
-        // lead and tail (#1699): the elements sit inside the pattern's extent.
         let (start, reach) =
             centred(lt, path.len() == 2 && per_side, total, scale).unwrap_or((0.0, total));
         let mut k = 0usize;
@@ -773,7 +721,6 @@ fn along_pattern(
                         }
                     }
                     SymbolContent::Text(text) => {
-                        // A style with no fixed height takes the element's scale as the height.
                         let height = if s.style_height > 0.0 {
                             s.style_height * s.scale
                         } else {
