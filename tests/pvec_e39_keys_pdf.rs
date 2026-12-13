@@ -41,7 +41,9 @@ fn compile(content: &str, renumbered: bool, previous: Option<&Revision>, tag: &s
     std::fs::remove_dir_all(&dir).unwrap();
     Revision {
         bytes,
-        map: done.id_map.expect("an identity conversion returns its id map"),
+        map: done
+            .id_map
+            .expect("an identity conversion returns its id map"),
         keys,
     }
 }
@@ -50,7 +52,10 @@ const THREE: &str = "10 10 m 100 10 l S 10 50 m 100 50 l S 10 90 m 100 90 l S";
 
 fn ids(r: &Revision) -> Vec<u64> {
     let map = IdMap::decode(&r.map).unwrap();
-    r.keys.iter().map(|k| map.get(k).unwrap().id.get()).collect()
+    r.keys
+        .iter()
+        .map(|k| map.get(k).unwrap().id.get())
+        .collect()
 }
 
 #[test]
@@ -60,7 +65,7 @@ fn issue_1842_reordered_operators_and_a_renumbered_object_keep_every_id() {
     let b = compile(
         "10 90 m 100 90 l S 10 10 m 100 10 l S 10 50 m 100 50 l S",
         true,
-        None,
+        Some(&a),
         "b",
     );
     let mut by_key_a: Vec<(Vec<u8>, u64)> = a.keys.iter().cloned().zip(ids(&a)).collect();
@@ -81,7 +86,10 @@ fn issue_1842_one_moved_path_retires_its_id_and_allocates_one() {
         Some(&a),
         "moved-b",
     );
-    let (map_a, map_b) = (IdMap::decode(&a.map).unwrap(), IdMap::decode(&b.map).unwrap());
+    let (map_a, map_b) = (
+        IdMap::decode(&a.map).unwrap(),
+        IdMap::decode(&b.map).unwrap(),
+    );
     let kept: Vec<&Vec<u8>> = a.keys.iter().filter(|k| map_b.get(k).is_some()).collect();
     let retired: Vec<&Vec<u8>> = a.keys.iter().filter(|k| map_b.get(k).is_none()).collect();
     let created: Vec<&Vec<u8>> = b.keys.iter().filter(|k| map_a.get(k).is_none()).collect();
@@ -89,7 +97,12 @@ fn issue_1842_one_moved_path_retires_its_id_and_allocates_one() {
     for k in kept {
         assert_eq!(map_a.get(k).unwrap().id, map_b.get(k).unwrap().id);
     }
-    let top = a.keys.iter().map(|k| map_a.get(k).unwrap().id.get()).max().unwrap();
+    let top = a
+        .keys
+        .iter()
+        .map(|k| map_a.get(k).unwrap().id.get())
+        .max()
+        .unwrap();
     assert!(map_b.get(created[0]).unwrap().id.get() > top);
 }
 
@@ -103,7 +116,10 @@ fn issue_1842_shifting_every_coordinate_retires_every_id() {
         Some(&a),
         "shift-b",
     );
-    let (map_a, map_b) = (IdMap::decode(&a.map).unwrap(), IdMap::decode(&b.map).unwrap());
+    let (map_a, map_b) = (
+        IdMap::decode(&a.map).unwrap(),
+        IdMap::decode(&b.map).unwrap(),
+    );
     assert_eq!(a.keys.iter().filter(|k| map_b.get(k).is_some()).count(), 0);
     assert_eq!(b.keys.iter().filter(|k| map_a.get(k).is_some()).count(), 0);
     assert_eq!(map_b.len(), 3);
@@ -116,5 +132,5 @@ fn issue_1842_shifting_every_coordinate_retires_every_id() {
 fn issue_1842_scheme_two_key_bytes_are_pinned() {
     let a = compile("10 10 m 100 10 l S", false, None, "pin");
     let hex: String = a.keys[0].iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!(hex, "PIN");
+    assert_eq!(hex, "020100000014f060a25c7c8c1fba577c562d8ca75b00000000");
 }

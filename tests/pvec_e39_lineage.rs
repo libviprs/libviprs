@@ -1,14 +1,15 @@
 #![cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 
-use acadrust::entities::Line;
-use acadrust::types::Handle;
+use acadrust::entities::{Insert, Line};
+use acadrust::tables::BlockRecord;
+use acadrust::types::{Handle, Vector3};
 use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::{CadSource, ItemHandle};
 use libviprs::pvec::identity::entity_key;
 use libviprs::pvec::publish::open_published;
+use libviprs::pvec::writer::SpillConfig;
 use libviprs::pvec::{InstancePath, ProvenanceStub, SourceUnit};
 use libviprs::pvec_convert::{PvecConversion, PvecConvertError};
-use libviprs::pvec::writer::SpillConfig;
 use pvec_container::identity::IdMap;
 
 fn drawing(lines: &[(u64, f64)]) -> Vec<u8> {
@@ -46,7 +47,9 @@ fn compile(dwg: &[u8], previous: Option<&Revision>, tag: &str) -> Revision {
     std::fs::remove_dir_all(&dir).unwrap();
     Revision {
         bytes,
-        map: done.id_map.expect("an identity conversion returns its id map"),
+        map: done
+            .id_map
+            .expect("an identity conversion returns its id map"),
         lineage: header.lineage,
         ordinal: header.ordinal,
         parent: header.parent,
@@ -65,14 +68,20 @@ fn key(handle: u64) -> Vec<u8> {
 }
 
 fn id_of(r: &Revision, handle: u64) -> Option<u64> {
-    IdMap::decode(&r.map).unwrap().get(&key(handle)).map(|m| m.id.get())
+    IdMap::decode(&r.map)
+        .unwrap()
+        .get(&key(handle))
+        .map(|m| m.id.get())
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1842_converting_a_drawing_twice_gives_identical_bytes_and_id_map() {
     let dwg = drawing(&[(0x30, 0.0), (0x31, 20.0)]);
-    let (a, b) = (compile(&dwg, None, "twice-a"), compile(&dwg, None, "twice-b"));
+    let (a, b) = (
+        compile(&dwg, None, "twice-a"),
+        compile(&dwg, None, "twice-b"),
+    );
     assert_eq!(a.bytes, b.bytes);
     assert_eq!(a.map, b.map);
     assert_eq!(a.ordinal, 0);
@@ -96,7 +105,11 @@ fn issue_1842_the_lineage_seed_is_the_digest_of_the_source() {
 #[cfg_attr(miri, ignore)]
 fn issue_1842_a_second_revision_stays_in_the_lineage_and_names_its_parent() {
     let first = compile(&drawing(&[(0x30, 0.0), (0x31, 20.0)]), None, "chain-1");
-    let second = compile(&drawing(&[(0x30, 0.0), (0x31, 25.0)]), Some(&first), "chain-2");
+    let second = compile(
+        &drawing(&[(0x30, 0.0), (0x31, 25.0)]),
+        Some(&first),
+        "chain-2",
+    );
     assert_eq!(second.lineage, first.lineage);
     assert_eq!(second.ordinal, 1);
     assert_eq!(second.parent, first.digest);
@@ -108,8 +121,16 @@ fn issue_1842_a_second_revision_stays_in_the_lineage_and_names_its_parent() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1842_an_erased_and_redrawn_entity_stays_retired_through_a_conversion() {
-    let one = compile(&drawing(&[(0x30, 0.0), (0x31, 20.0), (0x32, 40.0)]), None, "redraw-1");
-    let two = compile(&drawing(&[(0x30, 0.0), (0x32, 40.0)]), Some(&one), "redraw-2");
+    let one = compile(
+        &drawing(&[(0x30, 0.0), (0x31, 20.0), (0x32, 40.0)]),
+        None,
+        "redraw-1",
+    );
+    let two = compile(
+        &drawing(&[(0x30, 0.0), (0x32, 40.0)]),
+        Some(&one),
+        "redraw-2",
+    );
     let three = compile(
         &drawing(&[(0x30, 0.0), (0x31, 20.0), (0x32, 40.0)]),
         Some(&two),
@@ -126,8 +147,16 @@ fn issue_1842_an_erased_and_redrawn_entity_stays_retired_through_a_conversion() 
 #[cfg_attr(miri, ignore)]
 fn issue_1865_two_forks_of_one_parent_give_the_same_new_id_to_different_keys() {
     let parent = compile(&drawing(&[(0x30, 0.0)]), None, "fork-0");
-    let left = compile(&drawing(&[(0x30, 0.0), (0x40, 20.0)]), Some(&parent), "fork-l");
-    let right = compile(&drawing(&[(0x30, 0.0), (0x41, 20.0)]), Some(&parent), "fork-r");
+    let left = compile(
+        &drawing(&[(0x30, 0.0), (0x40, 20.0)]),
+        Some(&parent),
+        "fork-l",
+    );
+    let right = compile(
+        &drawing(&[(0x30, 0.0), (0x41, 20.0)]),
+        Some(&parent),
+        "fork-r",
+    );
     assert_eq!(left.lineage, right.lineage);
     assert_eq!(left.ordinal, right.ordinal);
     assert_eq!(id_of(&left, 0x40), id_of(&right, 0x41));
@@ -155,6 +184,101 @@ fn issue_1842_a_conversion_that_spills_to_files_refuses_an_identity() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(matches!(
         refused,
-        Err(PvecConvertError::Write(libviprs::pvec::writer::WriteError::IdentityNeedsMemory))
+        Err(PvecConvertError::Write(
+            libviprs::pvec::writer::WriteError::IdentityNeedsMemory
+        ))
     ));
+}
+
+fn block_drawing(members: [u64; 2], length: f64) -> Vec<u8> {
+    let mut doc = CadDocument::new();
+    let mut record = BlockRecord::new("BX");
+    record.handle = doc.allocate_handle();
+    let owner = record.handle;
+    doc.block_records.add(record).unwrap();
+    for (handle, y) in members.into_iter().zip([0.0, 10.0]) {
+        let mut line = Line::from_coords(0.0, y, 0.0, length, y, 0.0);
+        line.common.handle = Handle::new(handle);
+        line.common.owner_handle = owner;
+        doc.add_entity(EntityType::Line(line)).unwrap();
+    }
+    for (handle, x) in [(0x500u64, 0.0), (0x501, 500.0)] {
+        let mut insert = Insert::new("BX", Vector3::new(x, 0.0, 0.0));
+        insert.common.handle = Handle::new(handle);
+        doc.add_entity(EntityType::Insert(insert)).unwrap();
+    }
+    DwgWriter::write_to_vec(&doc).unwrap()
+}
+
+fn member_key(insert: u64, member: u64) -> Vec<u8> {
+    let stub = ProvenanceStub {
+        handle: Some(ItemHandle::new(member)),
+        class_name: "LINE".into(),
+        block_path: InstancePath::root().child("BX", ItemHandle::new(insert)),
+        layer: "0".into(),
+    };
+    entity_key(None, &stub, 0, 0).bytes
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1865_a_block_placed_twice_gives_each_placement_its_own_ids() {
+    let one = compile(&block_drawing([0x600, 0x601], 10.0), None, "twice-block");
+    let map = IdMap::decode(&one.map).unwrap();
+    let mut ids = std::collections::BTreeSet::new();
+    for insert in [0x500u64, 0x501] {
+        for member in [0x600u64, 0x601] {
+            ids.insert(map.get(&member_key(insert, member)).unwrap().id.get());
+        }
+    }
+    assert_eq!(ids.len(), 4);
+    assert_eq!(map.len(), 4);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1865_editing_a_block_definition_marks_both_placements_changed_and_retires_none() {
+    let one = compile(&block_drawing([0x600, 0x601], 10.0), None, "edit-block-1");
+    let two = compile(
+        &block_drawing([0x600, 0x601], 20.0),
+        Some(&one),
+        "edit-block-2",
+    );
+    let (before, after) = (
+        IdMap::decode(&one.map).unwrap(),
+        IdMap::decode(&two.map).unwrap(),
+    );
+    for insert in [0x500, 0x501] {
+        for member in [0x600, 0x601] {
+            let k = member_key(insert, member);
+            assert_eq!(before.get(&k).unwrap().id, after.get(&k).unwrap().id);
+            assert_eq!(before.get(&k).unwrap().changed_at, 0);
+            assert_eq!(after.get(&k).unwrap().changed_at, 1);
+        }
+    }
+    assert_eq!(after.len(), 4);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1865_a_regenerated_dynamic_block_keeps_its_inserts_and_retires_the_members() {
+    let one = compile(&block_drawing([0x600, 0x601], 10.0), None, "dyn-1");
+    let two = compile(&block_drawing([0x610, 0x611], 10.0), Some(&one), "dyn-2");
+    let (before, after) = (
+        IdMap::decode(&one.map).unwrap(),
+        IdMap::decode(&two.map).unwrap(),
+    );
+    let mut top = 0;
+    for insert in [0x500u64, 0x501] {
+        for member in [0x600u64, 0x601] {
+            top = top.max(before.get(&member_key(insert, member)).unwrap().id.get());
+        }
+    }
+    for insert in [0x500, 0x501] {
+        for (old, new) in [(0x600, 0x610), (0x601, 0x611)] {
+            assert!(after.get(&member_key(insert, old)).is_none());
+            assert!(after.get(&member_key(insert, new)).unwrap().id.get() > top);
+        }
+    }
+    assert_eq!(after.len(), 4);
 }

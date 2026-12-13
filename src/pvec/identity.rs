@@ -2,6 +2,7 @@ use crate::cad::ItemHandle;
 use crate::pvec::ProvenanceStub;
 
 pub const SCHEME_DWG_HANDLE: u8 = 1;
+pub const SCHEME_PDF_CONTENT: u8 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EntityKey {
@@ -46,4 +47,15 @@ pub fn entity_key(
     bytes.push(generator);
     bytes.extend_from_slice(&part.to_le_bytes());
     EntityKey { bytes, weak }
+}
+
+#[cfg(feature = "pvec-normalized")]
+#[must_use]
+pub fn pdf_entity_key(page: u32, curve: &pvec_geometry::Curve, duplicate: u32) -> EntityKey {
+    use sha2::{Digest, Sha256};
+    let mut bytes = vec![SCHEME_PDF_CONTENT];
+    bytes.extend_from_slice(&page.to_le_bytes());
+    bytes.extend_from_slice(&Sha256::digest(format!("{curve:?}").as_bytes())[..16]);
+    bytes.extend_from_slice(&duplicate.to_le_bytes());
+    EntityKey { bytes, weak: false }
 }
