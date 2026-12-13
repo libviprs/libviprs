@@ -457,3 +457,27 @@ and hashes the artifact.
 | 4096 | 4095 | 7.87 | 7.76 | 8.05 | -0.3% |
 
   The curve is a knee: capacities 1 to 16 are clearly slower (the classifier stalls on a full queue), and from 32 up the wall time is flat within 0.5 percent. The default of 64 sits on the flat part with one doubling of margin, so it **stays 64**, now chosen from a measured curve and not only kept. Nothing above 64 buys anything, and the larger the queue the more entities can sit in it, so I did not raise it. This is one arm64 host; the same sweep on x86_64 is `LIBVIPRS_BENCH_HOST=<host> cargo test --release --features pvec-convert --test pvec_queue_sweep -- --ignored --nocapture queue_sweep` and I have not published an x86_64 curve. The harness's verdict line only asks whether a capacity is faster than 64 beyond the noise, so it prints "not distinguishable from the default" for the slower ones too; I read the table, not that label.
+
+
+## Instanced form byte model (E3.3b, #1843)
+
+The question from ADR 0017: would storing a block once and placing it (an instanced form) beat what the conversion writes today, which is the flattened leaves? This is the byte half. The counters are the flattener's (`instances`, `distinct_blocks`, `prototype_leaves`, #1836), and the bytes are the plain geometry write (`write_geometry`, no index, no Tier 0), the same figure as the geometry column above. Nothing a conversion writes changes. No timing is in this section.
+
+Assumptions. A flattened artifact costs a fixed header plus a per-leaf rate: the header (664 bytes) and the rate (1.73 bytes a leaf) come from two `block_heavy` drawings (depth 4, fanout 2, 8 and 16 roots) as a straight line through their written sizes. The instanced form stores each top-level leaf and each prototype leaf at that same rate, plus 48 bytes a placement and 16 bytes for the reference table, with the same codec. The 48 bytes is the figure from the issue, not a measured one: there is no instanced writer to measure.
+
+Check against one hand-built case (`tests/pvec_e33b_instance_model.rs`, run on the MacBook, arm64): `block_heavy` depth 4, fanout 2, 40 roots writes 2,672 bytes and the model says 2,744 (2.69% off); one root writes 704 and the model says 716 (1.70% off). Both are inside the 5% the issue asks for. This checks the flattened side. The instanced side is the same line plus the 48-byte term, so it is as good as that assumption and no better.
+
+Table, per cell of the committed corpus (`pvec_bench_corpus.json`, synthetic stand-ins; the rate is refitted per cell from its own written size):
+
+| cell | entities | instances | distinct blocks | prototype leaves | flattened bytes | instanced bytes | flattened over instanced |
+|---|---|---|---|---|---|---|---|
+| simple | 1,000 | 0 | 0 | 0 | 33,520 | 33,536 | 1.00 |
+| block_heavy | 22,440 | 11,220 | 8 | 16 | 38,056 | 539,267 | 0.07 |
+| paper_space | 2,000 | 0 | 0 | 0 | 64,568 | 64,584 | 1.00 |
+| spline_heavy | 10,000 | 0 | 0 | 0 | 1,872,248 | 1,872,264 | 1.00 |
+
+Reading it. The only cell with blocks is `block_heavy`, and there the instanced form is about 14 times bigger, not smaller: the flattened form already writes 1.7 bytes a leaf, so the 11,220 placements at 48 bytes (538,560 bytes) cost far more than the 22,440 leaves they save. Even if a prototype leaf cost ten times the fitted rate, the placements alone put the instanced form above the flattened one, so the conclusion does not hang on the rate. By ADR 0017's rule (an amendment under 3x on stored bytes with no viewport win, a reopening in libviprs/pvec over 3x) the byte model lands on the amendment side, with no saving to defend. The amendment itself belongs in libviprs/pvec and is not written here.
+
+Not done. The viewport model needs the per-transform cost from libviprs/pvec#334, whose baseline is still being measured, so the viewport model stays open and the verdict above is the byte half only. The corpus has no drawing with large block reuse beyond the synthetic `block_heavy` (the `repeated-blocks-1e5` entry lives in libviprs/pvec and is not vendored here), so a real-drawing row is still to come.
+
+Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_e33b_instance_model -- --ignored --nocapture table`.
