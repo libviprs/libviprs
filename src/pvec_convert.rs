@@ -116,8 +116,6 @@ pub use pmtiles_plot::{
 
 use crate::CancelToken;
 use crate::cad::CadSource;
-use pvec_facade::unstable::SourceRevision;
-use sha2::{Digest, Sha256};
 use crate::observe::{EngineEvent, EngineObserver};
 use crate::pvec::annotation::{self, Body};
 use crate::pvec::bounds::BoundsReport;
@@ -168,7 +166,9 @@ use crate::pvec::{
 };
 use crate::pvec::{LeafPaint, Normalized2DGeometry, ViewedEntity};
 use crate::sync_queue::bounded;
+use pvec_facade::unstable::SourceRevision;
 use pvec_geometry::{Curve, Curve2d, CurveKind, Line, Point2, Polyline, Trimmed};
+use sha2::{Digest, Sha256};
 
 /// Entities per batch: the cancel token is looked at, and a progress event is sent, once per batch.
 const BATCH: usize = 256;
