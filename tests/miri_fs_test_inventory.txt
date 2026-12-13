@@ -2098,12 +2098,10 @@ annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_the_miri_c
 annotated   fs-detected  tests/split_1826_acadsharp_companion.rs::issue_1826_the_changelog_says_it_breaks
 annotated   fs-detected  tests/split_1826_acadsharp_companion.rs::issue_1826_the_companion_carries_the_provider_and_is_never_published
 annotated   fs-detected  tests/package_size_1828.rs::issue_1828_the_package_fits_the_crates_io_limit_and_leaves_the_test_data_out
-<<<<<<< HEAD
 annotated   fs-detected  tests/pvec_1844_sh_paint.rs::issue_1844_an_sh_paint_fills_its_clip_with_bands
 annotated   fs-detected  tests/pvec_1844_sh_paint.rs::issue_1844_an_sh_paint_with_no_clip_covers_the_page
 annotated   fs-detected  tests/pvec_1844_sh_paint.rs::issue_1844_a_radial_sh_paint_draws_rings
 annotated   fs-detected  tests/pvec_1844_sh_paint.rs::issue_1844_an_sh_paint_under_a_soft_mask_is_noted_and_not_drawn
-=======
 annotated   fs-detected  tests/pvec_1848_psltscale_elements.rs::issue_1848_with_psltscale_set_a_shape_element_is_paper_size_at_1_to_2
 annotated   fs-detected  tests/pvec_1848_psltscale_elements.rs::issue_1848_with_psltscale_set_a_shape_element_is_paper_size_at_1_to_4
 annotated   fs-detected  tests/pvec_1848_psltscale_elements.rs::issue_1848_with_psltscale_clear_a_shape_element_follows_the_window_at_1_to_2
@@ -2111,4 +2109,3 @@ annotated   fs-detected  tests/pvec_1848_psltscale_elements.rs::issue_1848_with_
 annotated   fs-detected  tests/pvec_1848_psltscale_elements.rs::issue_1848_with_psltscale_set_a_text_element_keeps_its_paper_size_at_any_scale
 annotated   fs-detected  tests/pvec_1848_psltscale_elements.rs::issue_1848_with_psltscale_clear_a_text_element_follows_the_window
 annotated   fs-detected  tests/pvec_1848_psltscale_elements.rs::issue_1848_a_text_element_with_psltscale_set_is_twice_the_clear_one_at_1_to_2
->>>>>>> origin/main
