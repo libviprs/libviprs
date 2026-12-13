@@ -6,15 +6,16 @@ mod pvec_bench;
 use libviprs::CancelToken;
 use libviprs::cad::CadSource;
 use libviprs::pvec::dwg_acadrust::AcadrustProvider;
-use libviprs::pvec::flatten::{BlockResolver, FlattenBounds, LineageStore};
+use libviprs::pvec::flatten::{BlockResolver, FlattenBounds, Flattened, LineageStore};
 use libviprs::pvec::provenance::NoProvenance;
 use libviprs::pvec::writer::{WriteConfig, write_geometry};
 use libviprs::pvec::{
     DwgProvider, EntityId, EntityScope, LayoutKind, Normalized2DGeometry, OrderingPolicy,
-    SourceUnit, ViewProfile, dwg_basic, dwg_spline, order_entities,
+    RawGeometry, SourceUnit, ViewProfile, dwg_basic, dwg_spline, order_entities,
 };
 use pvec_bench::{generate, manifest};
 use serde_json::json;
+use std::collections::BTreeSet;
 
 const PLACEMENT_BYTES: f64 = 48.0;
 const REFERENCE_BYTES: f64 = 16.0;
@@ -27,7 +28,7 @@ struct Counts {
     top_level_leaves: u64,
 }
 
-fn counts(bytes: &[u8]) -> Counts {
+fn flat(bytes: &[u8]) -> Flattened {
     let p = AcadrustProvider::open(CadSource::Bytes(bytes)).expect("opens");
     let layout = p
         .layouts()
@@ -35,7 +36,7 @@ fn counts(bytes: &[u8]) -> Counts {
         .into_iter()
         .find(|l| l.kind == LayoutKind::Model)
         .expect("model space");
-    let flat = BlockResolver::new(&p, FlattenBounds::default())
+    BlockResolver::new(&p, FlattenBounds::default())
         .flatten(
             &EntityScope::Layout(layout.id),
             "cell",
@@ -43,7 +44,11 @@ fn counts(bytes: &[u8]) -> Counts {
             &mut NoProvenance,
             &mut LineageStore::new(),
         )
-        .expect("flattens");
+        .expect("flattens")
+}
+
+fn counts(bytes: &[u8]) -> Counts {
+    let flat = flat(bytes);
     Counts {
         entities: flat.entities.len() as u64,
         instances: flat.instances,
@@ -166,6 +171,80 @@ fn issue_1843_prototype_estimate_is_within_5_percent_of_one_instance_written() {
         proto < actual,
         "prototypes {proto} are fewer than leaves written {actual}"
     );
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Reads {
+    flat_leaves: u64,
+    placements: u64,
+    prototype_leaves: u64,
+    transforms: u64,
+}
+
+fn viewport(_f: &Flattened, _window: [f64; 4]) -> Reads {
+    Reads::default()
+}
+
+fn extent(f: &Flattened) -> [f64; 4] {
+    let _ = f;
+    [0.0; 4]
+}
+
+fn quadrants(w: [f64; 4]) -> [[f64; 4]; 4] {
+    let (mx, my) = ((w[0] + w[2]) / 2.0, (w[1] + w[3]) / 2.0);
+    [
+        [w[0], w[1], mx, my],
+        [mx, w[1], w[2], my],
+        [w[0], my, mx, w[3]],
+        [mx, my, w[2], w[3]],
+    ]
+}
+
+#[test]
+fn issue_1843_the_whole_extent_reads_what_the_counters_say() {
+    let f = flat(&cell(8));
+    let r = viewport(&f, extent(&f));
+    assert_eq!(r.flat_leaves, 8 * 30);
+    assert_eq!(r.placements, 8 * 15);
+    assert_eq!(r.prototype_leaves, 8);
+    assert_eq!(r.transforms, 8 * 30);
+}
+
+#[test]
+fn issue_1843_the_quadrants_partition_the_flattened_leaves() {
+    let f = flat(&cell(8));
+    let w = extent(&f);
+    let total: u64 = quadrants(w)
+        .iter()
+        .map(|q| viewport(&f, *q).flat_leaves)
+        .sum();
+    assert_eq!(total, 8 * 30);
+    let parts: Vec<u64> = quadrants(w)
+        .iter()
+        .map(|q| viewport(&f, *q).flat_leaves)
+        .collect();
+    assert!(parts.iter().filter(|n| **n > 0).count() >= 2, "{parts:?}");
+}
+
+#[test]
+fn issue_1843_a_window_off_the_drawing_reads_nothing() {
+    let f = flat(&cell(8));
+    let w = extent(&f);
+    let far = [w[2] + 1e6, w[3] + 1e6, w[2] + 2e6, w[3] + 2e6];
+    assert_eq!(viewport(&f, far), Reads::default());
+}
+
+#[test]
+fn issue_1843_a_smaller_window_reads_no_more_prototypes_than_the_whole() {
+    let f = flat(&cell(8));
+    let w = extent(&f);
+    let all = viewport(&f, w);
+    for q in quadrants(w) {
+        let r = viewport(&f, q);
+        assert!(r.prototype_leaves <= all.prototype_leaves);
+        assert!(r.placements <= all.placements);
+        assert_eq!(r.transforms, r.flat_leaves);
+    }
 }
 
 #[test]
