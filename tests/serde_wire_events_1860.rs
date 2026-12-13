@@ -158,16 +158,16 @@ fn a_job_envelope_executes_without_the_plan_in_process() {
     let plan = PyramidPlanner::new(2048, 1024, 256, 0, Layout::DeepZoom)
         .expect("valid planner parameters")
         .plan();
-    let job = JobDescriptor {
-        job_id: "job-7".into(),
-        plan: plan.clone(),
-        config: EngineConfig::default().with_concurrency(2),
-        source: "s3://bucket/source.png".into(),
-    };
-    let batch = TileBatch {
-        job_id: "job-7".into(),
-        batch_index: 3,
-        tiles: vec![
+    let job = JobDescriptor::new(
+        "job-7".into(),
+        plan.clone(),
+        EngineConfig::default().with_concurrency(2),
+        "s3://bucket/source.png".into(),
+    );
+    let batch = TileBatch::new(
+        "job-7".into(),
+        3,
+        vec![
             TileCoord {
                 level: plan.levels.len() as u32 - 1,
                 col: 0,
@@ -179,7 +179,7 @@ fn a_job_envelope_executes_without_the_plan_in_process() {
                 row: 0,
             },
         ],
-    };
+    );
 
     let job_json = serde_json::to_string(&job).expect("serialize JobDescriptor");
     let batch_json = serde_json::to_string(&batch).expect("serialize TileBatch");

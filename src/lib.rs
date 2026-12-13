@@ -1,4 +1,71 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
+//! ## Feature flags
+//!
+//! - **`pdfium`** — enables [`render_page_pdfium`], [`render_page_pdfium_budgeted`],
+//!   and [`PdfiumStripSource`] for full vector PDF rendering via the pdfium library.
+//! - **`pdfium-static`** — implies `pdfium` and statically links libpdfium.
+//! - **`object-store-sink`** — gates both halves of the injected-backend
+//!   seam. Writing: the [`sink_object_store`] module ([`ObjectStoreSink`])
+//!   against a user-injected [`ObjectStore`] backend. Reading: that same
+//!   trait's `get_range` and `size` methods,
+//!   [`ObjectStoreRangeReader`](pmtiles::ObjectStoreRangeReader) in
+//!   [`pmtiles::range`], and
+//!   [`PmTilesPyramidReader::try_from_object_store`](pyramid_reader::PmTilesPyramidReader::try_from_object_store).
+//!   Neither half ships a transport; both take the caller's. The former name
+//!   **`s3`** is retained as a deprecated alias
+//!   (`s3 = ["object-store-sink"]`) that enables the same module; prefer
+//!   `object-store-sink`, as the `s3` alias will be removed in a future release.
+//! - **`tracing`** — emits structured spans and events via the `tracing` crate.
+//! - **`packfile`** — gates [`PackfileSink`] for writing tiles into tar or zip
+//!   archives.
+//! - **`avif`** — gates the AV1 decode inside [`decode_avif`] (still images
+//!   only). Without it the entry point still parses the container, checks the
+//!   codec and applies all three decode limits, and refuses the decode itself.
+//! - **`svg`** — gates the SVG rasteriser in [`svg`] and the real body of
+//!   [`decode_svg`].
+//! - **`jxl`** — gates the JPEG XL loader and lossless encoder: [`decode_jxl`],
+//!   [`Raster::encode_jxl`], [`Raster::save_jxl`], the `.jxl` row in
+//!   [`Raster::save`]'s extension route and the `"jxl"` row in
+//!   [`Raster::encode_to_buffer`]'s format route.
+//! - **`jbig2`** — decodes `JBIG2Decode` image streams of a PDF page in
+//!   `pvec::pdf_image` through `hayro-jbig2`; implies `pvec-raster`. Do not enable it on
+//!   untrusted PDFs yet: `hayro-jbig2` can still allocate several GB (6.4 GB
+//!   in #1550) or never return (#1700) (measured on 0.3.1, and 0.4.0 fixes none; `LaurenzV/hayro`
+//!   #1700, #1701, #1598, #1550 are open).
+//! - **`jp2k`** — gates the JPEG 2000 loader and encoder: [`decode_jp2k`],
+//!   [`Raster::encode_jp2k`] and [`Raster::save_jp2k`].
+//! - **`dwg-acadrust`** — gates `pvec::dwg_acadrust::AcadrustProvider`, the first
+//!   DWG provider behind the replaceable `pvec::DwgProvider` traits, and
+//!   `cad::acadrust::AcadrustDecoder`, the [`cad::CadDecoder`] over it that
+//!   `vector::convert::default_decoder` returns. Pure Rust,
+//!   nothing to install; `acadrust` is a git dependency pinned by revision, on our fork.
+//!   On by default.
+//! - **`pvec-normalized`** — gates `pvec::normalized`, `Normalized2DGeometry`, the thin
+//!   adapter over PVec's public curve model (`pvec-geometry`, with the numeric policy
+//!   under it). Pure Rust; both PVec crates come from crates.io at 0.1.0.
+//! - **`pvec-spline`** — gates `pvec::dwg_spline`, exact B-spline extraction from a
+//!   provider's `RawGeometry::Spline`, validated against PVec's numeric policy
+//!   (`pvec-numeric`). Needs no reader. Pure Rust; the PVec crate comes from crates.io.
+//! - **`pvec-raster`** — gates `raster_pvec::container`, which hands a raster pyramid's
+//!   tiles (untouched) and placement to PVec's writer and reads them back through its
+//!   reader (issue #1328). Pure Rust; the PVec facade (`pvec-facade`) comes from crates.io.
+//! - **`pvec-write`** — gates `pvec::writer`, the one funnel that writes normalized geometry into a
+//!   PVec artifact through the facade's `PvecWriter`, and `pvec::publish`, the atomic publish of
+//!   the artifact and its report (issue #1314). Pure Rust; the PVec facade (`pvec-facade`) comes from
+//!   crates.io.
+//! - **`pvec-convert`** — gates `pvec_convert`, the conversion API: a DWG, a view profile and
+//!   resource limits in, a published `.pvec` artifact and its conversion report out (issue
+//!   #1048). Joins `pvec-write` and `dwg-acadrust`; acadrust is the default provider.
+//! - **`pvec-raster-thumbnail`** — gates `pvec::thumbnail` and `PvecConversion::thumbnail`, which
+//!   draw the converted sheet as an 8-bit RGB PNG into `PvecConversionOutput::thumbnail` (issue
+//!   #1629). Joins `pvec-convert` and `svg`.
+//! - **`serde`** — adds public `Serialize` / `Deserialize` derives to the wire
+//!   and config types ([`PyramidPlan`], [`EngineConfig`], [`TileCoord`],
+//!   [`Layout`], and the rest) so an out-of-process caller can rebuild a job
+//!   from a JSON envelope. Adds no dependencies.
+//! - **`test-util`** — exposes the crate's test-only sink doubles to dependent
+//!   crates, chiefly the external `libviprs-tests` suite. Adds no
+//!   dependencies.
 
 pub mod analyze;
 pub mod arithmetic;
