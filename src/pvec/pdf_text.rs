@@ -92,6 +92,7 @@ pub(crate) struct TextTracker {
     limits: PdfVectorLimits,
     font_bytes: u64,
     pub(crate) runs: Vec<PdfTextRun>,
+    pub(crate) unrecovered: u32,
 }
 
 impl TextTracker {
@@ -104,6 +105,7 @@ impl TextTracker {
             limits: *limits,
             font_bytes: 0,
             runs: Vec::new(),
+            unrecovered: 0,
         }
     }
 
@@ -204,6 +206,7 @@ impl TextTracker {
             _ => pieces.extend(operands.first().and_then(strings).map(|b| (b, 0.0))),
         }
         let mut text = String::new();
+        let mut lost = false;
         let mut advance = 0.0;
         let vertical = font.vertical;
         let (fs, th) = (
@@ -219,7 +222,7 @@ impl TextTracker {
                     None if font.latin1 => {
                         text.extend(char::from_u32(code).filter(|c| !c.is_control()));
                     }
-                    None => {}
+                    None => lost = true,
                 }
                 let width = font.width(code);
                 let space = if font.code_bytes == 1 && code == 32 {
@@ -236,6 +239,9 @@ impl TextTracker {
         }
         let visible = render_mode == 0 || render_mode == 2;
         let text = text.trim().to_owned();
+        if visible && lost {
+            self.unrecovered = self.unrecovered.saturating_add(1);
+        }
         let trm = then(&self.tm, &ctm);
         if visible && !text.is_empty() && fs > 0.0 && advance.is_finite() {
             let start = apply(&trm, [0.0, self.params.rise]);

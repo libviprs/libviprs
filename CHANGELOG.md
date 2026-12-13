@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A PDF underlay page whose text can't be turned into characters now says so** (issue #1844). Text shown in a font with no usable character map (a composite font with no `ToUnicode`) used to drop out of the plot with no note. The page reader counts those runs in the new public field `PdfVectorPage::texts_not_recovered`, and the underlay says `underlay-content-not-drawn` for the page when it is above zero. `PdfVectorPage` is not `#[non_exhaustive]`, so a struct literal of it outside this crate no longer compiles (nothing in the workspace builds one). Tests in `tests/pvec_1844_left_out.rs`, which also pin the notes for soft-masked fills, glyph clips, mesh shadings and function shadings.
+
 - **`pvec::flatten::Flattened` has three new public fields, `distinct_blocks`, `prototype_leaves` and `max_depth`** (issue #1832, E3.3). They say how much the flattener expanded: the block definitions opened, the leaf entities of those definitions counted once, and the deepest nesting. `Flattened` is not `#[non_exhaustive]`, so a struct literal of it outside this crate no longer compiles (nothing in the workspace builds one, and the type is only ever returned). What a conversion writes does not change.
 
 - **The PVec crates come from crates.io at 0.1.0** (issue #1825, part of #1819). The nine crates libviprs builds against are published (libviprs/pvec#326) and pinned `=0.1.0`, the facade by its published name `pvec-facade`. Nothing they do changed: 0.1.0 is the code of the revision libviprs pinned before.

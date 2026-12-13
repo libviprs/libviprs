@@ -744,8 +744,10 @@ pub(super) fn draw(
             }
         }
     }
-    left_out |=
-        !page.shading_ops.is_empty() || page.shadings_not_sampled > 0 || page.tilings_not_read > 0;
+    left_out |= !page.shading_ops.is_empty()
+        || page.shadings_not_sampled > 0
+        || page.tilings_not_read > 0
+        || page.texts_not_recovered > 0;
     let mut runs: Vec<(u64, u64, Part)> = Vec::new();
     let (mut open_forms, mut next_form) = (Vec::new(), 0);
     for run in &page.texts {
