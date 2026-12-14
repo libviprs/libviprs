@@ -2180,3 +2180,4 @@ annotated   fs-detected  tests/rerun_failed_tests_1817.rs::issue_1817_the_miri_c
 annotated   fs-detected  tests/split_1826_acadsharp_companion.rs::issue_1826_the_changelog_says_it_breaks
 annotated   fs-detected  tests/split_1826_acadsharp_companion.rs::issue_1826_the_companion_carries_the_provider_and_is_never_published
 annotated   fs-detected  tests/package_size_1828.rs::issue_1828_the_package_fits_the_crates_io_limit_and_leaves_the_test_data_out
+annotated   fs-detected  tests/pvec_1902_streamed_residency.rs::the_streamed_peak_per_entity_is_inside_the_4m_target
