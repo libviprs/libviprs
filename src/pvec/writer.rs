@@ -1,9 +1,9 @@
-use pvec_container::identity::IdentityHeader;
+use pvec_container::identity::{IdMap, IdentityHeader};
 pub use pvec_facade::CapabilityId;
 use pvec_facade::components::Stream;
 use pvec_facade::unstable::Previous;
 use pvec_facade::{Bounds2, EntityId as PvecEntityId, Manifest, PvecError, PvecWriter};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -228,6 +228,35 @@ fn prepare<'a>(
                 refused.push((kept.remove(n).0, rule));
             }
             continue;
+        }
+        if let Some(k) = keyed
+            && spill.is_none()
+            && k.scheme == super::identity::SCHEME_DWG_HANDLE
+            && let Some((_, _, map)) = k.previous
+        {
+            let live: BTreeSet<&[u8]> = kept.iter().map(|(id, _)| k.keys[id].as_slice()).collect();
+            let previous = IdMap::decode(map).map_err(|_| WriteError::PreviousRevision)?;
+            let mut firsts = Vec::new();
+            for (key, _) in previous.iter() {
+                let Some(split) = key.len().checked_sub(4) else {
+                    continue;
+                };
+                if key[split..] == [0; 4] || live.contains(key) {
+                    continue;
+                }
+                let mut first = key.to_vec();
+                first[split..].copy_from_slice(&0u32.to_le_bytes());
+                if live.contains(first.as_slice()) {
+                    firsts.push((key, first));
+                }
+            }
+            if !firsts.is_empty() {
+                let links: Vec<(&[u8], &[u8])> = firsts
+                    .iter()
+                    .map(|(old, new)| (*old, new.as_slice()))
+                    .collect();
+                writer.successors(&links).map_err(WriteError::Pvec)?;
+            }
         }
         break (writer, bounds, curves.len() as u64);
     };

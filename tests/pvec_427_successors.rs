@@ -32,10 +32,9 @@ fn stub(handle: u64, part: u32) -> ProvenanceStub {
     }
 }
 
-fn compile(
-    entities: &[(u64, u32)],
-    previous: Option<(&[u8], &[u8])>,
-) -> (Vec<u8>, Vec<u8>, BTreeMap<(u64, u32), Vec<u8>>) {
+type Compiled = (Vec<u8>, Vec<u8>, BTreeMap<(u64, u32), Vec<u8>>);
+
+fn compile(entities: &[(u64, u32)], previous: Option<(&[u8], &[u8])>) -> Compiled {
     let parts: Vec<(u64, u32)> = entities
         .iter()
         .flat_map(|(h, n)| (0..*n).map(move |p| (*h, p)))
