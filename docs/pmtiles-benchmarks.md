@@ -887,6 +887,19 @@ cannot quietly start paying for it again. The run:
 
 That row is the sink with a plain writer, which keeps the encoded tiles until `finish` and builds the artifact in memory: the working set plus about two artifacts, 560 MiB against a 512 MiB budget. With a writer opened with `with_spill` (pvec#235) the sink streams the artifact into its staging file through the writer's `finish_to` and never builds it in a `Vec` (issue #1850). On the same sheet the engine phase peaks at the PMTiles sink's 360 MiB, and finishing adds 65 MiB on top of what was live, against the 106 MiB artifact; that 65 MiB is bounded by the writer's 64 MiB raster chunk and does not grow with the artifact. `tests/pvec_1850_flat_peak.rs` pins it (arm64, one run in a container on the MacBook, `LIBVIPRS_1331_SCAN=a0`). The x86_64 run is a measurement for the benchmark queue and is not recorded here yet.
 
+### Raster sink generation on arm64 (mercury, #1849)
+
+The arm64 half of the storage row, taken with the `pvec-sink` runner of libviprs-bench (`--profile full`) in the `libviprs-bench:pvec-arm64` image on mercury (aarch64, container at 5 cpus and 10 GB, queue job `libviprs-rl-1849-pvec-arm64`, libviprs 0.6.1 built from the pins of the x86_64 row, 428eaab5 and libviprs-bench 8d1c4e45). One cell, the A0 scan at 18720x13240 Gray8, seven fresh-process repetitions per backend, median of the wall time. The host carried one other build container (load 2.3 to 2.6 per the harness), so the wall rows are marked low confidence (cov 0.17 to 0.19; the first two repetitions of each backend ran about 40% slower than the rest, the minimum is in the table as well); the peak columns are high confidence.
+
+| backend | wall median (s) | wall min (s) | peak RSS (bytes) | heap peak (bytes) | output (bytes) |
+|---|---|---|---|---|---|
+| pvec | 14.79 | 14.22 | 760,528,896 | 587,611,589 | 111,570,160 |
+| pmtiles | 14.98 | 14.58 | 649,531,392 | 378,279,392 | 109,605,291 |
+| gdal-cog | 4.95 | 4.71 | 424,644,608 | not reported | 5,674,192 |
+| libvips-zip | 2.26 | 2.10 | 358,088,704 | not reported | 3,785,992 |
+
+The PVec sink takes as long as the PMTiles one and peaks about 111 MB (17%) higher in RSS and 209 MB higher in heap on this cell. The document is not archived: the runner could not read the commit of either tree inside the image (linked worktrees without their `.git` directories), so it refused to archive it. The cross_version report and the regenerated charts from this row are still open.
+
 Size the memory for a PVec run as the PMTiles run's plus one writer chunk when the writer spills, and plus two artifacts when it does not.
 
 Decision (#1850): `PvecSink::new` takes the caller's `PvecWriter` and does not open one, so the sink cannot make a writer spill and I did not change that. A caller that converts a sheet the size of the A0 scan opens the writer with `with_spill` on a root it owns (the sink empties it on every exit path); a caller with small artifacts can keep the plain writer, whose cost is the two artifacts above. Forcing a spill root on every caller would add a directory to every call for artifacts that fit in memory, and the sink has no memory budget of its own to decide with.
