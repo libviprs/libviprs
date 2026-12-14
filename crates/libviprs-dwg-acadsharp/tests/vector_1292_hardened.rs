@@ -12,9 +12,9 @@
 //! `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1` makes that a failure.
 use std::io::Write;
 
+use libviprs_dwg_acadsharp::ProviderLimits;
 use libviprs::cad::{CadDecoder, CadError, CadSource};
 use libviprs_dwg_acadsharp::AcadSharpDecoder;
-use libviprs_dwg_acadsharp::ProviderLimits;
 
 /// A DWG version stamp followed by zeros, one byte past the hardened input cap.
 fn oversized_drawing(dir: &std::path::Path) -> std::path::PathBuf {

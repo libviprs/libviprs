@@ -60,9 +60,7 @@ fn manifest_complaints(manifest: &str) -> Vec<String> {
     }
     let doc: toml::Table = manifest.parse().unwrap();
     if doc["dependencies"].get("acadsharp-rs").is_some() {
-        out.push(
-            "libviprs depends on acadsharp-rs; it belongs to crates/libviprs-dwg-acadsharp".into(),
-        );
+        out.push("libviprs depends on acadsharp-rs; it belongs to crates/libviprs-dwg-acadsharp".into());
     }
     let enabling: Vec<&String> = doc["features"]
         .as_table()

@@ -9,8 +9,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use libviprs::cad::{CadDecoder, CadSource, CollectSink, DecodeReport};
 use libviprs_dwg_acadsharp::AcadSharpDecoder;
+use libviprs::cad::{CadDecoder, CadSource, CollectSink, DecodeReport};
 
 struct Row {
     fixture: String,

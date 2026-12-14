@@ -217,9 +217,9 @@ pub use primitive::{
     PrimitiveKind, Spline, Text, TextAnchor, Vector3, undecoded_escape,
 };
 pub use report::{DecodeReport, Diagnostic, DiagnosticCode, PrimitiveCounts, Severity};
+pub use text::{DisplayText, decode_escapes, display_text};
 #[cfg(feature = "dwg-acadrust")]
 pub(crate) use text::gdt_text;
-pub use text::{DisplayText, decode_escapes, display_text};
 
 use thiserror::Error;
 

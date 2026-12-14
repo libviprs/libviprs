@@ -3,11 +3,11 @@
 //!
 //! Needs the native acadsharp archive; without one it says so and returns,
 //! unless `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1` makes that a failure.
+use libviprs_dwg_acadsharp::AcadSharpDecoder;
 use libviprs::cad::{CadDecoder, CadSource};
 use libviprs::pmtiles::validate::{ValidationLimits, validate_bytes};
 use libviprs::vector::VectorArchive;
 use libviprs::vector::tiler::{TilerConfig, build_archive_from_view};
-use libviprs_dwg_acadsharp::AcadSharpDecoder;
 
 const SAMPLE: &[u8] = include_bytes!("../../../tests/fixtures/cad/sample_AC1018.dwg");
 

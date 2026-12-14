@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
 use libviprs::cad::{CadDecoder, CadSource, ViewKind};
 use libviprs::vector::tiler::{TilerConfig, build_archive_from_view};
-use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
 
 const FILE: &str = "VIPRS_L23_FILE";
 const MUTATIONS: u64 = 40;
@@ -213,8 +213,7 @@ fn the_pathological_deep_dimension_drawing_ends_inside_a_bound() {
         return;
     }
     let bytes = std::fs::read(
-        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join("tests/fixtures/cad/g13/g13_dimension_deep.dwg"),
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/cad/g13/g13_dimension_deep.dwg"),
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -238,8 +237,7 @@ fn the_provider_limits_actually_bite() {
         return;
     }
     let bytes = std::fs::read(
-        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join("tests/fixtures/cad/g13/g13_many_inserts.dwg"),
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/cad/g13/g13_many_inserts.dwg"),
     )
     .unwrap();
     let decode = |limits: ProviderLimits| {
