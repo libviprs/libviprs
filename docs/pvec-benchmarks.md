@@ -300,6 +300,17 @@ The spill strategy still does not move any of this: it peaks at the same 1,323 M
 
 **The original criteria were not met.** The ceilings were 1.5 GiB process peak RSS and 1.0 GiB tracked heap for 1,025,000 entities, and under 10% growth when the entities double. After the stack the tracked peak is 1,323 MiB (over 1.0 GiB), and doubling the entities still doubles it (+100.0%, 1,323 to 2,646 MiB). The peak RSS is 1,706 MiB on arm64 and 1,687 MiB on x64, over 1.5 GiB. Memory is linear in the entities because the provider's opened document (about 424 bytes an entity) and the report rows, which the public `ConversionReport::entities` returns, stay resident, and because the writer needs the whole drawing's bounds before its first push and re-reads every curve PVec refuses, so the geometry has to exist in full before the write. **The bounded-memory claim is withdrawn for the in-memory path.** The strategy decision above stands (libviprs ships the spill, it takes the artifact out of memory) but it does not bound the peak.
 
+### Streamed conversion at 4,000,000 entities (#1831)
+
+The memory row #1831 asks for, taken on mercury (aarch64-linux, Colima VM of 11.65 GiB) at epic-e 9ad1a55a, release build, `large_industrial` at scale 3.9 (3,997,500 entities, 76.9 MB of DWG). `bounded_memory_gen` wrote the drawing and `bounded_memory_child` converted it, one run each in a container limited to 4 cpus and 9 GiB (spill) or 10 GiB (direct), with `memory.events` read afterwards (oom 0 and oom_kill 0 for both). One other build container ran on the host, so the wall times are not benchmark numbers; the tracked peaks are allocation counts and do not depend on it.
+
+| variant | tracked peak | per entity | peak RSS | cgroup memory.peak | wall (s) | artifact (bytes) |
+|---|---|---|---|---|---|---|
+| direct, geometry held | 6,778,158,293 (6.31 GiB) | 1,696 | 8,279,199,744 | 8,286,949,376 | 96.5 | 89,258,208 |
+| spill 64 MiB, indexed (streamed) | 6,129,793,278 (5.71 GiB) | 1,533 | 7,664,398,336 | 8,074,592,256 | 221.4 | 109,880,848 |
+
+The streamed path holds 648,365,015 bytes (0.60 GiB) less than the direct one. The acceptance asks for at least the geometry's share, about 1.7 GiB, so it is **not met**: about 1.5 KB an entity is still resident (the provider's opened document, about 424 B, plus the flattened items, the report rows and the side data). The spill files peaked at 1.07 GB on disk in 47 files. The artifacts differ in size because the spill rows are indexed.
+
 ### The criterion, restated
 
 What I hold the conversion to instead, and what the bench now checks (`RSS_CEILING` and `TRACKED_CEILING` in `tests/pvec_bounded_memory_bench.rs`): converting `large_industrial` (1,025,000 entities) peaks at or below **1.4 GiB tracked heap and 1.75 GiB process RSS** (the largest of three runs on a quiet native host), the tracked cost is at most **1,450 bytes per entity**, and the per-entity figures at the 0.5, 1.0 and 2.0 scales agree **within 10%** (no superlinear term). Measured: 1,323 MiB (1.29 GiB) tracked and 1,706 MiB (1.67 GiB) RSS on arm64 and 1,687 MiB (1.65 GiB) on x64, 1,353 bytes an entity, and the three scales differ by 0.03% in tracked bytes an entity (3% in RSS bytes an entity). I did not have to move any of the numbers I set out to write. The RSS margin is thin, 5% on arm64 and 6% on x64.
