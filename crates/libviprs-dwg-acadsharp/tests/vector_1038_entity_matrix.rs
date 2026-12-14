@@ -1,16 +1,8 @@
-//! The supported-entity matrix is true (issue #1038).
-//!
-//! `docs/vector-entities.md` says what each kind of DWG entity becomes on the
-//! vector path and what is reported when it is not fully drawn. A table that
-//! nobody checks is how a "supported" claim outlives the code, so this test
-//! decodes every committed g13 drawing with the real native decoder and holds
-//! the table to it, both ways: a row that no longer matches fails, and so does
-//! a drawing with no row.
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use libviprs_dwg_acadsharp::AcadSharpDecoder;
 use libviprs::cad::{CadDecoder, CadSource, CollectSink, DecodeReport};
+use libviprs_dwg_acadsharp::AcadSharpDecoder;
 
 struct Row {
     fixture: String,
@@ -34,7 +26,7 @@ fn rows(doc: &str) -> Vec<Row> {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads files and loads a native library
+#[cfg_attr(miri, ignore)]
 fn the_entity_matrix_matches_what_the_decoder_does() {
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     let doc = std::fs::read_to_string(root.join("docs/vector-entities.md"))
@@ -88,7 +80,6 @@ fn the_entity_matrix_matches_what_the_decoder_does() {
         } else {
             kinds.into_iter().collect::<Vec<_>>().join(", ")
         };
-        // 101 is a reader notification and is on nearly every drawing.
         let codes: BTreeSet<u32> = report
             .diagnostics()
             .iter()
@@ -105,9 +96,8 @@ fn the_entity_matrix_matches_what_the_decoder_does() {
     }
 }
 
-/// Anything the matrix says is not drawn must be reported, never silent.
 #[test]
-#[cfg_attr(miri, ignore)] // reads a file
+#[cfg_attr(miri, ignore)]
 fn no_row_is_both_empty_and_unreported() {
     let doc = std::fs::read_to_string(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("docs/vector-entities.md"),
@@ -115,8 +105,6 @@ fn no_row_is_both_empty_and_unreported() {
     .expect("docs/vector-entities.md is the published matrix");
     for row in rows(&doc) {
         if row.drawn_as == "nothing" || row.drawn_as == "refused at open" {
-            // A drawing with a view that has nothing in it is the one honest
-            // exception, and it carries code 108 to say so.
             assert!(
                 !row.codes.is_empty() || row.fixture.contains("ac1009"),
                 "{} draws nothing and reports nothing",

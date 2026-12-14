@@ -1,9 +1,3 @@
-//! Text, blocks, dimensions and hatches of real DWGs through the ACadSharp provider (issue #1034).
-//!
-//! These were the native half of `tests/vector_1034_fidelity.rs` in libviprs and moved here with the
-//! provider (#1826). They open DWGs from `tests/fixtures/cad/g13/` of the repository, need the
-//! NativeAOT archive and skip without it, unless `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1`.
-
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -41,8 +35,8 @@ fn scratch(name: &str) -> std::path::PathBuf {
     d
 }
 
-use libviprs_dwg_acadsharp::AcadSharpDecoder;
 use libviprs::cad::{CadDecoder, CadSource, CollectSink};
+use libviprs_dwg_acadsharp::AcadSharpDecoder;
 
 fn decoder() -> Option<AcadSharpDecoder> {
     match AcadSharpDecoder::new() {
@@ -107,7 +101,7 @@ fn tiles_of(d: &AcadSharpDecoder, name: &str, max_zoom: u8) -> CollectTiles {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn text_and_mtext_are_visible_in_the_tiles() {
     let Some(d) = decoder() else { return };
     let out = tiles_of(&d, "g13_text", 12);
@@ -117,7 +111,7 @@ fn text_and_mtext_are_visible_in_the_tiles() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn a_very_long_string_is_one_label_not_a_crash() {
     let Some(d) = decoder() else { return };
     let (prims, _) = decode(&d, "g13_long_text");
@@ -133,16 +127,13 @@ fn a_very_long_string_is_one_label_not_a_crash() {
         "MEASURED g13_long_text: {len} chars, culled_text {}, text written {}",
         rep.culled_text, rep.text
     );
-    // The label is a few hundred times wider than it is tall, so it is
-    // small in a world sized to its width. It is drawn from the zoom its
-    // height reaches the minimum, and counted as culled below that.
     assert!(rep.text >= 1, "never drawn: {rep:?}");
     assert!(rep.culled_text >= 1, "and the lower zooms are counted");
     assert!(tile_texts(&out).iter().all(|t| t.1.chars().count() == len));
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn nested_blocks_are_visible() {
     let Some(d) = decoder() else { return };
     for name in [
@@ -164,17 +155,15 @@ fn nested_blocks_are_visible() {
             .count();
         assert!(expanded > 0, "{name}: nothing came from an expanded insert");
         assert!(report.is_complete(), "{name}");
-        // And it reaches the tiles.
         let mut out = CollectTiles::default();
         let (rep, _) =
-            tile_primitives(&prims, &TilerConfig::default().with_max_zoom(4), &mut out)
-                .unwrap();
+            tile_primitives(&prims, &TilerConfig::default().with_max_zoom(4), &mut out).unwrap();
         assert!(rep.points > 0 && rep.tiles > 0, "{name}");
     }
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn a_block_inserted_thirty_thousand_times_stays_inside_its_budgets() {
     let Some(d) = decoder() else { return };
     let (prims, report) = decode(&d, "g13_many_inserts");
@@ -195,7 +184,6 @@ fn a_block_inserted_thirty_thousand_times_stays_inside_its_budgets() {
     assert!(rep.largest_tile_bytes < cfg.max_tile_bytes);
     assert!(t.elapsed().as_secs() < 120);
 
-    // The memory bound for repeats is the primitive budget.
     let tight = TilerConfig {
         max_primitives: 5_000,
         ..cfg
@@ -207,7 +195,7 @@ fn a_block_inserted_thirty_thousand_times_stays_inside_its_budgets() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn dimensions_are_readable() {
     let Some(d) = decoder() else { return };
     let (prims, _) = decode(&d, "g13_dimension");
@@ -232,7 +220,6 @@ fn dimensions_are_readable() {
             .any(|(_, s, h)| s == "10" && (*h - 0.18).abs() < 1e-9),
         "{t:?}"
     );
-    // The extension and dimension lines are in the tiles with it.
     let lines: usize = out
         .tiles
         .values()
@@ -243,7 +230,7 @@ fn dimensions_are_readable() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn pathological_dimension_nesting_fails_bounded_and_says_so() {
     let Some(d) = decoder() else { return };
     let t = std::time::Instant::now();
@@ -267,7 +254,7 @@ fn pathological_dimension_nesting_fails_bounded_and_says_so() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn hatches_are_drawn_as_outlines_and_every_gap_is_reported() {
     let Some(d) = decoder() else { return };
     let (prims, report) = decode(&d, "g13_hatch");
@@ -279,8 +266,6 @@ fn hatches_are_drawn_as_outlines_and_every_gap_is_reported() {
         3
     );
     let c = codes(&report);
-    // Pattern-only hatch, a loop that is not a polygon, and a spline
-    // refused for a zero weight: all three said.
     for expected in [103, 104, 502] {
         assert!(c.contains(&expected), "{c:?}");
     }
@@ -297,7 +282,7 @@ fn hatches_are_drawn_as_outlines_and_every_gap_is_reported() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn entities_that_are_not_drawn_are_always_in_the_report() {
     let Some(d) = decoder() else { return };
     for name in [
@@ -334,7 +319,7 @@ fn entities_that_are_not_drawn_are_always_in_the_report() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn a_view_with_nothing_drawable_is_an_error_not_an_empty_archive() {
     let Some(d) = decoder() else { return };
     let r = convert(
@@ -347,7 +332,7 @@ fn a_view_with_nothing_drawable_is_an_error_not_an_empty_archive() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn layouts_are_not_converted_even_when_the_drawing_has_them() {
     let Some(d) = decoder() else { return };
     let r = convert(&d, "g13_text", 1, &TilerConfig::default().with_max_zoom(2));
@@ -358,7 +343,7 @@ fn layouts_are_not_converted_even_when_the_drawing_has_them() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn the_real_drawings_formatting_codes_are_read_and_counted() {
     let Some(d) = decoder() else { return };
     let bytes = include_bytes!("../../../tests/fixtures/cad/sample_AC1018.dwg");
@@ -373,7 +358,6 @@ fn the_real_drawings_formatting_codes_are_read_and_counted() {
     )
     .unwrap();
     let _ = std::fs::remove_dir_all(dir);
-    // `4'-0{\H1x;\S1#4;}"` and `\A1;7.0711` are in this drawing.
     assert!(
         rep.text_codes_ignored.get(&'H').copied().unwrap_or(0) >= 1,
         "{:?}",

@@ -1,11 +1,3 @@
-//! Issue #1395 (slice of #1079): acadrust is the default DWG provider, and the acadsharp-rs path is
-//! opt-in and documented as such. Rom's decision D2. Since #1826 opt-in means a crate of its own:
-//! libviprs does not name acadsharp-rs at all, `crates/libviprs-dwg-acadsharp` does.
-//!
-//! Static checks over `Cargo.toml`, `src/pvec` and `docs/pvec-providers.md`, so they run in every
-//! cell with no feature and no native library. `the_checks_fail_on_a_mutated_manifest` runs the same
-//! checks over a manifest that defaults to acadsharp-rs and requires them to complain.
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,7 +9,6 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The features reachable from `default`, and the `dep:` entries they switch on.
 fn default_closure(manifest: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     let doc: toml::Table = manifest.parse().expect("Cargo.toml parses");
     let features = doc["features"].as_table().expect("[features]");
@@ -47,8 +38,6 @@ fn default_closure(manifest: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     (seen, deps)
 }
 
-/// Every complaint about `manifest`, empty when acadrust is on by default and libviprs names no
-/// acadsharp-rs (#1826).
 fn manifest_complaints(manifest: &str) -> Vec<String> {
     let mut out = Vec::new();
     let (features, deps) = default_closure(manifest);
@@ -60,7 +49,9 @@ fn manifest_complaints(manifest: &str) -> Vec<String> {
     }
     let doc: toml::Table = manifest.parse().unwrap();
     if doc["dependencies"].get("acadsharp-rs").is_some() {
-        out.push("libviprs depends on acadsharp-rs; it belongs to crates/libviprs-dwg-acadsharp".into());
+        out.push(
+            "libviprs depends on acadsharp-rs; it belongs to crates/libviprs-dwg-acadsharp".into(),
+        );
     }
     let enabling: Vec<&String> = doc["features"]
         .as_table()
@@ -170,16 +161,6 @@ fn the_provider_page_says_acadrust_is_the_default_and_acadsharp_is_opt_in() {
         );
     }
 }
-
-// ---- no LibreDWG in the build (issue #1405, Rom's rule) ---------------------------------------
-//
-// libviprs has no LibreDWG dependency of any kind. Anything LibreDWG produced is committed as a
-// static file with provenance. SCOPE, explicitly: the places a build, a CI row or a script could
-// build or run it, which are the root `Cargo.toml`, every `build.rs`, everything under `tools/`
-// and `scripts/` and `.github/`, the `Makefile`, `run-tests.sh` and any `Dockerfile*`. Out of
-// scope on purpose, because they only name or store it: `docs/`, `src/` comments, `tests/` (the
-// label strings of `pvec_dual_oracle.rs`, this file) and the static pairs under
-// `tests/fixtures/pvec/pdf_loss/` with their `exporter.txt` provenance.
 
 const FORBIDDEN: [&str; 4] = ["libredwg", "dwg2svg", "dwg2pdf", "dwgread"];
 
