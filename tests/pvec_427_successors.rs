@@ -204,7 +204,7 @@ use libviprs::pvec_convert::PvecConversion;
 fn revision_two(spill: bool, previous: (&[u8], &[u8]), tag: &str) -> Vec<u8> {
     let mut doc = CadDocument::new();
     let mut line = Line::from_coords(0.0, 0.0, 0.0, 10.0, 0.0, 0.0);
-    line.common.handle = Handle::new(7);
+    line.common.handle = Handle::new(0x30);
     doc.add_entity(EntityType::Line(line)).unwrap();
     let dwg = DwgWriter::write_to_vec(&doc).unwrap();
     let dir = std::env::temp_dir().join(format!("libviprs-427-{tag}-{}", std::process::id()));
@@ -231,15 +231,15 @@ fn revision_two(spill: bool, previous: (&[u8], &[u8]), tag: &str) -> Vec<u8> {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_427_a_spilling_writer_makes_no_link_and_the_gone_part_answers_gone() {
-    let (bytes_1, map_1, keys) = compile(&[(7, 3)], None);
+    let (bytes_1, map_1, keys) = compile(&[(0x30, 3)], None);
     let kept_in_memory = revision_two(false, (&bytes_1, &map_1), "memory");
     assert!(matches!(
-        answer(&kept_in_memory, &map_1, &keys[&(7, 1)]),
+        answer(&kept_in_memory, &map_1, &keys[&(0x30, 1)]),
         Resolution::Successor(_)
     ));
     let spilled = revision_two(true, (&bytes_1, &map_1), "spill");
     assert!(matches!(
-        answer(&spilled, &map_1, &keys[&(7, 1)]),
+        answer(&spilled, &map_1, &keys[&(0x30, 1)]),
         Resolution::Gone
     ));
 }
