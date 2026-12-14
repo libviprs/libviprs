@@ -3724,14 +3724,17 @@ impl<'a> PvecConversion<'a> {
                 Some(_) if streamed.is_some() => {
                     streamed.expect("a streamed open was just checked")
                 }
-                Some(_) if identity.is_some() => Err(WriteError::IdentityNeedsMemory),
-                Some(spill) if config.leaves.is_some() && open_area.is_none() => open_streamed(
-                    &config,
-                    geometries.into_iter().map(Ok::<_, NormalizeError>),
-                    spill,
-                    &cancel,
-                    on_chunk,
-                ),
+                Some(spill)
+                    if config.leaves.is_some() && open_area.is_none() && identity.is_none() =>
+                {
+                    open_streamed(
+                        &config,
+                        geometries.into_iter().map(Ok::<_, NormalizeError>),
+                        spill,
+                        &cancel,
+                        on_chunk,
+                    )
+                }
                 _ => {
                     let opened = match &identity {
                         Some(previous) => open_geometry_keyed(
@@ -3746,6 +3749,7 @@ impl<'a> PvecConversion<'a> {
                                     .as_ref()
                                     .map(|(b, m)| (b.as_slice(), m.as_slice())),
                             },
+                            spill,
                             &cancel,
                             on_chunk,
                         ),
@@ -4023,9 +4027,18 @@ impl<'a> PvecConversion<'a> {
                             }
                             opened => opened?,
                         };
+                    let mut spilled_map = Vec::new();
                     let artifact = open
-                        .seal_into(&cancel, &mut on_chunk, out)
+                        .seal_into(
+                            &cancel,
+                            &mut on_chunk,
+                            out,
+                            identity.is_some().then_some(&mut spilled_map),
+                        )
                         .map_err(write_error)?;
+                    if identity.is_some() {
+                        *id_map.borrow_mut() = Some(spilled_map);
+                    }
                     tell(EngineEvent::ConversionSpoolSpilled {
                         bytes: artifact.length,
                     });

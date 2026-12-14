@@ -1188,7 +1188,7 @@ annotated   fs-detected  tests/pvec_e39_keys_pdf.rs::issue_1842_one_moved_path_r
 annotated   fs-detected  tests/pvec_e39_keys_pdf.rs::issue_1842_reordered_operators_and_a_renumbered_object_keep_every_id
 annotated   fs-detected  tests/pvec_e39_keys_pdf.rs::issue_1842_scheme_two_key_bytes_are_pinned
 annotated   fs-detected  tests/pvec_e39_keys_pdf.rs::issue_1842_shifting_every_coordinate_retires_every_id
-annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_a_conversion_that_spills_to_files_refuses_an_identity
+annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_a_conversion_that_spills_to_files_carries_the_identity
 annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_a_second_revision_stays_in_the_lineage_and_names_its_parent
 annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_an_erased_and_redrawn_entity_stays_retired_through_a_conversion
 annotated   fs-detected  tests/pvec_e39_lineage.rs::issue_1842_converting_a_drawing_twice_gives_identical_bytes_and_id_map

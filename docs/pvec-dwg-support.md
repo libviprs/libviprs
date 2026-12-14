@@ -123,7 +123,7 @@ The key of a DWG entity is scheme byte 1, the window flag and the viewport handl
 
 ### Conversions that carry ids
 
-`PvecConversion::identity(previous)` and `PdfConversion::identity(previous)` write the keys through `push_keyed` and return the id map in `id_map`. `previous` is the bytes of the parent artifact and its id map, or `None` for the first revision, whose lineage seed is the SHA-256 of the source file. The part number of a DWG key is the position of the entity among those that share the rest of the key, in id order. A conversion that spills to files refuses an identity (`WriteError::IdentityNeedsMemory`), because the pinned PVec writer refuses it as IDENT-08.
+`PvecConversion::identity(previous)` and `PdfConversion::identity(previous)` write the keys through `push_keyed` and return the id map in `id_map`. `previous` is the bytes of the parent artifact and its id map, or `None` for the first revision, whose lineage seed is the SHA-256 of the source file. The part number of a DWG key is the position of the entity among those that share the rest of the key, in id order. A conversion that spills to files carries the identity too: the keys are joined with the previous map in files by the PVec writer, and a spilled identity conversion does not take the streamed-leaves path, which stays off for an identity.
 
 ### PDF keys (scheme 2)
 
