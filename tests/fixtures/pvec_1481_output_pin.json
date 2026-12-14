@@ -1,22 +1,22 @@
 {
   "block_heavy": {
     "artifact": "93c4536790e5eed4a05b8d34ccee5eb3f68f3c7fc0bd3bca046fa9d8bd2d370b",
-    "report": "1750ac093f11676134c0674c72b8e61a5b4e2bb72471844aa24b164a945fbe95"
+    "report": "07eebea2ca3641098fdc029bca40b11e98bbc0f02789112f369b7ddd5c5dd8c5"
   },
   "large_industrial": {
     "artifact": "491857171b2e9ff2d0168f2d64787a9036be99e89977a6d0c76201c236df103f",
-    "report": "ec4870158d06cec67b318720ca1d25389bc1eba0ff0768dc3bc927814394cdff"
+    "report": "a45b69e481b9bf16a06336b6c05c64eb1c2a58d80453465bd09b27874906b7a3"
   },
   "paper_space": {
     "artifact": "92fbe45bc933f784b0043e599e3dcee0d0c9bcc65f5c849d0e9bd161a216e616",
-    "report": "fac03fb6122316ffe54441508790e6a03c37e4cd3a29154a15d9db6eec7fbdec"
+    "report": "6c711e9a82849d5eecbc318f73d6c770d763fc77c13a6602f82cfd37febd44e6"
   },
   "simple": {
     "artifact": "7e23f89d5fbe4b73faed40a54cb29b8274c389434f027fcc75e2a8e6eda6a8b2",
-    "report": "d0d1f233b71774a9199ef7f0222c4fef25bbf0682d4c26518c6aca2946876e98"
+    "report": "0e02e52a4797ae9c5422228160073b5b7935b0e655693e4d25220392d58616c4"
   },
   "spline_heavy": {
     "artifact": "45f405710b4a278d57e044b2f6cc4c61c91bb294475ba005457e739b2fd7366a",
-    "report": "75a4cfe9da862cc53331a6543a96ff259ee51ad898f5e390cb10b9798190334d"
+    "report": "63a22b005b85207d6639fa64f5e7d4425da055215f8f8d8c13b534ea3974b012"
   }
 }
