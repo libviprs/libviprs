@@ -49,7 +49,9 @@ fn the_streamed_peak_per_entity_is_inside_the_4m_target() {
             v["peak"].as_u64().unwrap() / entities
         );
     }
-    let digest = blake3::hash(&std::fs::read(&dest).unwrap()).to_hex().to_string();
+    let digest = blake3::hash(&std::fs::read(&dest).unwrap())
+        .to_hex()
+        .to_string();
     println!("DIGEST {digest}");
     assert_eq!(digest, ARTIFACT_DIGEST, "the streamed artifact moved");
     let per_entity = figures["conversion_peak"].as_u64().unwrap() / entities;

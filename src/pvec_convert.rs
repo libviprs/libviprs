@@ -820,6 +820,8 @@ impl<'a> PvecConversion<'a> {
         if cancel.is_cancelled() {
             return Err(PvecConvertError::Cancelled);
         }
+        let mut decisions = Decisions::of_view(&view.included);
+        drop(view.included);
         let layouts = provider
             .layouts()
             .map_err(|e| PvecConvertError::View(e.into()))?;
@@ -1307,28 +1309,28 @@ impl<'a> PvecConversion<'a> {
             }));
         }
 
-        let mut kept: BTreeMap<(Option<u64>, String, String), String> = view
-            .included
+        let inherited: Vec<(LeafKey, u32, LeafPaint)> = shape_inherits
             .iter()
-            .map(|e| (leaf_key(e), e.effective_layer.clone()))
+            .filter_map(|(new, host)| decisions.row(host).map(|r| (new.clone(), r.layer, r.paint)))
             .collect();
-        let mut paints: BTreeMap<(Option<u64>, String, String), LeafPaint> = view
-            .included
+        for (new, layer, paint) in inherited {
+            decisions.push(&new, layer, paint);
+        }
+        decisions.rows.sort_by_key(Row::key);
+        let coloured: Vec<(LeafKey, u32, LeafPaint)> = underlay_colours
             .iter()
-            .map(|v| (leaf_key(v), v.paint))
+            .map(|(new, _, colour)| {
+                (
+                    new.clone(),
+                    decisions.row(new).map_or(NOT_KEPT, |r| r.layer),
+                    LeafPaint::Colour(*colour),
+                )
+            })
             .collect();
-        drop(view.included);
-        for (new, host) in &shape_inherits {
-            if let Some(layer) = kept.get(host).cloned() {
-                kept.insert(new.clone(), layer);
-            }
-            if let Some(paint) = paints.get(host).copied() {
-                paints.insert(new.clone(), paint);
-            }
+        for (new, layer, paint) in coloured {
+            decisions.push(&new, layer, paint);
         }
-        for (new, _, colour) in &underlay_colours {
-            paints.insert(new.clone(), LeafPaint::Colour(*colour));
-        }
+        decisions.rows.sort_by_key(Row::key);
         let dimensions_expanded: u64 = view
             .expanded_classes
             .iter()
@@ -1352,23 +1354,13 @@ impl<'a> PvecConversion<'a> {
             let p = &f.entity.provenance;
             let replaced = matches!(f.entity.geometry, RawGeometry::Unmapped { .. })
                 && leader_lines.contains(&flat_key(f));
-            if !replaced
-                && kept.contains_key(&(
-                    p.handle.map(|h| h.get()),
-                    p.block_path.to_string(),
-                    p.class_name.clone(),
-                ))
-            {
+            if !replaced && decisions.kept(&leaf_key_of(p)) {
                 items.push(Item::Leaf(f));
             }
         }
         for u in &flat.unplaced {
             let p = &u.entity.provenance;
-            if kept.contains_key(&(
-                p.handle.map(|h| h.get()),
-                p.block_path.to_string(),
-                p.class_name.clone(),
-            )) {
+            if decisions.kept(&leaf_key_of(p)) {
                 items.push(Item::Unplaced(u));
             }
         }
@@ -1491,8 +1483,9 @@ impl<'a> PvecConversion<'a> {
         }
         let model_layer = |k: &LeafKey| pass.as_ref().and_then(|p| p.layer_of(k));
         let paint_of = |k: &LeafKey| {
-            paints
-                .get(k)
+            decisions
+                .row(k)
+                .map(|r| &r.paint)
                 .or_else(|| pass.as_ref().and_then(|p| p.paint_of(k)))
         };
         let paint_for = |p: &ProvenanceStub, s: &EntityStyle| -> Option<LeafPaint> {
@@ -3198,8 +3191,8 @@ impl<'a> PvecConversion<'a> {
                                 layer: match item {
                                     Item::Leaf(f) => {
                                         let key = flat_key(f);
-                                        kept.get(&key)
-                                            .map(String::as_str)
+                                        decisions
+                                            .layer_name(&key)
                                             .or_else(|| model_layer(&key))
                                             .map(str::to_owned)
                                     }
@@ -3460,6 +3453,7 @@ impl<'a> PvecConversion<'a> {
             geometries: consumed.geometries,
             opened: consumed.opened,
             stored: consumed.stored,
+            classes: consumed.classes,
             rows: consumed.rows,
             tally: consumed.tally,
             encountered,
@@ -3512,6 +3506,7 @@ impl<'a> PvecConversion<'a> {
             mut geometries,
             opened: streamed,
             stored,
+            classes,
             mut rows,
             mut tally,
             encountered,
@@ -3619,11 +3614,11 @@ impl<'a> PvecConversion<'a> {
                     found: Option<RegionsSummary>|
          -> Result<(ConversionReport, FidelityReport), PvecConvertError> {
             for (id, rule) in refused {
-                let from = &stored
+                let from = &classes[stored
                     .iter()
                     .find(|(s, _)| s == id)
                     .expect("a refused entity was written from a stored classification")
-                    .1;
+                    .1 as usize];
                 let to = Classification::refused(ReasonCode::PvecCannotStore, from.source_class());
                 tally.reclassify(from, &to);
                 rows.refuse(*id, &to, format!("PVec's writer refused it ({rule})"));
@@ -4122,7 +4117,8 @@ struct Classified {
     keys: Vec<(EntityId, EntityKey)>,
     geometries: Vec<(EntityId, Normalized2DGeometry)>,
     opened: Option<Result<OpenArtifact, WriteError>>,
-    stored: Vec<(EntityId, Classification)>,
+    stored: Vec<(EntityId, u32)>,
+    classes: Vec<Classification>,
     rows: ReportBuilder,
     tally: Tally,
     encountered: u64,
@@ -4455,7 +4451,8 @@ struct Consumed {
     rows: ReportBuilder,
     geometries: Vec<(EntityId, Normalized2DGeometry)>,
     opened: Option<Result<OpenArtifact, WriteError>>,
-    stored: Vec<(EntityId, Classification)>,
+    stored: Vec<(EntityId, u32)>,
+    classes: Vec<Classification>,
     diagnostics: Vec<Diagnostic>,
     sides: Vec<(EntityId, Side)>,
     keys: Vec<(EntityId, EntityKey)>,
@@ -4479,6 +4476,7 @@ fn consume(
         geometries: Vec::new(),
         opened: None,
         stored: Vec::new(),
+        classes: Vec::new(),
         diagnostics: Vec::new(),
         sides: Vec::new(),
         keys: Vec::new(),
@@ -4524,7 +4522,15 @@ fn consume(
             out.keys.push((id, key));
         }
         if done.geometry.geometry().is_some() {
-            out.stored.push((id, done.classification));
+            let class = match out.classes.iter().position(|c| *c == done.classification) {
+                Some(at) => at,
+                None => {
+                    out.classes.push(done.classification);
+                    out.classes.len() - 1
+                }
+            };
+            out.stored
+                .push((id, u32::try_from(class).unwrap_or(u32::MAX)));
         }
         if received.is_multiple_of(BATCH as u64)
             && let Some(o) = observer
@@ -5107,7 +5113,63 @@ struct Decisions {
     walks: HashMap<String, u32>,
 }
 
+const NOT_KEPT: u32 = u32::MAX;
+
 impl Decisions {
+    fn of_view(included: &[ViewedEntity]) -> Self {
+        let mut decisions = Self {
+            rows: Vec::with_capacity(included.len()),
+            names: Vec::new(),
+            named: HashMap::new(),
+            walks: HashMap::new(),
+        };
+        for e in included {
+            let p = &e.entity.provenance;
+            let walk = p.block_path.to_string();
+            let next = u32::try_from(decisions.walks.len()).unwrap_or(u32::MAX);
+            let path = *decisions.walks.entry(walk).or_insert(next);
+            let (class, layer) = (
+                decisions.name(&p.class_name),
+                decisions.name(&e.effective_layer),
+            );
+            decisions.rows.push(Row {
+                has_handle: p.handle.is_some(),
+                handle: p.handle.map_or(0, |h| h.get()),
+                path,
+                class,
+                layer,
+                paint: e.paint,
+            });
+        }
+        decisions.rows.sort_by_key(Row::key);
+        decisions.rows.shrink_to_fit();
+        decisions
+    }
+
+    fn push(&mut self, key: &LeafKey, layer: u32, paint: LeafPaint) {
+        let next = u32::try_from(self.walks.len()).unwrap_or(u32::MAX);
+        let path = *self.walks.entry(key.1.clone()).or_insert(next);
+        let class = self.name(&key.2);
+        self.rows.push(Row {
+            has_handle: key.0.is_some(),
+            handle: key.0.unwrap_or(0),
+            path,
+            class,
+            layer,
+            paint,
+        });
+    }
+
+    fn kept(&self, key: &LeafKey) -> bool {
+        self.row(key).is_some_and(|r| r.layer != NOT_KEPT)
+    }
+
+    fn layer_name(&self, key: &LeafKey) -> Option<&str> {
+        self.row(key)
+            .filter(|r| r.layer != NOT_KEPT)
+            .map(|r| self.names[r.layer as usize].as_str())
+    }
+
     fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.named.get(s) {
             return i;
@@ -5205,34 +5267,9 @@ impl ModelPass {
         let view = key
             .apply(provider)
             .map_err(|e| refused(PvecConvertError::View(e)))?;
-        let mut decisions = Decisions {
-            rows: Vec::with_capacity(view.included.len()),
-            names: Vec::new(),
-            named: HashMap::new(),
-            walks: HashMap::new(),
-        };
-        for e in &view.included {
-            let p = &e.entity.provenance;
-            let walk = p.block_path.to_string();
-            let next = u32::try_from(decisions.walks.len()).unwrap_or(u32::MAX);
-            let path = *decisions.walks.entry(walk).or_insert(next);
-            let (class, layer) = (
-                decisions.name(&p.class_name),
-                decisions.name(&e.effective_layer),
-            );
-            decisions.rows.push(Row {
-                has_handle: p.handle.is_some(),
-                handle: p.handle.map_or(0, |h| h.get()),
-                path,
-                class,
-                layer,
-                paint: e.paint,
-            });
-        }
+        let mut decisions = Decisions::of_view(&view.included);
         let excluded = view.excluded;
         drop(view.included);
-        decisions.rows.sort_by_key(Row::key);
-        decisions.rows.shrink_to_fit();
 
         let mut bounds = FlattenBounds::from_profile(view_profile);
         bounds.limits.max_allocation_bytes = key.limits.max_allocation_bytes;
@@ -5772,10 +5809,6 @@ type LeafKey = (Option<u64>, String, String);
 
 fn flat_key(f: &FlatEntity) -> LeafKey {
     leaf_key_of(&f.entity.provenance)
-}
-
-fn leaf_key(v: &ViewedEntity) -> (Option<u64>, String, String) {
-    leaf_key_of(&v.entity.provenance)
 }
 
 fn leaf_key_of(p: &ProvenanceStub) -> (Option<u64>, String, String) {

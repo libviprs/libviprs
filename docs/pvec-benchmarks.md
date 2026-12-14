@@ -311,6 +311,25 @@ The memory row #1831 asks for, taken on mercury (aarch64-linux, Colima VM of 11.
 
 The streamed path holds 648,365,015 bytes (0.60 GiB) less than the direct one. The acceptance asks for at least the geometry's share, about 1.7 GiB, so it is **not met**: about 1.5 KB an entity is still resident (the provider's opened document, about 424 B, plus the flattened items, the report rows and the side data). The spill files peaked at 1.07 GB on disk in 47 files. The artifacts differ in size because the spill rows are indexed.
 
+### Where the streamed peak sits, and what I took out (#1902)
+
+I split the streamed path's tracked heap by stage with `tests/pvec_1902_streamed_residency.rs` (`pvec_stages::measure_with`, the spill and indexed leaves of the 4M row), `large_industrial` at scale 0.05 (51,250 entities), release build, mercury aarch64, bytes an entity. Tracked heap is the same on both architectures to 0.01% and linear in the entities, so this is the shape of the 4M row, not the 4M row itself. The 4M row is a queue turn and is still owed (command at the end).
+
+| stage | held before | peak before | held after | peak after |
+|---|---|---|---|---|
+| open (the provider's document) | 432 | 519 | 432 | 519 |
+| view (cumulative, pass A) | 905 | 906 | 905 | 906 |
+| flatten (cumulative, pass A) | 1,414 | 1,414 | 1,414 | 1,414 |
+| classify (up to the first chunk) | 1,204 | 1,680 | 1,045 | 1,048 |
+| write (to the artifact written) | 801 | 1,597 | 565 | 1,206 |
+| report | 791 | 957 | 674 | 786 |
+
+The view and flatten rows are pass A of the harness (both kept alive on purpose) and are not the conversion. The conversion's own peak is the largest of classify, write and report: 1,680 B an entity before, 1,206 after, against 1,238 B an entity for 4.61 GiB at 3,997,500 entities. The streamed artifact is byte-identical (blake3 6b445883...1e554 before and after).
+
+What held the 1,680 was three things behind the writer. The view outcome's included list (about 470 B an entity) was alive while the model space was flattened, so the two overlapped. The two BTreeMaps keyed by (handle, path, class) strings (`kept` and `paints`, about 250 B an entity) are now the interned, sorted rows the viewport model pass already used (`Decisions`), built straight after the view and before the flatten. The report rows (about 210 B an entity as `EntityRow`) are held interned in `ReportBuilder` and become `EntityRow` only when the report closes, so `ConversionReport::entities` is unchanged. The stored classification per written entity (about 90 B) is an index into the few distinct classifications.
+
+The 4M row, to be queued by hand: `large_industrial` at scale 3.9, `bounded_memory_gen` then `bounded_memory_child` with `LIBVIPRS_BM_BUDGET=67108864`, memory-limited container, `memory.events` read afterwards, as in the table above. Expected from the per-entity figure: about 4.5 GiB tracked.
+
 ### The criterion, restated
 
 What I hold the conversion to instead, and what the bench now checks (`RSS_CEILING` and `TRACKED_CEILING` in `tests/pvec_bounded_memory_bench.rs`): converting `large_industrial` (1,025,000 entities) peaks at or below **1.4 GiB tracked heap and 1.75 GiB process RSS** (the largest of three runs on a quiet native host), the tracked cost is at most **1,450 bytes per entity**, and the per-entity figures at the 0.5, 1.0 and 2.0 scales agree **within 10%** (no superlinear term). Measured: 1,323 MiB (1.29 GiB) tracked and 1,706 MiB (1.67 GiB) RSS on arm64 and 1,687 MiB (1.65 GiB) on x64, 1,353 bytes an entity, and the three scales differ by 0.03% in tracked bytes an entity (3% in RSS bytes an entity). I did not have to move any of the numbers I set out to write. The RSS margin is thin, 5% on arm64 and 6% on x64.
