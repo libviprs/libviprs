@@ -16,7 +16,7 @@ convention of `docs/pmtiles-benchmarks.md`: `#[ignore]`d harness tests run with 
   a row. If that never happens the run refuses and prints the loads it saw, and it checks again at
   the end and discards the run if the host got busy. A number taken under load is not reported.
 - Every row names its platform (`<arch>-<os>-<host>`, from `LIBVIPRS_BENCH_HOST`, which a run must
-  set). x86_64 rows come from a native x64 host (MARS, or the NAS) and never from a local emulation; arm64 rows come from mercury (native).
+  set). arm64 rows come from mercury (native). x86_64 rows are not taken: benchmarks run on mercury only, through the queue, mercury is arm64, and a local emulation is not a measurement. The x86_64 rows that exist are the older native MARS and NAS runs, kept as the record.
 - A row with a blank column is not published, the harness fails instead.
 
 ## Provider extraction (N8.2, #1433)
@@ -185,7 +185,7 @@ Things to read in the table:
 - **`spline_heavy` gets no index and no Tier 0.** Its spatial index and Tier 0 columns are zero. That is consistent with PVec's container rule that an advanced curve is never given a spatial cell (`docs/CONTAINER.md` in `libviprs/pvec`): a drawing of B-splines is one flat geometry stream. I measured the effect and did not change anything.
 - **`block_heavy` is 4.5 times its source.** A DWG stores a block once and PVec stores the flattened leaves, so a drawing that is mostly INSERTs grows. That is the cost of the visible flattened drawing (N1.4), not of the writer.
 - **Determinism holds** on every cell: two writes are byte identical.
-- **EPIC L.** The side by side now has a harness (`tests/pvec_1852_side_by_side.rs`, #1852): one synthetic cell is converted to a PVec artifact (`PvecConversion`) and to an EPIC L derivative (the DWG to PMTiles vector tiler on the acadrust decoder, model space, default `TilerConfig`, zoom 12), and the sizes are printed by the `sizes` test. The generation times are a separate `timing` test for the benchmark queue (three runs, the median) and are not in this file yet. Sizes, same cells (debug build on the NAS, amd64, nothing timed):
+- **EPIC L.** The side by side now has a harness (`tests/pvec_1852_side_by_side.rs`, #1852): one synthetic cell is converted to a PVec artifact (`PvecConversion`) and to an EPIC L derivative (the DWG to PMTiles vector tiler on the acadrust decoder, model space, default `TilerConfig`, zoom 12), and the sizes are printed by the `sizes` test. The generation times are a separate `timing` test for the benchmark queue (three runs, the median). Sizes, same cells (debug build on the NAS, amd64, nothing timed):
 
   | cell | PVec artifact bytes | PMTiles bytes | PMTiles tiles |
   |---|---|---|---|
@@ -193,6 +193,15 @@ Things to read in the table:
   | paper_space | 64,568 | 16,280,866 | 321,464 |
 
   The tiler default writes every zoom to 12 for these small synthetic drawings, so the derivative is about 460 and 250 times the PVec artifact. That is a property of the cells (a few thousand entities spread over a large extent) and of the default zoom, not a verdict: a drawing with real extent would tile far fewer levels. `LIBVIPRS_1852_CELLS` picks other cells. The verdict stays with N8.7.
+
+  Generation times, release build on mercury (aarch64, container at 4 cpus and 8 GB, one other build container on the host, load 2.3 to 4), three runs and the median, main at 8a166c6b:
+
+  | cell | PVec generation (s) | PMTiles derivative generation (s) |
+  |---|---|---|
+  | simple | 0.013 | 5.424 |
+  | paper_space | 0.018 | 7.320 |
+
+  The x86_64 re-run of these rows is not taken (reason under "Rules every row follows"); the N8.x tables already carry native x86_64 rows from before the benchmark rule, so the doc has a refresh missing, not a gap. It comes back when an amd64 host is put behind the bench queue. The spill re-read column is dropped: the facade exposes no re-read count and nothing consumes one. It comes back when PVec's writer reports the bytes its spill re-reads.
 
 ## Bounded-memory generation (N8.4, #1440)
 
