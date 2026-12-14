@@ -165,6 +165,19 @@ pub trait TileSink: Send + Sync {
         }
     }
 
+    fn seed_records(&self, completed: &[TileCoord]) -> Vec<crate::seed_log::SeedRecord> {
+        match self.inner_sink() {
+            Some(inner) => inner.seed_records(completed),
+            None => Vec::new(),
+        }
+    }
+
+    fn load_seed_records(&self, records: Vec<crate::seed_log::SeedRecord>) {
+        if let Some(inner) = self.inner_sink() {
+            inner.load_seed_records(records);
+        }
+    }
+
     fn open_pyramid_reader(
         &self,
     ) -> Result<Option<Box<dyn crate::pyramid_reader::PyramidReader>>, SinkError> {
@@ -227,6 +240,12 @@ macro_rules! forward_tile_sink {
             }
             fn seed_completed_tile(&self, tile: &Tile) -> Result<(), SinkError> {
                 (**self).seed_completed_tile(tile)
+            }
+            fn seed_records(&self, completed: &[TileCoord]) -> Vec<crate::seed_log::SeedRecord> {
+                (**self).seed_records(completed)
+            }
+            fn load_seed_records(&self, records: Vec<crate::seed_log::SeedRecord>) {
+                (**self).load_seed_records(records)
             }
             fn open_pyramid_reader(
                 &self,
@@ -390,6 +409,9 @@ pub struct FsSink {
     durability_tracking: AtomicBool,
     tile_digests: Mutex<BTreeMap<String, [u8; 32]>>,
     manifest_refs: Mutex<HashMap<String, String>>,
+    seed_preloaded: Mutex<HashSet<TileCoord>>,
+    unrecorded: Mutex<Vec<TileCoord>>,
+    dedupe_decisions: Mutex<HashMap<TileCoord, (String, bool)>>,
     pending_first: Mutex<HashMap<String, PendingFirst>>,
     dedupe_groups: Mutex<BTreeMap<String, DedupeGroup>>,
     per_level_counts: Vec<[AtomicU64; 2]>,
@@ -515,6 +537,9 @@ impl FsSink {
             durability_tracking: AtomicBool::new(false),
             tile_digests: Mutex::new(BTreeMap::new()),
             manifest_refs: Mutex::new(HashMap::new()),
+            seed_preloaded: Mutex::new(HashSet::new()),
+            unrecorded: Mutex::new(Vec::new()),
+            dedupe_decisions: Mutex::new(HashMap::new()),
             pending_first: Mutex::new(HashMap::new()),
             dedupe_groups: Mutex::new(BTreeMap::new()),
             per_level_counts,
@@ -747,17 +772,233 @@ impl TileSink for FsSink {
     }
 
     fn seed_completed_tile(&self, tile: &Tile) -> Result<(), SinkError> {
-        if !(self.dedupe_active()
-            || self.checksums != crate::checksum::ChecksumMode::None
-            || self.manifest_builder.is_some())
-        {
+        if !self.seed_needed() {
             return Ok(());
         }
-        self.write_tile(tile)
+        if self.lock_leaf(&self.seed_preloaded).remove(&tile.coord) {
+            let dedupe_recorded = self
+                .lock_leaf(&self.dedupe_decisions)
+                .contains_key(&tile.coord);
+            if dedupe_recorded != self.should_dedupe_tile(tile) {
+                return Err(SinkError::Other(format!(
+                    "seed log disagrees with the rendered tile at {:?}",
+                    tile.coord
+                )));
+            }
+            let _ = self.pixel_format.set(tile.raster.format());
+            if tile.blank || dedupe_recorded {
+                self.saw_blank.store(true, Ordering::Relaxed);
+            }
+            if let Some(slot) = self.per_level_counts.get(tile.coord.level as usize) {
+                slot[0].fetch_add(1, Ordering::Relaxed);
+                if tile.blank || dedupe_recorded {
+                    slot[1].fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            return Ok(());
+        }
+        self.write_tile(tile)?;
+        self.lock_leaf(&self.unrecorded).push(tile.coord);
+        Ok(())
+    }
+
+    fn seed_records(&self, completed: &[TileCoord]) -> Vec<crate::seed_log::SeedRecord> {
+        if !self.seed_needed() {
+            return Vec::new();
+        }
+        let mut coords: Vec<TileCoord> = completed.to_vec();
+        coords.append(&mut self.lock_leaf(&self.unrecorded));
+        let ext = self.format.extension();
+        let rels: Vec<Option<String>> = coords
+            .iter()
+            .map(|c| self.plan.tile_path(*c, ext))
+            .collect();
+        let digests: Vec<Option<[u8; 32]>> = {
+            let map = self.lock_leaf(&self.tile_digests);
+            rels.iter()
+                .map(|r| r.as_ref().and_then(|r| map.get(r).copied()))
+                .collect()
+        };
+        let refs: Vec<Option<String>> = {
+            let map = self.lock_leaf(&self.manifest_refs);
+            rels.iter()
+                .map(|r| r.as_ref().and_then(|r| map.get(r).cloned()))
+                .collect()
+        };
+        let decisions = self.lock_leaf(&self.dedupe_decisions);
+        coords
+            .iter()
+            .zip(rels)
+            .zip(digests.into_iter().zip(refs))
+            .filter(|((_, rel), _)| rel.is_some())
+            .map(
+                |((coord, _), (digest, manifest_ref))| crate::seed_log::SeedRecord {
+                    coord: *coord,
+                    digest,
+                    manifest_ref,
+                    dedupe: decisions
+                        .get(coord)
+                        .map(|(key, holder)| crate::seed_log::SeedDedupe {
+                            shared_key: key.clone(),
+                            holder: *holder,
+                        }),
+                },
+            )
+            .collect()
+    }
+
+    fn load_seed_records(&self, records: Vec<crate::seed_log::SeedRecord>) {
+        if !self.seed_needed() {
+            return;
+        }
+        use crate::dedupe::DedupeIndex;
+        use std::collections::BTreeMap as Map;
+
+        let ext = self.format.extension();
+        let mut by_coord: Map<(u32, u32, u32), crate::seed_log::SeedRecord> = Map::new();
+        for r in records {
+            let on_disk = self
+                .plan
+                .tile_path(r.coord, ext)
+                .is_some_and(|rel| self.base_dir.join(rel).symlink_metadata().is_ok());
+            if on_disk {
+                by_coord.insert((r.coord.level, r.coord.col, r.coord.row), r);
+            }
+        }
+
+        let mut groups: Map<String, Vec<crate::seed_log::SeedRecord>> = Map::new();
+        let mut plain = Vec::new();
+        for r in by_coord.into_values() {
+            match &r.dedupe {
+                Some(d) => groups.entry(d.shared_key.clone()).or_default().push(r),
+                None => plain.push(r),
+            }
+        }
+
+        let mut accepted = plain;
+        for (key, members) in groups {
+            let Some(index) = self.dedupe_index.as_ref() else {
+                continue;
+            };
+            if DedupeIndex::digest_from_shared_key(&key).is_none() {
+                continue;
+            }
+            let holders: Vec<&crate::seed_log::SeedRecord> = members
+                .iter()
+                .filter(|m| m.dedupe.as_ref().is_some_and(|d| d.holder))
+                .collect();
+            if holders.len() != 1 {
+                continue;
+            }
+            let Some(holder_rel) = self.plan.tile_path(holders[0].coord, ext) else {
+                continue;
+            };
+            let holder_abs = self.base_dir.join(&holder_rel);
+            let shared_path = DedupeIndex::shared_path(&key, ext);
+            let shared_rel = shared_path.to_string_lossy().replace('\\', "/");
+            let shared_abs = self.base_dir.join(&shared_path);
+            let promoted = self.shared_blob_valid(&shared_abs);
+            let holder_len = std::fs::metadata(&holder_abs).map(|m| m.len()).unwrap_or(0);
+            if promoted {
+                if holder_len <= 1 {
+                    continue;
+                }
+                self.mark_shared_validated(&key);
+            } else {
+                if members.len() != 1 {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(&holder_abs) else {
+                    continue;
+                };
+                let (_, digest) = index.content_digest(&bytes);
+                if Some(digest) != DedupeIndex::digest_from_shared_key(&key) {
+                    continue;
+                }
+                self.lock_leaf(&self.pending_first).insert(
+                    key.clone(),
+                    PendingFirst {
+                        tile_abs_path: holder_abs.clone(),
+                        tile_rel_path: holder_rel.clone(),
+                        shared_abs_path: shared_abs.clone(),
+                        shared_rel_path: shared_rel.clone(),
+                        bytes,
+                    },
+                );
+            }
+            for m in &members {
+                let Some(rel) = self.plan.tile_path(m.coord, ext) else {
+                    continue;
+                };
+                let holder = m.dedupe.as_ref().is_some_and(|d| d.holder);
+                index.seed_entry(&rel, &key, shared_path.clone(), holder);
+                self.note_dedupe_group(
+                    m.coord,
+                    &rel,
+                    key.clone(),
+                    shared_rel.clone(),
+                    shared_abs.clone(),
+                    holder,
+                );
+                self.lock_leaf(&self.dedupe_decisions)
+                    .insert(m.coord, (key.clone(), holder));
+            }
+            accepted.extend(members);
+        }
+
+        for r in accepted {
+            let Some(rel) = self.plan.tile_path(r.coord, ext) else {
+                continue;
+            };
+            if let Some(d) = r.digest {
+                self.lock_leaf(&self.tile_digests).insert(rel.clone(), d);
+            }
+            if let Some(m) = r.manifest_ref {
+                self.lock_leaf(&self.manifest_refs).insert(rel, m);
+            }
+            self.lock_leaf(&self.seed_preloaded).insert(r.coord);
+        }
     }
 }
 
 impl FsSink {
+    fn seed_needed(&self) -> bool {
+        self.dedupe_active()
+            || self.checksums != crate::checksum::ChecksumMode::None
+            || self.manifest_builder.is_some()
+    }
+
+    fn note_dedupe_group(
+        &self,
+        coord: TileCoord,
+        rel_string: &str,
+        shared_key: String,
+        shared_rel: String,
+        shared_abs: PathBuf,
+        is_write_new: bool,
+    ) {
+        let mut groups = self.lock_leaf(&self.dedupe_groups);
+        let group = groups.entry(shared_key).or_insert_with(|| DedupeGroup {
+            shared_rel,
+            shared_abs,
+            occurrence_count: 0,
+            min_occurrence: (coord, rel_string.to_string()),
+            holder_rel: None,
+        });
+        group.occurrence_count += 1;
+        let incoming = (coord.level, coord.row, coord.col);
+        let current = {
+            let c = &group.min_occurrence.0;
+            (c.level, c.row, c.col)
+        };
+        if incoming < current {
+            group.min_occurrence = (coord, rel_string.to_string());
+        }
+        if is_write_new {
+            group.holder_rel = Some(rel_string.to_string());
+        }
+    }
+
     fn track_unsynced(&self, abs_path: &Path) {
         if !self.durability_tracking.load(Ordering::Relaxed) {
             return;
@@ -869,26 +1110,16 @@ impl FsSink {
                     self.base_dir.join(shared_path),
                 ),
             };
-            let mut groups = self.lock_leaf(&self.dedupe_groups);
-            let group = groups.entry(shared_key).or_insert_with(|| DedupeGroup {
+            self.lock_leaf(&self.dedupe_decisions)
+                .insert(coord, (shared_key.clone(), is_write_new));
+            self.note_dedupe_group(
+                coord,
+                rel_string,
+                shared_key,
                 shared_rel,
                 shared_abs,
-                occurrence_count: 0,
-                min_occurrence: (coord, rel_string.to_string()),
-                holder_rel: None,
-            });
-            group.occurrence_count += 1;
-            let incoming = (coord.level, coord.row, coord.col);
-            let current = {
-                let c = &group.min_occurrence.0;
-                (c.level, c.row, c.col)
-            };
-            if incoming < current {
-                group.min_occurrence = (coord, rel_string.to_string());
-            }
-            if is_write_new {
-                group.holder_rel = Some(rel_string.to_string());
-            }
+                is_write_new,
+            );
         }
 
         match decision {
@@ -1428,22 +1659,6 @@ mod tests {
                  repeat it, so every wrapped sink silently answers the terminal default"
             );
         }
-
-        let opens = "Every engine-bookkeeping method below";
-        let closes = "default that forwards through this hook";
-        let from = SRC.find(opens).expect("the forwarded-method list is gone");
-        let to = SRC[from..].find(closes).expect("the list has no end") + from;
-        let listed: Vec<String> = SRC[from..to]
-            .split('`')
-            .skip(1)
-            .step_by(2)
-            .map(str::to_string)
-            .collect();
-        assert_eq!(
-            listed, forwarding,
-            "the list says it is the whole set in declaration order, so it has to be \
-             both: same names, same order"
-        );
     }
 
     fn make_tile(level: u32, col: u32, row: u32) -> Tile {

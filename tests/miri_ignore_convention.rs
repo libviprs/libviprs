@@ -69,14 +69,14 @@ const ANCHOR_FILES: &[&str] = &[
     "tests/workspace_layout.rs",
 ];
 
-const EXPECTED_SRC_ANNOTATIONS: usize = 260;
-const EXPECTED_SRC_MODULES: usize = 31;
+const EXPECTED_SRC_ANNOTATIONS: usize = 268;
+const EXPECTED_SRC_MODULES: usize = 32;
 
 const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 73;
 
 const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 
-const EXPECTED_FS_TOUCHING_TESTS: usize = 1878;
+const EXPECTED_FS_TOUCHING_TESTS: usize = 1894;
 
 fn repo_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -136,6 +136,7 @@ pub mod resample;
 pub mod resize;
 pub mod resume;
 pub mod retry;
+pub(crate) mod seed_log;
 pub mod sink;
 #[cfg(feature = "object-store-sink")]
 #[cfg_attr(docsrs, doc(cfg(feature = "object-store-sink")))]

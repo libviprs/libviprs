@@ -1,10 +1,63 @@
+src/encode_tiff.rs::decode_tiff_page_attaches_the_page_count	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::decode_tiff_page_bounds_the_file_read	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::decode_tiff_page_bounds_the_pixel_buffer	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::decode_tiff_page_rejects_a_page_past_the_end	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::decode_tiff_page_rejects_an_axis_over_the_coord_ceiling	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::decode_tiff_page_rejects_declared_geometry_over_the_pixel_ceiling	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::decode_tiff_page_zero_is_the_first_image	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::save_bigtiff_is_unsupported_stub	saves through the path API into a temp directory to check the typed refusal, which is the thing it checks
+src/encode_tiff.rs::save_tiff_ccitt_is_unsupported_stub	saves through the path API into a temp directory to check the typed refusal, which is the thing it checks
+src/encode_tiff.rs::save_tiff_deflate_round_trips_bit_exact	saves through the path API into a temp directory, which is the thing it checks
+src/encode_tiff.rs::save_tiff_gray16_deflate_round_trips_via_decode_tiff_page	saves through the path API into a temp directory, which is the thing it checks
+src/encode_tiff.rs::save_tiff_jp2k_is_unsupported_stub	saves through the path API into a temp directory to check the typed refusal, which is the thing it checks
+src/encode_tiff.rs::save_tiff_jpeg_is_unsupported_stub	saves through the path API into a temp directory to check the typed refusal, which is the thing it checks
+src/encode_tiff.rs::save_tiff_lzw_smaller_than_none	saves through the path API into a temp directory, which is the thing it checks
+src/encode_tiff.rs::save_tiff_multiband8_round_trips_bit_exact	saves through the path API into a temp directory, which is the thing it checks
+src/encode_tiff.rs::save_tiff_multiband_two_band_round_trips	saves through the path API into a temp directory, which is the thing it checks
+src/encode_tiff.rs::save_tiff_none_round_trips_bit_exact	saves through the path API into a temp directory, which is the thing it checks
+src/encode_tiff.rs::save_tiff_rgb8_deflate_round_trips_via_decode_tiff_page	saves through the path API into a temp directory, which is the thing it checks
+src/encode_tiff.rs::save_tiff_rgba16_deflate_round_trips_via_decode_tiff_page	saves through the path API into a temp directory, which is the thing it checks
+src/encode_tiff.rs::save_tiff_rgba16_lzw_round_trips_via_decode_tiff_page	saves through the path API into a temp directory, which is the thing it checks
+src/encode_tiff.rs::save_tiff_tiled_is_unsupported_stub	saves through the path API into a temp directory to check the typed refusal, which is the thing it checks
+src/encode_tiff.rs::the_default_entry_points_delegate_to_the_default_limits	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::the_page_ceiling_is_inclusive	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::tiff_page_count_and_decode_tiff_page_on_multipage	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
+src/encode_tiff.rs::tiff_page_count_stops_at_the_page_ceiling	writes a TIFF to a temp directory and reads it by path, because the path entry points (page count, page decode, file read bound) are what it checks
 src/exr.rs::the_fuzz_corpus_decodes_or_fails_exactly_as_named	walks the fuzz corpus directory on disk, which is the thing it checks
 src/fits.rs::the_embedded_corpus_lists_every_seed_file	compares the embedded corpus with the directory listing, so it reads the directory
 src/gif.rs::every_save_entry_point_writes_the_same_bytes	saves through the path API into a temp directory, which is the thing it checks
+src/imageio.rs::decode_file_sets_filename	saves and decodes through the path API in a temp directory, which is the thing it checks
+src/imageio.rs::save_error_lists_exactly_the_wired_extensions	saves and decodes through the path API in a temp directory, which is the thing it checks
+src/imageio.rs::save_jpeg_keeps_and_strips_metadata	saves and decodes through the path API in a temp directory, which is the thing it checks
+src/imageio.rs::save_jxl_round_trips_losslessly_and_carries_no_metadata_either_way	saves and decodes through the path API in a temp directory, which is the thing it checks
+src/imageio.rs::save_png_and_unknown_extension	saves and decodes through the path API in a temp directory, which is the thing it checks
+src/imageio.rs::save_v_and_stripped	saves and decodes through the path API in a temp directory, which is the thing it checks
+src/imageio.rs::save_webp_round_trips_losslessly_and_honours_strip	saves and decodes through the path API in a temp directory, which is the thing it checks
 src/jxl.rs::the_embedded_corpus_lists_every_seed_file	compares the embedded corpus with the directory listing, so it reads the directory
 src/jxl.rs::without_the_feature_every_entry_point_is_a_typed_refusal	saves through the path API into a temp directory, which is the thing it checks
 src/radiance.rs::save_radiance_writes_a_file_decode_radiance_reads_back	saves through the path API into a temp directory, which is the thing it checks
 src/radiance.rs::the_embedded_corpus_lists_every_seed_file	compares the embedded corpus with the directory listing, so it reads the directory
+src/source.rs::a_png_longer_than_the_svg_window_still_decodes_as_png	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::an_svg_is_probed_by_content_and_agrees_with_the_decode	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::both_entry_points_agree_on_every_container_in_the_route_table	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::both_entry_points_decode_an_svg_document	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::content_beats_extension_in_both_entry_points	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::decode_file_and_bytes_share_finalize_path	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::decode_file_bounds_the_whole_file_read	writes a file to a temp directory so the file-size bound and stat can be read, which is the thing it checks
+src/source.rs::decode_file_from_disk	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::decode_file_not_found	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::decode_file_sequential_matches_decode_file	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::decode_file_with_shrink_reduces_dimensions	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::fits_reaches_its_codec_from_both_entry_points	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::invalidate_drops_cache_entry	decodes by path in a temp directory because the cache is keyed on the path and file stamp, which is the thing it checks
+src/source.rs::path_identity_canonicalizes_lookup_and_invalidate	decodes by path in a temp directory because the cache is keyed on the path and file stamp, which is the thing it checks
+src/source.rs::public_cache_controls_bound_and_clear_global_cache	decodes by path in a temp directory because the cache is keyed on the path and file stamp, which is the thing it checks
+src/source.rs::radiance_reaches_its_codec_from_both_entry_points	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
+src/source.rs::revalidate_bypasses_and_refreshes_cache	decodes by path in a temp directory because the cache is keyed on the path and file stamp, which is the thing it checks
+src/source.rs::the_file_body_ceiling_is_inclusive	writes a file to a temp directory so the file-size bound and stat can be read, which is the thing it checks
+src/source.rs::the_file_body_ceiling_leaves_the_streaming_path_alone	writes a file to a temp directory so the file-size bound and stat can be read, which is the thing it checks
+src/source.rs::the_file_body_ceiling_refuses_a_source_that_outruns_its_stat	writes a file to a temp directory so the file-size bound and stat can be read, which is the thing it checks
+src/source.rs::the_probe_agrees_with_the_decode_on_every_container_it_reads	writes a file to a temp directory and decodes or probes it by path, which is the entry point under test
 tests/exr_ported_surface.rs::the_sniff_route_reaches_the_exr_codec_from_both_entry_points	writes a misnamed file to a temp directory and decodes it by path, which is the sniffing route under test
 tests/jxl_ported_surface.rs::encode_and_save_round_trip_exactly	saves through the path API into a temp directory, which is the thing it checks
 tests/jxl_ported_surface.rs::the_shared_dispatchers_carry_jxl	decodes and saves by path through the shared dispatchers in a temp directory
