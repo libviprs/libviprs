@@ -45,9 +45,22 @@ fn the_provenance_and_layer_rows_stay_inside_128_bytes_an_entity() {
         stroke_paint: false,
     };
     let mut over = Vec::new();
-    for (name, select) in [("provenance", provenance), ("all-streams", StreamSelection::ALL)] {
+    for (name, select, expected) in [
+        (
+            "provenance",
+            provenance,
+            "0feceb25598aa1852bfc3efd49b400803f34dbbdf4471d3066f55283fe851e9f",
+        ),
+        (
+            "all-streams",
+            StreamSelection::ALL,
+            "14f794440266c637dc08b026c32136a8fc598b628a09a1513f272044dd2de1ef",
+        ),
+    ] {
         let (tracked, _, bytes) = peak(&dwg, dir.path(), select);
         let grew = tracked.saturating_sub(base);
+        let digest = blake3::hash(&bytes).to_hex().to_string();
+        assert_eq!(digest, expected, "the {name} artifact moved");
         let budget = (base / 10).max(128 * entities);
         println!(
             "ROW {name} entities {entities} grew {grew} B ({} B an entity) budget {budget} B, artifact {} B, streams off {} B",

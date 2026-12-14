@@ -3298,9 +3298,9 @@ impl<'a> PvecConversion<'a> {
         if *hyperlinks {
             let base = provider.hyperlink_base();
             let mut written: BTreeMap<u64, Vec<EntityId>> = BTreeMap::new();
-            for (id, side) in &consumed.sides {
-                if let Some(h) = side.stub.handle {
-                    written.entry(h.get()).or_default().push(*id);
+            for (id, side) in &consumed.sides.rows {
+                if let Some(h) = side.handle() {
+                    written.entry(h).or_default().push(*id);
                 }
             }
             let mut capped = 0u64;
@@ -3544,7 +3544,7 @@ impl<'a> PvecConversion<'a> {
                     .unwrap_or(0),
             );
             geometries.push((id, line));
-            sides.push((
+            sides.push(
                 id,
                 Side {
                     stub: ProvenanceStub {
@@ -3559,7 +3559,7 @@ impl<'a> PvecConversion<'a> {
                     bad_style: false,
                     viewport: None,
                 },
-            ));
+            );
         }
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_width = self.thumbnail_width;
@@ -3785,14 +3785,21 @@ impl<'a> PvecConversion<'a> {
                 } else {
                     Vec::new()
                 };
-                let rows: Vec<ComponentSource<'_>> = sides
+                let owned: Vec<(ProvenanceStub, Option<LineStyleComponent>)> = sides
+                    .rows
                     .iter()
-                    .map(|(id, s)| ComponentSource {
+                    .map(|(id, s)| (sides.stub(s), sides.style_of(*id, s)))
+                    .collect();
+                let rows: Vec<ComponentSource<'_>> = sides
+                    .rows
+                    .iter()
+                    .zip(&owned)
+                    .map(|((id, s), (stub, style))| ComponentSource {
                         id: *id,
-                        stub: &s.stub,
-                        style: s.style.as_ref(),
-                        viewport: s.viewport,
-                        paint: s.paint,
+                        stub,
+                        style: style.as_ref(),
+                        viewport: s.viewport().map(crate::cad::ItemHandle::new),
+                        paint: s.paint(),
                     })
                     .collect();
                 let built = build_streams(select, &open.source_ids, &layers, &rows)
@@ -3800,6 +3807,7 @@ impl<'a> PvecConversion<'a> {
                 let kept: BTreeSet<EntityId> = open.source_ids.iter().copied().collect();
                 let kept_sides = || {
                     sides
+                        .rows
                         .iter()
                         .filter(|(id, _)| kept.contains(id))
                         .map(|(_, s)| s)
@@ -3807,12 +3815,14 @@ impl<'a> PvecConversion<'a> {
                 let mut made = ComponentsSummary {
                     streams: built.names.iter().map(|n| (*n).to_owned()).collect(),
                     dropped: BTreeMap::new(),
-                    colours_ignored: kept_sides().filter(|s| s.colour_ignored).count() as u64,
+                    colours_ignored: kept_sides()
+                        .filter(|s| s.flags & COLOUR_IGNORED != 0)
+                        .count() as u64,
                     annotations: annotation_counts.clone(),
                     texts: ask_texts && select.line_style,
                     fills: ask_fills && select.line_style,
                 };
-                let style_bad = kept_sides().filter(|s| s.bad_style).count() as u64;
+                let style_bad = kept_sides().filter(|s| s.flags & BAD_STYLE != 0).count() as u64;
                 for d in &built.dropped {
                     *made
                         .dropped
@@ -3890,8 +3900,9 @@ impl<'a> PvecConversion<'a> {
                 streams.extend(carried);
                 if let (Some(p), true) = (&paint, select.line_style) {
                     let visible: BTreeMap<EntityId, bool> = sides
+                        .rows
                         .iter()
-                        .map(|(id, s)| (*id, s.style.as_ref().is_none_or(|c| c.visible)))
+                        .map(|(id, s)| (*id, sides.visible(s)))
                         .collect();
                     let order = paint_order_stream(
                         &open.source_ids,
@@ -4126,7 +4137,7 @@ struct Classified {
     xrefs: XrefSummary,
     diagnostics: Vec<Diagnostic>,
     peak_queue_depth: u32,
-    sides: Vec<(EntityId, Side)>,
+    sides: SideTable,
     links: Vec<PendingLink>,
     walls: Vec<WallEdge>,
     wall_source: &'static str,
@@ -4258,6 +4269,136 @@ struct Place {
     margin: [f64; 4],
     size: [f64; 2],
     corner: [f64; 2],
+}
+
+#[derive(Default)]
+struct SideTable {
+    rows: Vec<(EntityId, SlimSide)>,
+    names: Vec<String>,
+    named: HashMap<String, u32>,
+    styles: Vec<LineStyleComponent>,
+}
+
+struct SlimSide {
+    handle: u64,
+    insert: u64,
+    viewport: u64,
+    paint: u32,
+    layer: u32,
+    style: u32,
+    flags: u8,
+}
+
+const NO_STYLE: u32 = u32::MAX;
+const HAS_HANDLE: u8 = 1;
+const HAS_INSERT: u8 = 2;
+const HAS_VIEWPORT: u8 = 4;
+const HAS_PAINT: u8 = 8;
+const COLOUR_IGNORED: u8 = 16;
+const BAD_STYLE: u8 = 32;
+
+impl SlimSide {
+    fn has(&self, flag: u8) -> Option<()> {
+        (self.flags & flag != 0).then_some(())
+    }
+
+    fn handle(&self) -> Option<u64> {
+        self.has(HAS_HANDLE).map(|()| self.handle)
+    }
+
+    fn insert(&self) -> Option<u64> {
+        self.has(HAS_INSERT).map(|()| self.insert)
+    }
+
+    fn viewport(&self) -> Option<u64> {
+        self.has(HAS_VIEWPORT).map(|()| self.viewport)
+    }
+
+    fn paint(&self) -> Option<u32> {
+        self.has(HAS_PAINT).map(|()| self.paint)
+    }
+}
+
+impl SideTable {
+    fn push(&mut self, id: EntityId, side: Side) {
+        let layer = match self.named.get(side.stub.layer.as_str()) {
+            Some(&i) => i,
+            None => {
+                let i = u32::try_from(self.names.len()).unwrap_or(u32::MAX);
+                self.names.push(side.stub.layer.clone());
+                self.named.insert(side.stub.layer.clone(), i);
+                i
+            }
+        };
+        let style = match &side.style {
+            None => NO_STYLE,
+            Some(s) => {
+                let at = self.styles.iter().position(|k| {
+                    k.width == s.width
+                        && k.dash == s.dash
+                        && k.visible == s.visible
+                        && k.name == s.name
+                });
+                let at = at.unwrap_or_else(|| {
+                    self.styles.push(s.clone());
+                    self.styles.len() - 1
+                });
+                u32::try_from(at).unwrap_or(NO_STYLE)
+            }
+        };
+        let handle = side.stub.handle.map(|h| h.get());
+        let insert = side
+            .stub
+            .block_path
+            .steps()
+            .first()
+            .map(|s| s.insert_handle.get());
+        let viewport = side.viewport.map(|h| h.get());
+        let flag = |on: bool, flag: u8| if on { flag } else { 0 };
+        self.rows.push((
+            id,
+            SlimSide {
+                handle: handle.unwrap_or(0),
+                insert: insert.unwrap_or(0),
+                viewport: viewport.unwrap_or(0),
+                paint: side.paint.unwrap_or(0),
+                layer,
+                style,
+                flags: flag(handle.is_some(), HAS_HANDLE)
+                    | flag(insert.is_some(), HAS_INSERT)
+                    | flag(viewport.is_some(), HAS_VIEWPORT)
+                    | flag(side.paint.is_some(), HAS_PAINT)
+                    | flag(side.colour_ignored, COLOUR_IGNORED)
+                    | flag(side.bad_style, BAD_STYLE),
+            },
+        ));
+    }
+
+    fn stub(&self, s: &SlimSide) -> ProvenanceStub {
+        ProvenanceStub {
+            handle: s.handle().map(crate::cad::ItemHandle::new),
+            class_name: String::new(),
+            block_path: s
+                .insert()
+                .map_or_else(crate::pvec::InstancePath::root, |h| {
+                    crate::pvec::InstancePath::root()
+                        .child(String::new(), crate::cad::ItemHandle::new(h))
+                }),
+            layer: self.names[s.layer as usize].clone(),
+        }
+    }
+
+    fn style_of(&self, id: EntityId, s: &SlimSide) -> Option<LineStyleComponent> {
+        self.styles.get(s.style as usize).map(|k| {
+            let mut k = k.clone();
+            k.entity = id;
+            k
+        })
+    }
+
+    fn visible(&self, s: &SlimSide) -> bool {
+        self.styles.get(s.style as usize).is_none_or(|k| k.visible)
+    }
 }
 
 struct Side {
@@ -4454,7 +4595,7 @@ struct Consumed {
     stored: Vec<(EntityId, u32)>,
     classes: Vec<Classification>,
     diagnostics: Vec<Diagnostic>,
-    sides: Vec<(EntityId, Side)>,
+    sides: SideTable,
     keys: Vec<(EntityId, EntityKey)>,
     peak: u32,
 }
@@ -4478,7 +4619,7 @@ fn consume(
         stored: Vec::new(),
         classes: Vec::new(),
         diagnostics: Vec::new(),
-        sides: Vec::new(),
+        sides: SideTable::default(),
         keys: Vec::new(),
         peak: 0,
     };
@@ -4516,7 +4657,7 @@ fn consume(
         row.viewport = viewport;
         out.rows.push(row);
         if let Some(side) = side {
-            out.sides.push((id, side));
+            out.sides.push(id, side);
         }
         if let Some(key) = key {
             out.keys.push((id, key));
