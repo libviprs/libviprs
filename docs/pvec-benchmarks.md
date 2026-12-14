@@ -313,7 +313,7 @@ The streamed path holds 648,365,015 bytes (0.60 GiB) less than the direct one. T
 
 ### Where the streamed peak sits, and what I took out (#1902)
 
-I split the streamed path's tracked heap by stage with `tests/pvec_1902_streamed_residency.rs` (`pvec_stages::measure_with`, the spill and indexed leaves of the 4M row), `large_industrial` at scale 0.05 (51,250 entities), release build, mercury aarch64, bytes an entity. Tracked heap is the same on both architectures to 0.01% and linear in the entities, so this is the shape of the 4M row, not the 4M row itself. The 4M row is a queue turn and is still owed (command at the end).
+I split the streamed path's tracked heap by stage with `tests/pvec_1902_streamed_residency.rs` (`pvec_stages::measure_with`, the spill and indexed leaves of the 4M row), `large_industrial` at scale 0.05 (51,250 entities), release build, mercury aarch64, bytes an entity. Tracked heap is the same on both architectures to 0.01% and linear in the entities, so this table is the shape of the 4M row; the 4M figures are in the table after it.
 
 | stage | held before | peak before | held after | peak after |
 |---|---|---|---|---|
@@ -328,7 +328,24 @@ The view and flatten rows are pass A of the harness (both kept alive on purpose)
 
 What held the 1,680 was three things behind the writer. The view outcome's included list (about 470 B an entity) was alive while the model space was flattened, so the two overlapped. The two BTreeMaps keyed by (handle, path, class) strings (`kept` and `paints`, about 250 B an entity) are now the interned, sorted rows the viewport model pass already used (`Decisions`), built straight after the view and before the flatten. The report rows (about 210 B an entity as `EntityRow`) are held interned in `ReportBuilder` and become `EntityRow` only when the report closes, so `ConversionReport::entities` is unchanged. The stored classification per written entity (about 90 B) is an index into the few distinct classifications.
 
-The 4M row, to be queued by hand: `large_industrial` at scale 3.9, `bounded_memory_gen` then `bounded_memory_child` with `LIBVIPRS_BM_BUDGET=67108864`, memory-limited container, `memory.events` read afterwards, as in the table above. Expected from the per-entity figure: about 4.5 GiB tracked.
+The 4M row, taken after that change on the NAS (x86_64 Docker, rust:1.100.0-bookworm, release build, container fenced at 10 GiB and 4 cpus), `large_industrial` at scale 3.9 (3,997,500 entities), `bounded_memory_gen` then `bounded_memory_child` with `LIBVIPRS_BM_BUDGET=67108864` (spill 64 MiB, indexed), one run, `memory.events` read afterwards (oom 0, oom_kill 0). I took peak and byte figures only and no timing.
+
+| variant | tracked peak | per entity | peak RSS | cgroup memory.peak | artifact (bytes) |
+|---|---|---|---|---|---|
+| spill 64 MiB, indexed (streamed), after | 4,279,875,202 (3.99 GiB) | 1,071 | 4.85 GB | 5.66 GB | 109,880,848 |
+
+That is inside the 4.61 GiB the acceptance asked for (5.71 GiB, 1,533 B an entity, before). The stage table at the same scale, `tests/pvec_1902_streamed_residency.rs` with `LIBVIPRS_1902_SCALE=3.9` (spill and indexed leaves, same container), bytes an entity:
+
+| stage | held | peak |
+|---|---|---|
+| open (the provider's document) | 436 | 530 |
+| view (cumulative, pass A) | 834 | 834 |
+| flatten (cumulative, pass A) | 1,260 | 1,260 |
+| classify (up to the first chunk) | 956 | 960 |
+| write (to the artifact written) | 545 | 1,066 |
+| report | 674 | 766 |
+
+The conversion's own peak is the write stage, 4,262,444,353 B, 1,066 B an entity, which agrees with the child's 1,071 within 0.5%. The classify stage holds 956 B an entity at its end, of which the provider's document is 436 and the other 520 B is what the conversion holds beyond it (I did not split that further). The geometry's share on this path was 440 B an entity before and is not held behind the writer now, so the 4.61 GiB line (1,238 B an entity) is met without restating it: 1,071 B is 0.87 of it. The 4M stage rows are lower than the 0.05 ones for the shared constants the small drawing carries once. The tracked heap is the same on both architectures to 0.01%, so the arm64 figures read the same. The flattened leaves are still held through classify, which is the remaining step of #1902 if the number has to go lower.
 
 ### The criterion, restated
 

@@ -21,9 +21,13 @@ const ARTIFACT_DIGEST: &str = "6b44588393f7eb93736cf26bba93a3ebcfbdce4d2bae6b5b3
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_streamed_peak_per_entity_is_inside_the_4m_target() {
+    let scale = std::env::var("LIBVIPRS_1902_SCALE")
+        .ok()
+        .map(|s| s.parse::<f64>().unwrap())
+        .unwrap_or(SCALE);
     let m = manifest();
     let mut params = cells(&m)["large_industrial"]["params"].clone();
-    params["entities"] = ((params["entities"].as_f64().unwrap() * SCALE).round() as u64).into();
+    params["entities"] = ((params["entities"].as_f64().unwrap() * scale).round() as u64).into();
     let dwg = generate("large_industrial", &params);
     let dir = tempfile::tempdir().unwrap();
     let dest = dir.path().join("out.pvec");
@@ -53,7 +57,9 @@ fn the_streamed_peak_per_entity_is_inside_the_4m_target() {
         .to_hex()
         .to_string();
     println!("DIGEST {digest}");
-    assert_eq!(digest, ARTIFACT_DIGEST, "the streamed artifact moved");
+    if scale == SCALE {
+        assert_eq!(digest, ARTIFACT_DIGEST, "the streamed artifact moved");
+    }
     let per_entity = figures["conversion_peak"].as_u64().unwrap() / entities;
     assert!(
         per_entity <= TARGET_BYTES_PER_ENTITY,
