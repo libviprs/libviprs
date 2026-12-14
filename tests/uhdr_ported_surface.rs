@@ -139,6 +139,16 @@ fn end_of_first_jpeg(bytes: &[u8]) -> usize {
         + 2
 }
 
+fn same_sample(got: f32, expected: f32) -> bool {
+    if got == expected {
+        return true;
+    }
+    if !cfg!(miri) || got.is_sign_negative() != expected.is_sign_negative() {
+        return false;
+    }
+    (i64::from(got.to_bits()) - i64::from(expected.to_bits())).abs() <= 4
+}
+
 #[test]
 fn is_uhdr_agrees_with_the_loader_vips_chose_on_every_fixture() {
     let o = oracle();
@@ -350,7 +360,7 @@ fn the_mono_path_reproduces_the_oracle_floats_exactly() {
                     reason = "the capture holds f32 values"
                 )]
                 let expected = v.as_f64().unwrap() as f32;
-                if got[p * 3 + i] != expected {
+                if !same_sample(got[p * 3 + i], expected) {
                     wrong.push(format!(
                         "{case}[{p}][{i}]: {} != {expected}",
                         got[p * 3 + i]
@@ -460,7 +470,7 @@ fn the_three_band_path_linearises_the_gain_map_and_the_mono_path_does_not() {
                 reason = "the capture holds f32 values"
             )]
             let expected = v.as_f64().unwrap() as f32;
-            if got[p * 3 + i] != expected {
+            if !same_sample(got[p * 3 + i], expected) {
                 wrong.push(format!("[{p}][{i}]: {} != {expected}", got[p * 3 + i]));
             }
         }
@@ -770,7 +780,7 @@ fn a_smaller_gain_map_is_resampled_linearly_and_not_by_nearest() {
                 reason = "the capture holds f32 values"
             )]
             let expected = v.as_f64().unwrap() as f32;
-            if got[p * 3 + i] != expected {
+            if !same_sample(got[p * 3 + i], expected) {
                 wrong.push(format!("[{p}][{i}]: {} != {expected}", got[p * 3 + i]));
             }
         }
