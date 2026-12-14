@@ -188,54 +188,58 @@ fn issue_427_two_parts_to_one_points_the_second_at_the_first() {
 }
 
 #[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
-mod through_the_converter {
-    use super::*;
-    use acadrust::entities::Line;
-    use acadrust::types::Handle;
-    use acadrust::{CadDocument, DwgWriter, EntityType};
-    use libviprs::cad::CadSource;
-    use libviprs::pvec::writer::SpillConfig;
-    use libviprs::pvec_convert::PvecConversion;
+use acadrust::entities::Line;
+#[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
+use acadrust::types::Handle;
+#[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
+use acadrust::{CadDocument, DwgWriter, EntityType};
+#[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
+use libviprs::cad::CadSource;
+#[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
+use libviprs::pvec::writer::SpillConfig;
+#[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
+use libviprs::pvec_convert::PvecConversion;
 
-    fn revision_two(spill: bool, previous: (&[u8], &[u8]), tag: &str) -> Vec<u8> {
-        let mut doc = CadDocument::new();
-        let mut line = Line::from_coords(0.0, 0.0, 0.0, 10.0, 0.0, 0.0);
-        line.common.handle = Handle::new(7);
-        doc.add_entity(EntityType::Line(line)).unwrap();
-        let dwg = DwgWriter::write_to_vec(&doc).unwrap();
-        let dir = std::env::temp_dir().join(format!("libviprs-427-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let out = dir.join("out.pvec");
-        let mut conversion = PvecConversion::new(CadSource::Bytes(&dwg), &out)
-            .unit(SourceUnit::Millimeters)
-            .identity(Some((previous.0.to_vec(), previous.1.to_vec())));
-        if spill {
-            conversion = conversion.spill(SpillConfig {
-                root: dir.clone(),
-                budget: 512,
-            });
-        }
-        let done = conversion
-            .convert()
-            .unwrap_or_else(|e| panic!("the second revision is refused: {e}"));
-        let bytes = std::fs::read(&done.artifact).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        bytes
+#[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
+fn revision_two(spill: bool, previous: (&[u8], &[u8]), tag: &str) -> Vec<u8> {
+    let mut doc = CadDocument::new();
+    let mut line = Line::from_coords(0.0, 0.0, 0.0, 10.0, 0.0, 0.0);
+    line.common.handle = Handle::new(7);
+    doc.add_entity(EntityType::Line(line)).unwrap();
+    let dwg = DwgWriter::write_to_vec(&doc).unwrap();
+    let dir = std::env::temp_dir().join(format!("libviprs-427-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("out.pvec");
+    let mut conversion = PvecConversion::new(CadSource::Bytes(&dwg), &out)
+        .unit(SourceUnit::Millimeters)
+        .identity(Some((previous.0.to_vec(), previous.1.to_vec())));
+    if spill {
+        conversion = conversion.spill(SpillConfig {
+            root: dir.clone(),
+            budget: 512,
+        });
     }
+    let done = conversion
+        .convert()
+        .unwrap_or_else(|e| panic!("the second revision is refused: {e}"));
+    let bytes = std::fs::read(&done.artifact).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    bytes
+}
 
-    #[test]
-    #[cfg_attr(miri, ignore)]
-    fn issue_427_a_spilling_writer_makes_no_link_and_the_gone_part_answers_gone() {
-        let (bytes_1, map_1, keys) = compile(&[(7, 3)], None);
-        let kept_in_memory = revision_two(false, (&bytes_1, &map_1), "memory");
-        assert!(matches!(
-            answer(&kept_in_memory, &map_1, &keys[&(7, 1)]),
-            Resolution::Successor(_)
-        ));
-        let spilled = revision_two(true, (&bytes_1, &map_1), "spill");
-        assert!(matches!(
-            answer(&spilled, &map_1, &keys[&(7, 1)]),
-            Resolution::Gone
-        ));
-    }
+#[cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_427_a_spilling_writer_makes_no_link_and_the_gone_part_answers_gone() {
+    let (bytes_1, map_1, keys) = compile(&[(7, 3)], None);
+    let kept_in_memory = revision_two(false, (&bytes_1, &map_1), "memory");
+    assert!(matches!(
+        answer(&kept_in_memory, &map_1, &keys[&(7, 1)]),
+        Resolution::Successor(_)
+    ));
+    let spilled = revision_two(true, (&bytes_1, &map_1), "spill");
+    assert!(matches!(
+        answer(&spilled, &map_1, &keys[&(7, 1)]),
+        Resolution::Gone
+    ));
 }

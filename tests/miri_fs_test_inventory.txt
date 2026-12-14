@@ -1073,6 +1073,7 @@ annotated   fs-detected  tests/pvec_1793_support_file_caps.rs::issue_1793_the_ca
 annotated   fs-detected  tests/pvec_1792_wipeout_frame_once.rs::issue_1792_every_wipeout_reads_the_same_mode
 annotated   fs-detected  tests/pvec_1792_wipeout_frame_once.rs::issue_1792_two_variable_objects_resolve_to_the_lowest_handle_every_run
 annotated   fs-detected  tests/pvec_302_scene_gate.rs::blueprint_mix_writes_only_features_the_driver_supports
+annotated   fs-detected  tests/pvec_427_successors.rs::issue_427_a_spilling_writer_makes_no_link_and_the_gone_part_answers_gone
 annotated   fs-detected  tests/pvec_api_surface.rs::issue_1093_components_name_no_provider_specific_type
 annotated   fs-detected  tests/pvec_1481_memory.rs::the_baseline_has_a_stage_row_per_scale_with_every_stage
 annotated   fs-detected  tests/pvec_1481_memory.rs::the_document_says_what_the_open_alone_costs
