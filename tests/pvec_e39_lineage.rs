@@ -166,45 +166,71 @@ fn issue_1865_two_forks_of_one_parent_give_the_same_new_id_to_different_keys() {
     assert_ne!(right.parent, left.digest);
 }
 
-fn compile_spilled(dwg: &[u8], previous: Option<&Revision>, tag: &str) -> Revision {
-    let dir = std::env::temp_dir().join(format!("libviprs-e39-spill-{tag}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let out = dir.join("out.pvec");
-    let done = PvecConversion::new(CadSource::Bytes(dwg), &out)
-        .unit(SourceUnit::Millimeters)
-        .spill(SpillConfig {
-            root: dir.clone(),
-            budget: 1 << 20,
-        })
-        .identity(previous.map(|p| (p.bytes.clone(), p.map.clone())))
-        .convert()
-        .unwrap_or_else(|e| panic!("a spilled identity conversion is refused: {e}"));
-    let reader = open_published(&done.artifact).unwrap();
-    let header = reader.identity().unwrap().expect("an identity header");
-    let digest = reader.descriptor().unwrap().artifact_digest.unwrap();
-    let bytes = std::fs::read(&done.artifact).unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-    Revision {
-        bytes,
-        map: done
-            .id_map
-            .expect("a spilled identity conversion returns its id map"),
-        lineage: header.lineage,
-        ordinal: header.ordinal,
-        parent: header.parent,
-        digest,
-    }
-}
-
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1842_a_conversion_that_spills_to_files_carries_the_identity() {
+    let spilled_files_seen = std::sync::atomic::AtomicUsize::new(0);
+    let compile_spilled = |dwg: &[u8], previous: Option<&Revision>, tag: &str| {
+        let dir =
+            std::env::temp_dir().join(format!("libviprs-e39-spill-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("out.pvec");
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let done = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    let mut pending = vec![dir.clone()];
+                    let mut files = 0;
+                    while let Some(d) = pending.pop() {
+                        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                            match entry.file_type() {
+                                Ok(t) if t.is_dir() => pending.push(entry.path()),
+                                Ok(_) if entry.path() != out => files += 1,
+                                _ => {}
+                            }
+                        }
+                    }
+                    spilled_files_seen.fetch_max(files, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+            let done = PvecConversion::new(CadSource::Bytes(dwg), &out)
+                .unit(SourceUnit::Millimeters)
+                .spill(SpillConfig {
+                    root: dir.clone(),
+                    budget: 512,
+                })
+                .identity(previous.map(|p| (p.bytes.clone(), p.map.clone())))
+                .convert();
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            done
+        })
+        .unwrap_or_else(|e| panic!("a spilled identity conversion is refused: {e}"));
+        let reader = open_published(&done.artifact).unwrap();
+        let header = reader.identity().unwrap().expect("an identity header");
+        let digest = reader.descriptor().unwrap().artifact_digest.unwrap();
+        let bytes = std::fs::read(&done.artifact).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        Revision {
+            bytes,
+            map: done
+                .id_map
+                .expect("a spilled identity conversion returns its id map"),
+            lineage: header.lineage,
+            ordinal: header.ordinal,
+            parent: header.parent,
+            digest,
+        }
+    };
     let first_drawing = drawing(&[(0x30, 0.0), (0x31, 20.0)]);
     let second_drawing = drawing(&[(0x30, 0.0), (0x31, 25.0), (0x32, 40.0)]);
     let in_memory_first = compile(&first_drawing, None, "spill-ref-1");
     let in_memory_second = compile(&second_drawing, Some(&in_memory_first), "spill-ref-2");
     let spilled_first = compile_spilled(&first_drawing, None, "spill-1");
     let spilled_second = compile_spilled(&second_drawing, Some(&spilled_first), "spill-2");
+    assert!(
+        spilled_files_seen.load(std::sync::atomic::Ordering::Relaxed) > 0,
+        "the spill root never held a file"
+    );
     assert_eq!(spilled_first.map, in_memory_first.map);
     assert_eq!(spilled_second.map, in_memory_second.map);
     assert_eq!(spilled_second.lineage, spilled_first.lineage);
