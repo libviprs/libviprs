@@ -21,7 +21,7 @@
 //! know. Adding a field is a version bump unless it is optional and ignorable, and
 //! `tests/pvec_1093_report.rs` pins the full field list so a change cannot slip in unnoticed.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -506,13 +506,62 @@ pub enum ReportError {
 /// Collects rows. The order they are pushed in does not matter.
 #[derive(Debug, Default)]
 pub struct ReportBuilder {
-    rows: Vec<EntityRow>,
+    rows: Vec<SlimRow>,
+    names: Vec<String>,
+    named: HashMap<String, u32>,
     /// Rows are only counted, not kept (a plot never reads them).
     counting: bool,
     counted: u64,
 }
 
+const NO_NAME: u32 = u32::MAX;
+
+#[derive(Debug)]
+struct SlimRow {
+    id: u64,
+    source_handle: Option<u64>,
+    viewport: Option<u64>,
+    source_class: u32,
+    semantic_type: u32,
+    fidelity: u32,
+    reason: u32,
+    policy_field: u32,
+    warnings: Option<Box<[String]>>,
+}
+
 impl ReportBuilder {
+    fn name(&mut self, s: &str) -> u32 {
+        if let Some(&i) = self.named.get(s) {
+            return i;
+        }
+        let i = u32::try_from(self.names.len()).unwrap_or(NO_NAME - 1);
+        self.names.push(s.to_owned());
+        self.named.insert(s.to_owned(), i);
+        i
+    }
+
+    fn name_of(&mut self, s: Option<&String>) -> u32 {
+        s.map_or(NO_NAME, |s| self.name(s))
+    }
+
+    fn text(&self, i: u32) -> Option<String> {
+        (i != NO_NAME).then(|| self.names[i as usize].clone())
+    }
+
+    fn expand(&self, r: SlimRow) -> EntityRow {
+        EntityRow {
+            id: r.id,
+            source_class: self.names[r.source_class as usize].clone(),
+            source_handle: r.source_handle,
+            semantic_type: self.text(r.semantic_type),
+            fidelity: self.names[r.fidelity as usize].clone(),
+            reason: self.text(r.reason),
+            policy_field: self.text(r.policy_field),
+            warnings: r.warnings.map_or_else(Vec::new, Vec::from),
+            viewport: r.viewport,
+        }
+    }
+
     /// An empty builder.
     #[must_use]
     pub fn new() -> Self {
@@ -534,7 +583,18 @@ impl ReportBuilder {
         if self.counting {
             self.counted += 1;
         } else {
-            self.rows.push(row);
+            let slim = SlimRow {
+                id: row.id,
+                source_handle: row.source_handle,
+                viewport: row.viewport,
+                source_class: self.name(&row.source_class),
+                semantic_type: self.name_of(row.semantic_type.as_ref()),
+                fidelity: self.name(&row.fidelity),
+                reason: self.name_of(row.reason.as_ref()),
+                policy_field: self.name_of(row.policy_field.as_ref()),
+                warnings: (!row.warnings.is_empty()).then(|| row.warnings.into_boxed_slice()),
+            };
+            self.rows.push(slim);
         }
     }
 
@@ -542,11 +602,18 @@ impl ReportBuilder {
     /// classified. The row loses its semantic type and gains `warning`. Nothing happens when no
     /// row has that id.
     pub fn refuse(&mut self, id: EntityId, classification: &Classification, warning: String) {
-        if let Some(r) = self.rows.iter_mut().find(|r| r.id == id.get()) {
-            r.fidelity = classification.class().tag().to_owned();
-            r.reason = classification.reason().map(|c| c.code().to_owned());
-            r.semantic_type = None;
-            r.warnings.push(warning);
+        if let Some(at) = self.rows.iter().position(|r| r.id == id.get()) {
+            let fidelity = self.name(classification.class().tag());
+            let reason = classification
+                .reason()
+                .map_or(NO_NAME, |c| self.name(c.code()));
+            let r = &mut self.rows[at];
+            r.fidelity = fidelity;
+            r.reason = reason;
+            r.semantic_type = NO_NAME;
+            let mut warnings = r.warnings.take().map_or_else(Vec::new, Vec::from);
+            warnings.push(warning);
+            r.warnings = Some(warnings.into_boxed_slice());
         }
     }
 
@@ -574,6 +641,8 @@ impl ReportBuilder {
             return Err(ReportError::CountMismatch { rows, encountered });
         }
         self.rows.sort_by_key(|r| r.id);
+        let slim = std::mem::take(&mut self.rows);
+        let entities: Vec<EntityRow> = slim.into_iter().map(|r| self.expand(r)).collect();
         let mut seen = BTreeSet::new();
         let mut totals = Totals {
             encountered,
@@ -584,7 +653,7 @@ impl ReportBuilder {
             by_source_class: BTreeMap::new(),
             by_semantic_type: BTreeMap::new(),
         };
-        for r in &self.rows {
+        for r in &entities {
             if !seen.insert(r.id) {
                 return Err(ReportError::DuplicateId(r.id));
             }
@@ -636,7 +705,7 @@ impl ReportBuilder {
             regions: None,
             pdf: None,
             sheet: None,
-            entities: self.rows,
+            entities,
         })
     }
 }
