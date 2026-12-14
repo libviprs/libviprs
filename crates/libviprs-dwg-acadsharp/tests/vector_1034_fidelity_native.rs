@@ -41,8 +41,8 @@ fn scratch(name: &str) -> std::path::PathBuf {
     d
 }
 
-use libviprs_dwg_acadsharp::AcadSharpDecoder;
 use libviprs::cad::{CadDecoder, CadSource, CollectSink};
+use libviprs_dwg_acadsharp::AcadSharpDecoder;
 
 fn decoder() -> Option<AcadSharpDecoder> {
     match AcadSharpDecoder::new() {
@@ -167,8 +167,7 @@ fn nested_blocks_are_visible() {
         // And it reaches the tiles.
         let mut out = CollectTiles::default();
         let (rep, _) =
-            tile_primitives(&prims, &TilerConfig::default().with_max_zoom(4), &mut out)
-                .unwrap();
+            tile_primitives(&prims, &TilerConfig::default().with_max_zoom(4), &mut out).unwrap();
         assert!(rep.points > 0 && rep.tiles > 0, "{name}");
     }
 }

@@ -8,12 +8,12 @@
 //! one, so the gate that is meant to exercise the native path sets the variable.
 use std::path::Path;
 
-use libviprs_dwg_acadsharp::{
-    AcadSharpDecoder, ProviderLimits, SUPPORTED_DWG_VERSIONS, is_supported_version,
-};
 use libviprs::cad::{
     CadDecoder, CadError, CadSource, CollectSink, DecodeReport, DiagnosticCode, PrimitiveKind,
     ViewKind,
+};
+use libviprs_dwg_acadsharp::{
+    AcadSharpDecoder, ProviderLimits, SUPPORTED_DWG_VERSIONS, is_supported_version,
 };
 
 const SAMPLE: &[u8] = include_bytes!("../../../tests/fixtures/cad/sample_AC1018.dwg");
@@ -59,7 +59,8 @@ fn probe_reads_only_the_stamp() {
     assert!(!d.probe(CadSource::Bytes(b"AC10")).unwrap());
     assert!(!d.probe(CadSource::Bytes(&[])).unwrap());
 
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/sample_AC1018.dwg");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/sample_AC1018.dwg");
     assert!(d.probe(CadSource::Path(&path)).unwrap());
 
     let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/absent.dwg");
@@ -135,7 +136,8 @@ fn a_real_dwg_opens_lists_views_and_streams_primitives() {
 #[test]
 fn path_and_bytes_give_the_same_primitives() {
     let Some(d) = decoder() else { return };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/sample_AC1018.dwg");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/sample_AC1018.dwg");
     let mut a = CollectSink::new();
     let mut b = CollectSink::new();
     d.open(CadSource::Path(&path))

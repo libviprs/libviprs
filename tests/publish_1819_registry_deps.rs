@@ -56,7 +56,10 @@ fn issue_1819_pvec_scene_is_a_git_only_dev_dependency_that_publish_strips() {
     );
     for section in ["dependencies", "build-dependencies"] {
         if let Some(table) = m.get(section).and_then(Value::as_table) {
-            assert!(!table.contains_key("pvec-scene"), "pvec-scene in [{section}]");
+            assert!(
+                !table.contains_key("pvec-scene"),
+                "pvec-scene in [{section}]"
+            );
         }
     }
 }

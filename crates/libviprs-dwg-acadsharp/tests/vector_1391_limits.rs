@@ -14,8 +14,8 @@
 //! libviprs-dep#162, and #1256 stays open for them.
 use std::path::Path;
 
-use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
 use libviprs::cad::{CadDecoder, CadSource, CollectSink, DecodeReport, ViewKind};
+use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
 
 struct Outcome {
     ok: bool,

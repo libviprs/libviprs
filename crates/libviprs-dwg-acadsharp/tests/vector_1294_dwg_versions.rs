@@ -5,8 +5,10 @@
 use std::path::Path;
 
 fn doc() -> String {
-    std::fs::read_to_string(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("docs/vector-providers.md"))
-        .unwrap()
+    std::fs::read_to_string(
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("docs/vector-providers.md"),
+    )
+    .unwrap()
 }
 
 /// The sentence that states the range.

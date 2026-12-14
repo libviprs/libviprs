@@ -20,7 +20,14 @@ fn issue_1828_the_package_fits_the_crates_io_limit_and_leaves_the_test_data_out(
     let target = tempfile::tempdir().unwrap();
     let out = Command::new(&cargo)
         .current_dir(root)
-        .args(["package", "-p", "libviprs", "--no-verify", "--allow-dirty", "--target-dir"])
+        .args([
+            "package",
+            "-p",
+            "libviprs",
+            "--no-verify",
+            "--allow-dirty",
+            "--target-dir",
+        ])
         .arg(target.path())
         .output()
         .expect("spawn cargo package");
@@ -59,7 +66,11 @@ fn issue_1828_the_package_fits_the_crates_io_limit_and_leaves_the_test_data_out(
         );
     }
     // What the library itself reads at build time stays in.
-    for kept in ["fonts/Vera.ttf", "fonts/LibviprsLatin-Regular.ttf", "src/lib.rs"] {
+    for kept in [
+        "fonts/Vera.ttf",
+        "fonts/LibviprsLatin-Regular.ttf",
+        "src/lib.rs",
+    ] {
         assert!(files.lines().any(|f| f == kept), "the package lost {kept}");
     }
 }

@@ -120,7 +120,8 @@ fn the_cell_script_verifies_the_archive_and_requires_it() {
 #[cfg_attr(miri, ignore)] // lists a directory, which Miri's isolation refuses
 fn every_test_that_requires_the_native_archive_is_run_by_the_cell() {
     // The tests that need the archive live with the provider since #1826.
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/libviprs-dwg-acadsharp/tests");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/libviprs-dwg-acadsharp/tests");
     let mut needing = Vec::new();
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
