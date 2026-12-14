@@ -113,6 +113,7 @@ fn build(u: &mut Unstructured<'_>) -> AResult<PdfVectorPage> {
         colour_operators: Default::default(),
         text: Default::default(),
         texts: Vec::new(),
+        texts_not_recovered: 0,
         shading_paints: 0,
         pattern_selections: 0,
         shadings: Vec::new(),
