@@ -87,9 +87,13 @@ with them on, which is +13.7%, or about 320 B per source entity. The artifact gr
 
 The first target for this, at most 10% or 128 B per entity, **was not met**. The cause is that the provenance and layer rows are held in
 memory, one per entity, until the streams are written after the geometry. The budget is therefore stated as what is measured: the
-streams may add at most 15% to the streams-off peak, or 350 B per source entity, whichever is larger, taken as the best of 3 on the NAS at
-scale 0.2. The benchmark asserts it. The route to the original target is a streaming pass that builds the rows as the geometry is
-written, so they are never all held at once; it is not built.
+streams may add at most 15% to the streams-off peak, or 350 B per source entity, whichever is larger, taken as the best of 3 on MERCURY at
+scale 0.2 (the host moved from the NAS, the numbers did not). The benchmark prints all four rows and then asserts it.
+
+At epic-e 9ad1a55a on MERCURY the provenance rows alone added 405 B per entity (+22.7%), so the budget was not held there either. The rows are now
+interned and packed as the geometry is classified (`SideTable` in `src/pvec_convert.rs`) and expand into the stream rows only when the streams are
+built. `tests/pvec_1851_provenance_rows.rs` measures 107 B per entity for provenance only and for all streams at 51,250 entities, against 404 B
+before, with the artifact byte-identical. The by-hand row at scale 0.2 on MERCURY is owed to the queue.
 
 ## Not done
 
