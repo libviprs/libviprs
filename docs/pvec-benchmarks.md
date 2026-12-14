@@ -16,7 +16,7 @@ convention of `docs/pmtiles-benchmarks.md`: `#[ignore]`d harness tests run with 
   a row. If that never happens the run refuses and prints the loads it saw, and it checks again at
   the end and discards the run if the host got busy. A number taken under load is not reported.
 - Every row names its platform (`<arch>-<os>-<host>`, from `LIBVIPRS_BENCH_HOST`, which a run must
-  set). x86_64 rows come from a native x64 host (MARS, or the NAS) and never from a local emulation; arm64 rows come from mercury (native).
+  set). arm64 rows come from mercury (native). x86_64 rows are not taken: benchmarks run on mercury only, through the queue, mercury is arm64, and a local emulation is not a measurement. The x86_64 rows that exist are the older native MARS and NAS runs, kept as the record.
 - A row with a blank column is not published, the harness fails instead.
 
 ## Provider extraction (N8.2, #1433)
@@ -201,7 +201,7 @@ Things to read in the table:
   | simple | 0.013 | 5.424 |
   | paper_space | 0.018 | 7.320 |
 
-  The x86_64 rows are not taken yet (no amd64 benchmark host).
+  The x86_64 re-run of these rows is not taken (reason under "Rules every row follows"); the N8.x tables already carry native x86_64 rows from before the benchmark rule, so the doc has a refresh missing, not a gap. It comes back when an amd64 host is put behind the bench queue. The spill re-read column is dropped: the facade exposes no re-read count and nothing consumes one. It comes back when PVec's writer reports the bytes its spill re-reads.
 
 ## Bounded-memory generation (N8.4, #1440)
 
