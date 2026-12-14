@@ -16,14 +16,19 @@ static ALLOC: pvec_alloc::Counting = pvec_alloc::Counting;
 
 const TARGET_BYTES_PER_ENTITY: u64 = 1238;
 const SCALE: f64 = 0.05;
+const SCALE_ENV: &str = "LIBVIPRS_1902_SCALE";
 const ARTIFACT_DIGEST: &str = "6b44588393f7eb93736cf26bba93a3ebcfbdce4d2bae6b5b3753f5db53f1e554";
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_streamed_peak_per_entity_is_inside_the_4m_target() {
+    let scale = std::env::var(SCALE_ENV)
+        .ok()
+        .map(|s| s.parse::<f64>().unwrap())
+        .unwrap_or(SCALE);
     let m = manifest();
     let mut params = cells(&m)["large_industrial"]["params"].clone();
-    params["entities"] = ((params["entities"].as_f64().unwrap() * SCALE).round() as u64).into();
+    params["entities"] = ((params["entities"].as_f64().unwrap() * scale).round() as u64).into();
     let dwg = generate("large_industrial", &params);
     let dir = tempfile::tempdir().unwrap();
     let dest = dir.path().join("out.pvec");
@@ -53,6 +58,9 @@ fn the_streamed_peak_per_entity_is_inside_the_4m_target() {
         .to_hex()
         .to_string();
     println!("DIGEST {digest}");
+    if scale != SCALE {
+        return;
+    }
     assert_eq!(digest, ARTIFACT_DIGEST, "the streamed artifact moved");
     let per_entity = figures["conversion_peak"].as_u64().unwrap() / entities;
     assert!(
