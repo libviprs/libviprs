@@ -143,6 +143,53 @@ fn classify_is_byte_identical_on_the_cells_1518() {
 /// #1520 measured 593 here, 156 after.
 const REPORT_BYTES_PER_ENTITY: u64 = 250;
 
+fn pinned_cell_hashes_1906() -> (serde_json::Map<String, Value>, Value) {
+    let mut now = serde_json::Map::new();
+    for cell in CELLS.iter().filter(|c| **c != "malformed") {
+        let (artifact, report) = converted(&drawing(cell));
+        now.insert(
+            (*cell).to_owned(),
+            json!({"artifact": sha256_hex(&artifact), "report": sha256_hex(&report)}),
+        );
+    }
+    let text = std::fs::read_to_string(pvec_bench::root().join(PIN))
+        .unwrap_or_else(|e| panic!("{PIN}: {e}"));
+    (now, serde_json::from_str(&text).unwrap())
+}
+
+fn only_1906(field: &str, hashes: &Value) -> Value {
+    Value::Object(
+        hashes
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(cell, v)| (cell.clone(), v[field].clone()))
+            .collect(),
+    )
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn the_artifacts_of_the_cells_match_the_pin_1906() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (now, pinned) = pinned_cell_hashes_1906();
+    assert_eq!(
+        only_1906("artifact", &Value::Object(now)),
+        only_1906("artifact", &pinned)
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn the_reports_of_the_cells_match_the_pin_1906() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (now, pinned) = pinned_cell_hashes_1906();
+    assert_eq!(
+        only_1906("report", &Value::Object(now)),
+        only_1906("report", &pinned)
+    );
+}
+
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_report_stage_adds_no_whole_report_string_1520() {
