@@ -100,6 +100,15 @@ fn the_committed_seeds_equal_what_the_generator_produces_today() {
         let committed = std::fs::read(dir().join(name))
             .unwrap_or_else(|e| panic!("{name} is not committed ({e}); bless the corpus"));
         if name.ends_with(".png") {
+            let framing = |b: &[u8]| {
+                let h = tile_headers::png(b);
+                (h.width, h.height, h.bit_depth, h.colour_type, h.interlace)
+            };
+            assert_eq!(
+                framing(&committed),
+                framing(&bytes),
+                "{name} framing drifted from the generator"
+            );
             let decode = |b: &[u8]| image::load_from_memory(b).unwrap().to_rgba8();
             assert_eq!(
                 decode(&committed),
