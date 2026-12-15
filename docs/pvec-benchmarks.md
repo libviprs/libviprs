@@ -7,6 +7,10 @@ convention of `docs/pmtiles-benchmarks.md`: `#[ignore]`d harness tests run with 
 `tests/fixtures/pvec_bench_corpus.json` (#1429), and the committed baselines live in
 `tests/fixtures/pvec_bench_baseline.json`.
 
+## New rows go to the store
+
+New PVec benchmark rows are not added to the tables below. They go to the benchmark store in libviprs-bench, and `tools/report/build.sh` there builds the report page (`report/index.html`) from it in one command. The rules are in the rulebook, [docs/BENCHMARKS.md](https://github.com/libviprs/libviprs-bench/blob/main/docs/BENCHMARKS.md), under "After a run". The tables here stay as the dated record. Part of libviprs-bench#174.
+
 ## Rules every row follows
 
 - Each figure is the median of three runs, with the min and max printed beside it. A cell that
