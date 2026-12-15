@@ -1,17 +1,3 @@
-//! N8.6 (#1443, slice of #1064): the one tunable the conversion exposes and the benchmarks can
-//! measure, `PvecConversion::queue_capacity`, swept on `large_industrial`.
-//!
-//! `#[ignore]`d. Every capacity is run three times; the wall time is the median with min and max,
-//! `peak_queue_depth` is what the conversion reports, and the artifact is hashed: the artifact must
-//! be byte for byte the same at every capacity, and a difference fails the sweep whatever its speed.
-//! A capacity replaces the default only if it is faster than the default by more than the spread of
-//! both, and the run prints which way it came out.
-//!
-//! ```text
-//! LIBVIPRS_BENCH_HOST=mars cargo test --release --features pvec-convert \
-//!     --test pvec_queue_sweep -- --ignored --nocapture queue_sweep
-//! ```
-
 #![cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 
 #[path = "common/pvec_bench.rs"]
@@ -43,6 +29,7 @@ fn queue_sweep() {
     let dest = dir.path().join("out.pvec");
     let mut reference: Option<String> = None;
     let mut rows = Vec::new();
+    let mut json_rows = Vec::new();
     for cap in CAPACITIES {
         let mut walls = Vec::new();
         let mut depth = 0;
@@ -71,6 +58,7 @@ fn queue_sweep() {
         let s = Stat::of(&walls);
         let row = json!({"bench": "queue", "capacity": cap, "wall_secs": {"median": s.median, "min": s.min, "max": s.max}, "peak_queue_depth": depth, "unstable": s.unstable(), "platform": platform});
         println!("ROW {row}");
+        json_rows.push(row);
         rows.push((cap, s));
     }
     let default = rows.iter().find(|(c, _)| *c == 64).unwrap().1;
@@ -89,6 +77,7 @@ fn queue_sweep() {
             }
         );
     }
+    pvec_bench::archive_json_rows("tests/pvec_queue_sweep.rs", &json_rows);
     let after = host_load().unwrap_or(f64::MAX);
     assert!(
         after < host_cpus() as f64,

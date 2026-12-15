@@ -16,7 +16,7 @@ convention of `docs/pmtiles-benchmarks.md`: `#[ignore]`d harness tests run with 
   a row. If that never happens the run refuses and prints the loads it saw, and it checks again at
   the end and discards the run if the host got busy. A number taken under load is not reported.
 - Every row names its platform (`<arch>-<os>-<host>`, from `LIBVIPRS_BENCH_HOST`, which a run must
-  set). x86_64 rows come from a native x64 host (MARS, or the NAS) and never from a local emulation; arm64 rows come from mercury (native).
+  set). arm64 rows come from mercury (native). x86_64 rows are not taken: benchmarks run on mercury only, through the queue, mercury is arm64, and a local emulation is not a measurement. The x86_64 rows that exist are the older native MARS and NAS runs, kept as the record.
 - A row with a blank column is not published, the harness fails instead.
 
 ## Provider extraction (N8.2, #1433)
@@ -185,7 +185,23 @@ Things to read in the table:
 - **`spline_heavy` gets no index and no Tier 0.** Its spatial index and Tier 0 columns are zero. That is consistent with PVec's container rule that an advanced curve is never given a spatial cell (`docs/CONTAINER.md` in `libviprs/pvec`): a drawing of B-splines is one flat geometry stream. I measured the effect and did not change anything.
 - **`block_heavy` is 4.5 times its source.** A DWG stores a block once and PVec stores the flattened leaves, so a drawing that is mostly INSERTs grows. That is the cost of the visible flattened drawing (N1.4), not of the writer.
 - **Determinism holds** on every cell: two writes are byte identical.
-- **EPIC L.** No cell has both a PVec artifact and an EPIC L tile derivative: the L numbers in `docs/vector-performance-report.md` are on the g13 drawings, which are not in this corpus. So no side by side is printed here, and no verdict; N8.7 owns that decision.
+- **EPIC L.** The side by side now has a harness (`tests/pvec_1852_side_by_side.rs`, #1852): one synthetic cell is converted to a PVec artifact (`PvecConversion`) and to an EPIC L derivative (the DWG to PMTiles vector tiler on the acadrust decoder, model space, default `TilerConfig`, zoom 12), and the sizes are printed by the `sizes` test. The generation times are a separate `timing` test for the benchmark queue (three runs, the median). Sizes, same cells (debug build on the NAS, amd64, nothing timed):
+
+  | cell | PVec artifact bytes | PMTiles bytes | PMTiles tiles |
+  |---|---|---|---|
+  | simple | 33,520 | 15,464,585 | 186,261 |
+  | paper_space | 64,568 | 16,280,866 | 321,464 |
+
+  The tiler default writes every zoom to 12 for these small synthetic drawings, so the derivative is about 460 and 250 times the PVec artifact. That is a property of the cells (a few thousand entities spread over a large extent) and of the default zoom, not a verdict: a drawing with real extent would tile far fewer levels. `LIBVIPRS_1852_CELLS` picks other cells. The verdict stays with N8.7.
+
+  Generation times, release build on mercury (aarch64, container at 4 cpus and 8 GB, one other build container on the host, load 2.3 to 4), three runs and the median, main at 8a166c6b:
+
+  | cell | PVec generation (s) | PMTiles derivative generation (s) |
+  |---|---|---|
+  | simple | 0.013 | 5.424 |
+  | paper_space | 0.018 | 7.320 |
+
+  The x86_64 re-run of these rows is not taken (reason under "Rules every row follows"); the N8.x tables already carry native x86_64 rows from before the benchmark rule, so the doc has a refresh missing, not a gap. It comes back when an amd64 host is put behind the bench queue. The spill re-read column is dropped: the facade exposes no re-read count and nothing consumes one. It comes back when PVec's writer reports the bytes its spill re-reads.
 
 ## Bounded-memory generation (N8.4, #1440)
 
@@ -504,3 +520,49 @@ and hashes the artifact.
 | 4096 | 4095 | 7.87 | 7.76 | 8.05 | -0.3% |
 
   The curve is a knee: capacities 1 to 16 are clearly slower (the classifier stalls on a full queue), and from 32 up the wall time is flat within 0.5 percent. The default of 64 sits on the flat part with one doubling of margin, so it **stays 64**, now chosen from a measured curve and not only kept. Nothing above 64 buys anything, and the larger the queue the more entities can sit in it, so I did not raise it. This is one arm64 host; the same sweep on x86_64 is `LIBVIPRS_BENCH_HOST=<host> cargo test --release --features pvec-convert --test pvec_queue_sweep -- --ignored --nocapture queue_sweep` and I have not published an x86_64 curve. The harness's verdict line only asks whether a capacity is faster than 64 beyond the noise, so it prints "not distinguishable from the default" for the slower ones too; I read the table, not that label.
+
+
+## Instanced form byte model (E3.3b, #1843)
+
+The question from ADR 0017: would storing a block once and placing it (an instanced form) beat what the conversion writes today, which is the flattened leaves? This is the byte half. The counters are the flattener's (`instances`, `distinct_blocks`, `prototype_leaves`, #1836), and the bytes are the plain geometry write (`write_geometry`, no index, no Tier 0), the same figure as the geometry column above. Nothing a conversion writes changes. No timing is in this section.
+
+Assumptions. A flattened artifact costs a fixed header plus a per-leaf rate: the header (664 bytes) and the rate (1.73 bytes a leaf) come from two `block_heavy` drawings (depth 4, fanout 2, 8 and 16 roots) as a straight line through their written sizes. The instanced form stores each top-level leaf and each prototype leaf at that same rate, plus 48 bytes a placement and 16 bytes for the reference table, with the same codec. The 48 bytes is the figure from the issue, not a measured one: there is no instanced writer to measure.
+
+Check against one hand-built case (`tests/pvec_e33b_instance_model.rs`, run on the MacBook, arm64): `block_heavy` depth 4, fanout 2, 40 roots writes 2,672 bytes and the model says 2,744 (2.69% off); one root writes 704 and the model says 716 (1.70% off). Both are inside the 5% the issue asks for. This checks the flattened side. The instanced side is the same line plus the 48-byte term, so it is as good as that assumption and no better.
+
+Two ways to price the placements, because the first pass of this section got one wrong. "Every instance" prices a placement for each block instance the flattener opened (the counter `instances`). "Nested stored once" prices what an instanced file would actually hold: one placement per INSERT in the layout, plus one per INSERT inside a block definition (a nested INSERT is stored in its definition once, not once per instance of the outer block). The second is the favourable pricing for the instanced form, the first the unfavourable one. Per cell of the committed corpus (`pvec_bench_corpus.json`, synthetic stand-ins; the rate is refitted per cell from its own written size):
+
+| cell | entities | instances | distinct blocks | prototype leaves | flattened bytes | instanced, every instance | flattened over instanced | instanced, nested stored once | flattened over instanced |
+|---|---|---|---|---|---|---|---|---|---|
+| simple | 1,000 | 0 | 0 | 0 | 33,520 | 33,536 | 1.00 | 33,536 | 1.00 |
+| block_heavy | 22,440 | 11,220 | 8 | 16 | 38,056 | 539,267 | 0.07 | 3,491 | 10.90 |
+| paper_space | 2,000 | 0 | 0 | 0 | 64,568 | 64,584 | 1.00 | 64,584 | 1.00 |
+| spline_heavy | 10,000 | 0 | 0 | 0 | 1,872,248 | 1,872,264 | 1.00 | 1,872,264 | 1.00 |
+
+The two real drawings in the repository with block reuse (`tests/fixtures/cad`, through acadrust, same fit):
+
+| drawing | entities | instances | distinct blocks | prototype leaves | max depth | flattened bytes | instanced, every instance | flattened over instanced | instanced, nested stored once | flattened over instanced |
+|---|---|---|---|---|---|---|---|---|---|---|
+| g13_many_inserts | 30,000 | 10,000 | 1 | 3 | 1 | 46,704 | 480,685 | 0.10 | 480,685 | 0.10 |
+| sample_AC1018 | 318 | 27 | 21 | 160 | 3 | 4,288 | 5,440 | 0.79 | 5,440 | 0.79 |
+
+Reading it. The answer depends on the pricing and on the drawing, so I am not calling it. On the real drawings the instanced form is bigger under both pricings (flat-over-instanced 0.10 and 0.79): a placement at 48 bytes is dearer than a flattened leaf at about 1.5 to 1.7 bytes, and these drawings have as many placements as they have leaves to save. On the synthetic `block_heavy` cell the favourable pricing makes the instanced form 10.9 times smaller, over ADR 0017's 3x line, but that cell is deep, regular nesting generated to stress the flattener, and the flattened form of it is already tiny (38,056 bytes), so the saving is 34,565 bytes. Rate assumptions matter here: the 48 bytes is the figure from the issue, not a measured one, because there is no instanced writer to measure, and a compressed matrix would be smaller. By the rule, a real drawing over 3x or a viewport win reopens the ADR, and neither is shown: no real drawing is over 3x, and the viewport model below shows no win on bytes read. So the model supports the amendment side, with the synthetic cell recorded as the case that goes the other way. The amendment itself belongs in libviprs/pvec and is not written here.
+
+### Viewport model (counts, no timing)
+
+A viewport reads, for the flattened form, the leaves whose world position falls inside the window. The instanced form reads the placements of the instances those leaves belong to, every prototype leaf those placements name (the dependency reads, which can sit anywhere in the file), and evaluates one affine per touched leaf. The model counts these and prices none of it in time: the per-transform cost is libviprs/pvec#334's, so the time column is the count multiplied by that figure once it is published. The window is placed by each leaf's first point mapped through its composed matrix, and the script is mine (whole extent, four quadrants, a centre window of a quarter of the area), not the recorded one. `block_heavy`, 22,440 leaves:
+
+| window | flat leaves | placements | prototype leaves | transforms |
+|---|---|---|---|---|
+| whole | 22,440 | 11,220 | 16 | 22,440 |
+| lower left | 6,724 | 3,386 | 16 | 6,724 |
+| lower right | 5,545 | 2,791 | 16 | 5,545 |
+| upper left | 5,369 | 2,708 | 16 | 5,369 |
+| upper right | 4,802 | 2,419 | 16 | 4,802 |
+| centre | 7,541 | 3,826 | 16 | 7,541 |
+
+Reading it. Every window reads all 16 prototype leaves, and the instanced form reads about half as many placements as the flattened form reads leaves, at 48 bytes against 1.73, and adds a transform for every leaf the flattened form reads for free. On bytes read, the instanced form has no win in any window of this cell. Whether it has one on time depends on the per-transform cost and is not decided here.
+
+Not done. The time column of the viewport table waits for libviprs/pvec#334's geometry rows and the recorded viewport script. The `repeated-blocks-1e5` entry lives in libviprs/pvec as entities, not as a drawing, so it cannot go through the flattener here; the real-drawing rows above are the two repository fixtures.
+
+Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_e33b_instance_model -- --ignored --nocapture table`.

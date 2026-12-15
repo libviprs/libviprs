@@ -1,13 +1,3 @@
-//! The text a PDF page shows, as runs the PVec text stream can carry (issue #1578, L7).
-//!
-//! [`TextTracker`] follows the text state (`Tm`, `Tf`, `Tc`, `Tw`, `Tz`, `TL`, `Ts` and the moves)
-//! through a content stream and turns each fill-mode `Tj`, `TJ`, `'` and `"` into a [`PdfTextRun`]:
-//! the string decoded through `/ToUnicode` (or the byte itself for a simple font without one), the
-//! baseline in page space and the cap height. A Type0 font without `/ToUnicode` shows nothing
-//! decodable and stays omitted, as `docs/pvec-text-policy.md` says. A Type0 font with `/Identity-H` or
-//! `/Identity-V` is read through its `/ToUnicode` map, stored or filtered (issue #1687), within the
-//! font bounds of [`PdfVectorLimits`].
-
 use super::pdf_vector::{PdfPoint, PdfVectorError, PdfVectorLimits, stream_bytes};
 use lopdf::{Dictionary, Document, Object};
 use std::collections::BTreeMap;
@@ -16,7 +6,6 @@ use std::rc::Rc;
 type Matrix = [f64; 6];
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
-/// `a` applied first, then `b`.
 fn then(a: &Matrix, b: &Matrix) -> Matrix {
     [
         a[0] * b[0] + a[1] * b[2],
@@ -35,40 +24,23 @@ fn apply(m: &Matrix, p: PdfPoint) -> PdfPoint {
     ]
 }
 
-/// One text-showing operator, in page space (points, y up, `/Rotate` applied).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PdfTextRun {
-    /// The text shown.
     pub text: String,
-    /// The origin of the first glyph on its baseline.
     pub start: PdfPoint,
-    /// The end of the baseline: the origin plus the advance.
     pub end: PdfPoint,
-    /// The cap height: font size times the scale of the matrices times `/CapHeight` over 1000
-    /// (0.7 em when the descriptor has none).
     pub cap_height: f64,
-    /// The fill colour in force, as sRGB.
     pub fill_colour: [u8; 3],
-    /// The number of entities painted before the run, like [`super::PdfImagePlacement`].
     pub sequence: u64,
-    /// The number of text runs and images painted before this run: its place in the one order
-    /// that [`super::PdfImagePlacement::paint_order`] shares (issue #1742). Runs and images with
-    /// the same `sequence` are painted in this order.
     pub paint_order: u64,
-    /// The `sequence` of every clip-defining entity in force, outermost first (see
-    /// [`super::PdfPathEntity::active_clips`]).
     pub active_clips: Vec<u64>,
+    pub text_clipped: bool,
 }
 
-/// What a font tells the tracker: how to read its codes and how wide they are.
 struct Font {
-    /// Bytes per code: 2 for an Identity Type0 font, 1 otherwise.
     code_bytes: usize,
-    /// Whether the font writes top to bottom (`/Identity-V`): the advance of a code is down the
-    /// page, one em by default (`/DW2` and `/W2` are not read).
     vertical: bool,
     to_unicode: BTreeMap<u32, String>,
-    /// Whether codes without a `/ToUnicode` entry are their own Latin-1 character.
     latin1: bool,
     first_char: u32,
     widths: Vec<f64>,
@@ -77,9 +49,6 @@ struct Font {
     cap_height: f64,
 }
 
-/// What the interpreter knows around an operator: the matrix from user space to page space, the
-/// `Tr` and fill colour in force, the number of entities painted so far, and the number of text
-/// runs and images painted so far.
 pub(crate) struct TextContext<'a> {
     pub(crate) ctm: [f64; 6],
     pub(crate) render_mode: i64,
@@ -87,10 +56,9 @@ pub(crate) struct TextContext<'a> {
     pub(crate) sequence: u64,
     pub(crate) paint_order: u64,
     pub(crate) active_clips: &'a [u64],
+    pub(crate) text_clipped: bool,
 }
 
-/// The text parameters that `q` saves and `Q` restores (`Tc`, `Tw`, `Tz`, `TL`, `Tf` and its size,
-/// `Ts`). `Tm` and the line matrix are not part of the graphics state.
 #[derive(Clone)]
 pub(crate) struct TextParams {
     size: f64,
@@ -116,17 +84,15 @@ impl Default for TextParams {
     }
 }
 
-/// The text state of a content stream and the runs it has shown.
 pub(crate) struct TextTracker {
     tm: Matrix,
     tlm: Matrix,
     pub(crate) params: TextParams,
     cache: BTreeMap<(u32, u16), Rc<Font>>,
     limits: PdfVectorLimits,
-    /// Decoded font side data read so far, against `limits.max_font_bytes`.
     font_bytes: u64,
-    /// The runs shown so far, in content-stream order.
     pub(crate) runs: Vec<PdfTextRun>,
+    pub(crate) unrecovered: u32,
 }
 
 impl TextTracker {
@@ -139,10 +105,10 @@ impl TextTracker {
             limits: *limits,
             font_bytes: 0,
             runs: Vec::new(),
+            unrecovered: 0,
         }
     }
 
-    /// Follows one operator.
     pub(crate) fn operator(
         &mut self,
         doc: &Document,
@@ -211,8 +177,18 @@ impl TextTracker {
             sequence,
             paint_order,
             active_clips,
+            text_clipped,
         } = *context;
         let Some(font) = self.params.font.clone() else {
+            let shown = match operator {
+                "TJ" => matches!(operands.first(), Some(Object::Array(items))
+                    if items.iter().any(|i| matches!(i, Object::String(b, _) if !b.is_empty()))),
+                "\"" => matches!(operands.get(2), Some(Object::String(b, _)) if !b.is_empty()),
+                _ => matches!(operands.first(), Some(Object::String(b, _)) if !b.is_empty()),
+            };
+            if shown && (render_mode == 0 || render_mode == 2) {
+                self.unrecovered = self.unrecovered.saturating_add(1);
+            }
             return;
         };
         let mut pieces: Vec<(&[u8], f64)> = Vec::new();
@@ -239,9 +215,8 @@ impl TextTracker {
             _ => pieces.extend(operands.first().and_then(strings).map(|b| (b, 0.0))),
         }
         let mut text = String::new();
+        let mut lost = false;
         let mut advance = 0.0;
-        // A vertical font ignores the horizontal scale and advances down the page: one em a code
-        // (`/DW2` and `/W2` are not read).
         let vertical = font.vertical;
         let (fs, th) = (
             self.params.size,
@@ -256,7 +231,7 @@ impl TextTracker {
                     None if font.latin1 => {
                         text.extend(char::from_u32(code).filter(|c| !c.is_control()));
                     }
-                    None => {}
+                    None => lost = true,
                 }
                 let width = font.width(code);
                 let space = if font.code_bytes == 1 && code == 32 {
@@ -273,6 +248,9 @@ impl TextTracker {
         }
         let visible = render_mode == 0 || render_mode == 2;
         let text = text.trim().to_owned();
+        if visible && lost {
+            self.unrecovered = self.unrecovered.saturating_add(1);
+        }
         let trm = then(&self.tm, &ctm);
         if visible && !text.is_empty() && fs > 0.0 && advance.is_finite() {
             let start = apply(&trm, [0.0, self.params.rise]);
@@ -281,7 +259,6 @@ impl TextTracker {
             } else {
                 apply(&trm, [advance, self.params.rise])
             };
-            // Basic arithmetic and `sqrt`, not libm `hypot`, which differs in the last bit by architecture.
             let scale = (trm[2] * trm[2] + trm[3] * trm[3]).sqrt();
             self.runs.push(PdfTextRun {
                 text,
@@ -292,6 +269,7 @@ impl TextTracker {
                 sequence,
                 paint_order,
                 active_clips: active_clips.to_vec(),
+                text_clipped,
             });
         }
         let (dx, dy) = if vertical {
@@ -359,8 +337,6 @@ impl Font {
             .unwrap_or(self.default_width)
     }
 
-    /// `None` for a font whose text cannot be decoded: a Type0 font without `/ToUnicode`, or a
-    /// composite font that is not Identity-encoded. A font past a bound is an error (issue #1687).
     fn read(
         doc: &Document,
         font: &Dictionary,
@@ -383,7 +359,7 @@ impl Font {
             code_bytes: 1,
             vertical: false,
             to_unicode,
-            latin1: !is_type0,
+            latin1: !is_type0 && subtype != b"Type3",
             first_char: 0,
             widths: Vec::new(),
             cid_widths: BTreeMap::new(),
@@ -406,7 +382,6 @@ impl Font {
                 return Ok(None);
             }
             out.code_bytes = 2;
-            // `Identity-V` reads the same codes and writes them top to bottom.
             out.vertical = encoding == b"Identity-V";
             let Some(cid) = font
                 .get(b"DescendantFonts")
@@ -422,8 +397,6 @@ impl Font {
             if let Some(cap) = descriptor_cap(&cid) {
                 out.cap_height = cap;
             }
-            // A `/CIDToGIDMap` only picks glyphs from the program, and codes here are CIDs, so it
-            // does not change the text. A stream is still read, to bound what a font may hold.
             if let Some(map) = cid.get(b"CIDToGIDMap").ok().filter(|o| {
                 doc.dereference(o)
                     .is_ok_and(|(_, o)| matches!(o, Object::Stream(_)))
@@ -440,7 +413,6 @@ impl Font {
                 .and_then(|o| doc.dereference(o).ok())
                 .map(|(_, o)| o)
             {
-                // `/W` of a CID font: `c [w1 w2 ...]` and `c_first c_last w`.
                 let mut count = 0u64;
                 let too_many = |n: u64| font_limit("cid widths", MAX_CID_WIDTHS, n);
                 'widths: {
@@ -518,15 +490,9 @@ impl Font {
     }
 }
 
-/// The most codes a `/ToUnicode` CMap may map, counted per code a `bfchar` or `bfrange` entry
-/// sets (a code set twice counts twice). A CID font has at most 65 536 CIDs, so this is twice
-/// what a real font needs, and past it the CMap is a refusal.
 const MAX_CMAP_ENTRIES: u64 = 131_072;
-/// The most widths a CID font's `/W` array may set, counted the same way.
 const MAX_CID_WIDTHS: u64 = 131_072;
-/// The most UTF-16 units one `/ToUnicode` destination may have. Real maps write one to a few.
 const MAX_CMAP_DESTINATION: u64 = 64;
-/// The most glyphs a `/CIDToGIDMap` stream may hold: one 2 byte entry per CID.
 const MAX_CID_GLYPHS: u64 = 65_536;
 
 fn font_limit(what: &'static str, limit: u64, observed: u64) -> PdfVectorError {
@@ -537,9 +503,6 @@ fn font_limit(what: &'static str, limit: u64, observed: u64) -> PdfVectorError {
     }
 }
 
-/// The decoded bytes of a stream that a font points at (`/ToUnicode`, `/CIDToGIDMap`), counted
-/// against `max_font_bytes` through `spent`. `None` for what is not a stream or has a filter
-/// this cannot decode, which leaves the font without that side data.
 fn side_stream(
     doc: &Document,
     object: &Object,
@@ -571,11 +534,6 @@ fn side_stream(
     }
 }
 
-/// The `bfchar` and `bfrange` entries of a `/ToUnicode` CMap.
-///
-/// A destination is at most [`MAX_CMAP_DESTINATION`] UTF-16 units, and the bytes of the strings
-/// built count against `max_font_bytes` (through `spent`) before they are allocated, so a range
-/// over every code cannot hold the same long string 65 536 times.
 fn parse_cmap(
     text: &str,
     limits: &PdfVectorLimits,
@@ -615,8 +573,6 @@ fn parse_cmap(
         while let Some(at) = rest.find(begin) {
             rest = &rest[at + begin.len()..];
             let stop = rest.find(end).unwrap_or(rest.len());
-            // Tokens: the hex strings between `<` and `>` (not always separated by white space),
-            // and the brackets of a destination array.
             let mut tokens: Vec<String> = Vec::new();
             let mut chars = rest[..stop].chars();
             while let Some(c) = chars.next() {
@@ -666,14 +622,12 @@ fn parse_cmap(
                     }
                     k += 4 + list.len();
                 } else {
-                    // The whole range counts before any of it is built.
                     entries = entries.saturating_add(u64::from(hi.saturating_sub(lo)) + 1);
                     if entries > MAX_CMAP_ENTRIES {
                         return Err(too_many(entries));
                     }
                     short(dest)?;
                     let base = utf16(dest);
-                    // Every code keeps its own copy of the base, one character longer at most.
                     charge((base.len() as u64 + 4) * (u64::from(hi - lo) + 1))?;
                     for code in lo..=hi {
                         let mut units = base.clone();
