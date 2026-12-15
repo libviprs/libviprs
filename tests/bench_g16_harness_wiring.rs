@@ -82,6 +82,7 @@ fn row_named<'a>(doc: &'a Value, metric: &str) -> &'a Value {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn every_ignored_pvec_harness_calls_the_run_document_writer() {
     let mut missing = Vec::new();
     for name in HARNESSES {
@@ -98,6 +99,7 @@ fn every_ignored_pvec_harness_calls_the_run_document_writer() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn a_harness_row_becomes_one_row_per_figure_with_its_cell_and_kind() {
     let dir = scratch("rows");
     let written = with_bench_env(Some(&dir), || {
@@ -121,6 +123,7 @@ fn a_harness_row_becomes_one_row_per_figure_with_its_cell_and_kind() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn a_figure_the_run_could_not_read_is_left_out_instead_of_written_blank() {
     let dir = scratch("blank");
     with_bench_env(Some(&dir), || {
@@ -139,6 +142,7 @@ fn a_figure_the_run_could_not_read_is_left_out_instead_of_written_blank() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn a_placeholder_row_with_a_status_is_not_archived() {
     let dir = scratch("status");
     let placeholder =
