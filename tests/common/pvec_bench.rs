@@ -809,6 +809,10 @@ pub fn memory_regressions(base: &Value, cur: &Value) -> Vec<String> {
     out
 }
 
+pub fn archive_json_rows(_driver: &str, _rows: &[Value]) -> Option<PathBuf> {
+    None
+}
+
 pub fn archive_rows(driver: &str, warmups: u32, runs: u32, rows: Vec<Value>) -> Option<PathBuf> {
     let fixtures = cells(&manifest())
         .into_iter()
