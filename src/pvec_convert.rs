@@ -1263,7 +1263,7 @@ impl<'a> PvecConversion<'a> {
             .map_err(PvecConvertError::Flatten)?;
         let (mut flat_lines, mut leader_lines) = line_leaves(provider, &flat.entities);
         let mut shape_ctx = shapes::ShapeCtx::new(fonts.as_deref());
-        let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx);
+        let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx, Some(1.0));
         let (mut shape_texts, mut shape_inherits) = (symbols.texts, symbols.inherits);
         flat_lines.extend(symbols.leaves);
         leader_lines.extend(symbols.replaced);
@@ -1481,6 +1481,56 @@ impl<'a> PvecConversion<'a> {
                 }
             }
         }
+        let mut element_leaves: Vec<(usize, FlatEntity)> = Vec::new();
+        if let Some(p) = &pass
+            && !p.deferred.is_empty()
+        {
+            let per_unit = sheet.as_ref().map_or(1.0, |s| s.per_unit);
+            for &k in &drawn {
+                let Window::Drawn { map, rect, .. } = &windows[k].1 else {
+                    continue;
+                };
+                let paper = per_unit / map[0].hypot(map[1]);
+                if !(paper.is_finite() && paper > 0.0) {
+                    continue;
+                }
+                let frame = self.plot_mode.then(|| grown(*rect));
+                let hosts: Vec<FlatEntity> = p
+                    .deferred
+                    .iter()
+                    .filter(|h| {
+                        p.keeps(&flat_key(h))
+                            && frame.is_none_or(|r| leaf_box(h).is_none_or(|b| meets(b, map, r)))
+                    })
+                    .cloned()
+                    .collect();
+                let made = shapes::symbol_leaves(provider, &hosts, &mut shape_ctx, Some(paper));
+                let frozen = &windows[k].0.frozen_layers;
+                let mut dropped: BTreeSet<LeafKey> = BTreeSet::new();
+                for (new, host) in made.inherits {
+                    let layer = p.layer_of(&host).map(str::to_owned);
+                    if layer
+                        .as_deref()
+                        .is_some_and(|l| frozen.iter().any(|f| f.eq_ignore_ascii_case(l)))
+                    {
+                        dropped.insert(new);
+                        continue;
+                    }
+                    if let (Some(layer), Some(paint)) = (layer, p.paint_of(&host).copied()) {
+                        let layer = decisions.name(&layer);
+                        decisions.push(&new, layer, paint);
+                    }
+                }
+                decisions.rows.sort_by_key(Row::key);
+                shape_texts.extend(made.texts);
+                element_leaves.extend(
+                    made.leaves
+                        .into_iter()
+                        .filter(|f| !dropped.contains(&flat_key(f)))
+                        .map(|f| (k, f)),
+                );
+            }
+        }
         let model_layer = |k: &LeafKey| pass.as_ref().and_then(|p| p.layer_of(k));
         let paint_of = |k: &LeafKey| {
             decisions
@@ -1558,6 +1608,10 @@ impl<'a> PvecConversion<'a> {
                     items.push(Item::Model(p, i));
                     via.push((u32::try_from(k).unwrap_or(u32::MAX - 2) + 1, Some(k)));
                 }
+            }
+            for (k, f) in &element_leaves {
+                items.push(Item::Leaf(f));
+                via.push((u32::try_from(*k).unwrap_or(u32::MAX - 2) + 1, Some(*k)));
             }
         }
         let once = u32::try_from(windows.len()).unwrap_or(u32::MAX - 2) + 1;
@@ -5348,6 +5402,7 @@ pub(crate) struct ModelPass {
     decisions: Decisions,
     ole: BTreeMap<LeafKey, ole_preview::OleDrawn>,
     shape_notes: Vec<String>,
+    deferred: Vec<FlatEntity>,
     texts: BTreeMap<u64, crate::pvec::Annotation>,
     notes: Vec<String>,
     places: BTreeMap<crate::cad::ItemHandle, crate::cad::ItemHandle>,
@@ -5426,7 +5481,13 @@ impl ModelPass {
             .map_err(|e| refused(PvecConvertError::Flatten(e)))?;
         let (mut lines, mut leader_lines) = line_leaves(provider, &flat.entities);
         let mut shape_ctx = shapes::ShapeCtx::new(fonts);
-        let symbols = shapes::symbol_leaves(provider, &flat.entities, &mut shape_ctx);
+        let symbols = shapes::symbol_leaves(
+            provider,
+            &flat.entities,
+            &mut shape_ctx,
+            (!provider.paper_space_linetype_scaling()).then_some(1.0),
+        );
+        let deferred = symbols.deferred;
         let mut texts = symbols.texts;
         for (new, host) in &symbols.inherits {
             if let Some(r) = decisions.row(host) {
@@ -5625,6 +5686,7 @@ impl ModelPass {
             decisions,
             ole,
             shape_notes: shape_ctx.notes,
+            deferred,
             texts,
             notes,
             places,

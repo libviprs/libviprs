@@ -1,13 +1,3 @@
-//! A hostile-DWG corpus through the real decoder and the tiler (issue #1036).
-//!
-//! The native decoder is code libviprs links and cannot stop, so a crash in it
-//! is a crash of whatever process called it. These tests therefore run every
-//! mutated drawing in a child process: the parent asserts that no child died
-//! of a signal or a panic, which is what "no panic or UB from the corpus"
-//! means for a parser that is not Rust.
-//!
-//! Needs the native archive; without one the lane says so, unless
-//! `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1`, as in the other decoder tests.
 #![cfg(target_os = "linux")]
 
 use std::os::unix::process::ExitStatusExt;
@@ -15,15 +5,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
 use libviprs::cad::{CadDecoder, CadSource, ViewKind};
 use libviprs::vector::tiler::{TilerConfig, build_archive_from_view};
+use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
 
 const FILE: &str = "VIPRS_L23_FILE";
 const MUTATIONS: u64 = 40;
-/// The longest one file's mutations may take, in a debug build on a busy host.
 const FILE_WALL: Duration = Duration::from_secs(300);
-/// A drawing that opens and decodes is a pass, and so is one that is refused.
 const EXIT_PROCESSED: i32 = 0;
 
 fn fixtures() -> Vec<PathBuf> {
@@ -32,8 +20,6 @@ fn fixtures() -> Vec<PathBuf> {
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "dwg"))
-        // The deep-dimension drawing is the pathological case and is tested
-        // by name below; a mutation of a megabyte is not a quick one.
         .filter(|p| p.metadata().unwrap().len() < 64 << 10)
         .collect();
     v.push(root.join("sample_AC1018.dwg"));
@@ -48,8 +34,6 @@ fn lcg(s: &mut u64) -> u64 {
     *s >> 33
 }
 
-/// The `n`th deterministic mutation of `base`: byte flips, a zeroed run, a
-/// truncation, or a run copied over another.
 fn mutate(base: &[u8], n: u64) -> Vec<u8> {
     let mut s = n.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
     let mut b = base.to_vec();
@@ -60,7 +44,6 @@ fn mutate(base: &[u8], n: u64) -> Vec<u8> {
     match n % 4 {
         0 => {
             for _ in 0..1 + lcg(&mut s) % 8 {
-                // Past the version stamp, so the decoder is reached.
                 let at = 6 + (lcg(&mut s) % (len - 6)) as usize;
                 b[at] ^= 1 << (lcg(&mut s) % 8);
             }
@@ -108,7 +91,6 @@ fn convert(bytes: &[u8], dir: &Path) {
     let _ = build_archive_from_view(&*drawing, model.index(), &cfg, dir.join("o.pmtiles"), "x");
 }
 
-/// The child's side: every mutation of one file, in this process.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn child_entry() {
@@ -155,8 +137,6 @@ fn mutated_drawings_never_take_the_process_down() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        // A decoder that hangs on a mutation is a finding, not a stuck suite.
-        // Output is a few dozen short lines, well inside a pipe's buffer.
         while child.try_wait().unwrap().is_none() {
             if t.elapsed() >= FILE_WALL {
                 child.kill().ok();
@@ -213,7 +193,8 @@ fn the_pathological_deep_dimension_drawing_ends_inside_a_bound() {
         return;
     }
     let bytes = std::fs::read(
-        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/cad/g13/g13_dimension_deep.dwg"),
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .join("tests/fixtures/cad/g13/g13_dimension_deep.dwg"),
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -237,7 +218,8 @@ fn the_provider_limits_actually_bite() {
         return;
     }
     let bytes = std::fs::read(
-        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/cad/g13/g13_many_inserts.dwg"),
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .join("tests/fixtures/cad/g13/g13_many_inserts.dwg"),
     )
     .unwrap();
     let decode = |limits: ProviderLimits| {
@@ -256,9 +238,6 @@ fn the_provider_limits_actually_bite() {
     };
     let (ok, free) = decode(ProviderLimits::default());
     assert!(ok && free >= 30_000, "the unbounded decode gave {free}");
-    // The same drawing with the entity bound a hundred times under what it
-    // holds: the decode may end in an error or in a short, reported result,
-    // and must not deliver the whole drawing.
     let tight = ProviderLimits {
         max_entities: Some(300),
         ..ProviderLimits::default()
