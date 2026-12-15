@@ -733,6 +733,7 @@ fn pmtiles_versus_directory() {
 
     let envelope: serde_json::Value =
         serde_json::from_str(&document).expect("the exported document is JSON");
+    bench::archive_envelope("tests/pmtiles_benchmarks.rs", &envelope);
     let parsed = envelope["rows"]
         .as_array()
         .expect("the document carries a rows array")
