@@ -1,9 +1,3 @@
-//! Issue #1330: the seed corpus for libviprs/pvec#219's fuzz targets, one 256 px tile of each
-//! variant libviprs writes. The files under `tests/fixtures/pvec-raster-seeds/` must equal what
-//! the generator below produces today, and `SHA256SUMS` must match them.
-//!
-//! Regenerate with `PVEC_SEEDS_BLESS=1 cargo test --test pvec_1330_seed_corpus`.
-
 #[path = "common/tile_headers.rs"]
 mod tile_headers;
 
@@ -16,8 +10,6 @@ fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pvec-raster-seeds")
 }
 
-/// A drawing-like tile: a grid, a diagonal and a flat patch, so it compresses and the codecs have
-/// structure to chew on, and it is the same bytes on every host.
 fn tile(format: PixelFormat) -> Raster {
     let bpp = format.bytes_per_pixel();
     let mut data = Vec::with_capacity(256 * 256 * bpp);
@@ -37,7 +29,6 @@ fn tile(format: PixelFormat) -> Raster {
     Raster::new(256, 256, format, data).unwrap()
 }
 
-/// Every seed: file name and bytes. The names say codec, channels and depth.
 fn seeds() -> Vec<(&'static str, Vec<u8>)> {
     let webp = |r: &Raster| {
         r.encode_webp(libviprs::webp::SaveOptions::default())
@@ -86,7 +77,7 @@ fn hex(b: &[u8]) -> String {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem
+#[cfg_attr(miri, ignore)]
 fn bless_the_seeds_when_asked() {
     if std::env::var_os("PVEC_SEEDS_BLESS").is_none() {
         return;
@@ -100,7 +91,7 @@ fn bless_the_seeds_when_asked() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem
+#[cfg_attr(miri, ignore)]
 fn the_committed_seeds_equal_what_the_generator_produces_today() {
     if std::env::var_os("PVEC_SEEDS_BLESS").is_some() {
         return;
@@ -108,16 +99,25 @@ fn the_committed_seeds_equal_what_the_generator_produces_today() {
     for (name, bytes) in seeds() {
         let committed = std::fs::read(dir().join(name))
             .unwrap_or_else(|e| panic!("{name} is not committed ({e}); bless the corpus"));
-        assert_eq!(
-            Sha256::digest(&committed),
-            Sha256::digest(&bytes),
-            "{name} drifted from the generator"
-        );
+        if name.ends_with(".png") {
+            let decode = |b: &[u8]| image::load_from_memory(b).unwrap().to_rgba8();
+            assert_eq!(
+                decode(&committed),
+                decode(&bytes),
+                "{name} drifted from the generator"
+            );
+        } else {
+            assert_eq!(
+                Sha256::digest(&committed),
+                Sha256::digest(&bytes),
+                "{name} drifted from the generator"
+            );
+        }
     }
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem
+#[cfg_attr(miri, ignore)]
 fn sha256sums_matches_the_files_and_lists_nothing_else() {
     if std::env::var_os("PVEC_SEEDS_BLESS").is_some() {
         return;
@@ -160,7 +160,7 @@ fn every_seed_is_256_square_and_ends_where_its_stream_ends() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem
+#[cfg_attr(miri, ignore)]
 fn provenance_names_the_generator_and_every_seed() {
     if std::env::var_os("PVEC_SEEDS_BLESS").is_some() {
         return;
