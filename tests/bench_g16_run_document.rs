@@ -23,7 +23,29 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+const OBSERVED: [&str; 3] = [
+    "LIBVIPRS_BENCH_EMULATED",
+    "LIBVIPRS_BENCH_CPUS",
+    "LIBVIPRS_BENCH_MEMORY",
+];
+
 fn with_bench_env<T>(out: Option<&Path>, run: impl FnOnce() -> T) -> T {
+    with_observed_env(
+        out,
+        &[
+            ("LIBVIPRS_BENCH_EMULATED", Some("false")),
+            ("LIBVIPRS_BENCH_CPUS", Some("2")),
+            ("LIBVIPRS_BENCH_MEMORY", Some("3g")),
+        ],
+        run,
+    )
+}
+
+fn with_observed_env<T>(
+    out: Option<&Path>,
+    env: &[(&str, Option<&str>)],
+    run: impl FnOnce() -> T,
+) -> T {
     let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
     unsafe {
         match out {
@@ -37,10 +59,19 @@ fn with_bench_env<T>(out: Option<&Path>, run: impl FnOnce() -> T) -> T {
             "69949e6d0f1e2d3c4b5a69788796a5b4c3d2e1f0",
         );
         std::env::set_var("LIBVIPRS_BENCH_DIRTY", "false");
+        for (name, value) in env {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
     }
     let result = run();
     unsafe {
         std::env::remove_var("LIBVIPRS_BENCH_OUT");
+        for name in OBSERVED {
+            std::env::remove_var(name);
+        }
     }
     result
 }
@@ -91,6 +122,7 @@ fn refusals_of_165(doc: &Value) -> Vec<String> {
         "provenance.ncpu",
         "provenance.containerLimits",
         "provenance.node.features",
+        "provenance.emulated",
         "protocol.warmups",
         "protocol.runs",
         "load.before",
@@ -224,7 +256,7 @@ fn a_tiny_pvec_cell_writes_a_document_with_every_field_165_requires() {
         written.is_some(),
         "LIBVIPRS_BENCH_OUT was set and nothing was written"
     );
-    assert_admissible(&read_only_document(&dir), "libviprs.pvec");
+    assert_admissible(&read_only_document(&dir), "libviprs.pvec-convert");
 }
 
 #[test]
@@ -242,7 +274,7 @@ fn the_pvec_document_names_the_manifest_cells_with_their_digests() {
             continue;
         };
         expected += 1;
-        let id = format!("libviprs.pvec/{name}");
+        let id = format!("libviprs.pvec-convert/{name}");
         let found = fixtures
             .iter()
             .find(|f| f["id"] == id)
@@ -388,7 +420,7 @@ fn the_conv_fixed_row_example_writes_a_document_for_its_two_kernels() {
         "LIBVIPRS_BENCH_OUT was set and nothing was written"
     );
     let doc = read_only_document(&dir);
-    assert_admissible(&doc, "libviprs.conv");
+    assert_admissible(&doc, "libviprs.conv-fixed");
     assert_eq!(doc["protocol"]["runs"], 9);
     let rows = doc["rows"].as_array().expect("rows");
     for kernel in ["gauss_s1.4", "box5"] {
@@ -402,4 +434,80 @@ fn the_conv_fixed_row_example_writes_a_document_for_its_two_kernels() {
         }
     }
     assert_eq!(doc["fixtures"].as_array().expect("fixtures").len(), 1);
+    assert_eq!(doc["fixtures"][0]["id"], "libviprs.conv-fixed/rgb8-4x4-lcg");
+}
+
+fn pvec_document_with(env: &[(&str, Option<&str>)], name: &str) -> Value {
+    let dir = scratch(name);
+    with_observed_env(Some(&dir), env, || {
+        pvec_bench::archive_rows("tests/pvec_provider_bench.rs", 1, 3, pvec_rows())
+    });
+    read_only_document(&dir)
+}
+
+#[test]
+fn emulated_is_null_and_refused_by_name_when_the_variable_is_unset() {
+    let doc = pvec_document_with(
+        &[
+            ("LIBVIPRS_BENCH_EMULATED", None),
+            ("LIBVIPRS_BENCH_CPUS", Some("2")),
+            ("LIBVIPRS_BENCH_MEMORY", Some("3g")),
+        ],
+        "emulated-unset",
+    );
+    assert!(doc["provenance"]["emulated"].is_null());
+    assert!(refusals_of_165(&doc).contains(&"provenance.emulated is absent".to_string()));
+}
+
+#[test]
+fn emulated_follows_the_variable_when_it_says_true_or_false() {
+    for (value, expected) in [("true", true), ("false", false)] {
+        let doc = pvec_document_with(
+            &[
+                ("LIBVIPRS_BENCH_EMULATED", Some(value)),
+                ("LIBVIPRS_BENCH_CPUS", Some("2")),
+                ("LIBVIPRS_BENCH_MEMORY", Some("3g")),
+            ],
+            "emulated-set",
+        );
+        assert_eq!(doc["provenance"]["emulated"], expected);
+    }
+}
+
+#[test]
+fn container_limits_are_null_unless_both_cpus_and_memory_are_set() {
+    for (cpus, memory, name) in [
+        (None, None, "limits-none"),
+        (Some("2"), None, "limits-cpus-only"),
+        (None, Some("3g"), "limits-memory-only"),
+    ] {
+        let doc = pvec_document_with(
+            &[
+                ("LIBVIPRS_BENCH_EMULATED", Some("false")),
+                ("LIBVIPRS_BENCH_CPUS", cpus),
+                ("LIBVIPRS_BENCH_MEMORY", memory),
+            ],
+            name,
+        );
+        assert!(doc["provenance"]["containerLimits"].is_null(), "{name}");
+        assert!(
+            refusals_of_165(&doc).contains(&"provenance.containerLimits is absent".to_string())
+        );
+    }
+}
+
+#[test]
+fn container_limits_are_written_when_both_are_set() {
+    let doc = pvec_document_with(
+        &[
+            ("LIBVIPRS_BENCH_EMULATED", Some("false")),
+            ("LIBVIPRS_BENCH_CPUS", Some("2")),
+            ("LIBVIPRS_BENCH_MEMORY", Some("3g")),
+        ],
+        "limits-both",
+    );
+    assert_eq!(
+        doc["provenance"]["containerLimits"],
+        json!({"cpus": "2", "memory": "3g"})
+    );
 }
