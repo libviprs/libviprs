@@ -247,6 +247,7 @@ fn pvec_rows() -> Vec<Value> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn a_tiny_pvec_cell_writes_a_document_with_every_field_165_requires() {
     let dir = scratch("pvec-doc");
     let written = with_bench_env(Some(&dir), || {
@@ -260,6 +261,7 @@ fn a_tiny_pvec_cell_writes_a_document_with_every_field_165_requires() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn the_pvec_document_names_the_manifest_cells_with_their_digests() {
     let dir = scratch("pvec-fixtures");
     with_bench_env(Some(&dir), || {
@@ -286,6 +288,7 @@ fn the_pvec_document_names_the_manifest_cells_with_their_digests() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn a_row_carries_median_min_max_samples_and_the_unstable_mark_over_twenty_percent() {
     let dir = scratch("pvec-stats");
     with_bench_env(Some(&dir), || {
@@ -326,6 +329,7 @@ fn a_row_carries_median_min_max_samples_and_the_unstable_mark_over_twenty_percen
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn a_row_with_a_blank_value_stops_the_harness_instead_of_being_written() {
     let dir = scratch("pvec-blank");
     let outcome = std::panic::catch_unwind(|| {
@@ -356,6 +360,7 @@ fn with_the_variable_unset_nothing_is_written() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn a_tiny_pmtiles_cell_writes_a_document_with_every_field_165_requires() {
     let dir = scratch("pmtiles-doc");
     let measurement = bench::Measurement::new(
@@ -403,6 +408,7 @@ fn a_tiny_pmtiles_cell_writes_a_document_with_every_field_165_requires() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn the_conv_fixed_row_example_writes_a_document_for_its_two_kernels() {
     let dir = scratch("conv-doc");
     let image =
@@ -446,6 +452,7 @@ fn pvec_document_with(env: &[(&str, Option<&str>)], name: &str) -> Value {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn emulated_is_null_and_refused_by_name_when_the_variable_is_unset() {
     let doc = pvec_document_with(
         &[
@@ -460,6 +467,7 @@ fn emulated_is_null_and_refused_by_name_when_the_variable_is_unset() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn emulated_follows_the_variable_when_it_says_true_or_false() {
     for (value, expected) in [("true", true), ("false", false)] {
         let doc = pvec_document_with(
@@ -475,6 +483,7 @@ fn emulated_follows_the_variable_when_it_says_true_or_false() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn container_limits_are_null_unless_both_cpus_and_memory_are_set() {
     for (cpus, memory, name) in [
         (None, None, "limits-none"),
@@ -497,6 +506,7 @@ fn container_limits_are_null_unless_both_cpus_and_memory_are_set() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn container_limits_are_written_when_both_are_set() {
     let doc = pvec_document_with(
         &[
