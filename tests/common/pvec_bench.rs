@@ -814,11 +814,14 @@ pub fn archive_rows(driver: &str, warmups: u32, runs: u32, rows: Vec<Value>) -> 
         .into_iter()
         .filter_map(|(name, cell)| {
             let sha = cell["sha256"].as_str()?.to_string();
-            Some((format!("libviprs.pvec/{name}"), format!("sha256:{sha}")))
+            Some((
+                format!("libviprs.pvec-convert/{name}"),
+                format!("sha256:{sha}"),
+            ))
         })
         .collect();
     bench_run::Run::begin(
-        "libviprs.pvec",
+        "libviprs.pvec-convert",
         "pvec-bench",
         driver,
         fixtures,

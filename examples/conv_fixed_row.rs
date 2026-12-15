@@ -30,7 +30,7 @@ pub fn write_document(
 ) -> Option<std::path::PathBuf> {
     let digest = format!("sha256:{}", bench_run::hex(&Sha256::digest(image.data())));
     let id = format!(
-        "libviprs.conv/rgb8-{}x{}-lcg",
+        "libviprs.conv-fixed/rgb8-{}x{}-lcg",
         image.width(),
         image.height()
     );
@@ -54,7 +54,7 @@ pub fn write_document(
         }
     }
     bench_run::Run::begin(
-        "libviprs.conv",
+        "libviprs.conv-fixed",
         "conv-fixed-row",
         "examples/conv_fixed_row.rs",
         fixtures,

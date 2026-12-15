@@ -7,12 +7,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-pub fn out_dir() -> Option<PathBuf> {
-    std::env::var_os("LIBVIPRS_BENCH_OUT")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-}
-
 pub fn row(metric: &str, kind: &str, unit: &str, value: f64, cell: Value) -> Value {
     json!({"metric": metric, "kind": kind, "unit": unit, "value": value, "cell": cell})
 }
@@ -70,7 +64,10 @@ impl Run {
     }
 
     pub fn write(mut self, mut rows: Vec<Value>) -> Result<Option<PathBuf>, String> {
-        let Some(dir) = out_dir() else {
+        let Some(dir) = std::env::var_os("LIBVIPRS_BENCH_OUT")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+        else {
             return Ok(None);
         };
         let host = std::env::var("LIBVIPRS_BENCH_HOST")
@@ -89,7 +86,10 @@ impl Run {
         if self.during.is_empty() {
             self.sample();
         }
-        let commit = env_or("LIBVIPRS_BENCH_COMMIT", || git(&["rev-parse", "HEAD"]));
+        let commit = std::env::var("LIBVIPRS_BENCH_COMMIT")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| git(&["rev-parse", "HEAD"]));
         let dirty = match std::env::var("LIBVIPRS_BENCH_DIRTY").ok().as_deref() {
             Some("true") => Some(true),
             Some("false") => Some(false),
@@ -117,14 +117,30 @@ impl Run {
                 "hostName": host,
                 "os": std::env::consts::OS,
                 "arch": std::env::consts::ARCH,
-                "cpuModel": cpu_model(),
+                "cpuModel": std::fs::read_to_string("/proc/cpuinfo")
+                    .ok()
+                    .and_then(|text| {
+                        text.lines()
+                            .find_map(|l| l.strip_prefix("model name"))
+                            .and_then(|rest| rest.split(':').nth(1))
+                            .map(|m| m.trim().to_string())
+                    })
+                    .or_else(|| command("sysctl", &["-n", "machdep.cpu.brand_string"]))
+                    .unwrap_or_else(|| "unknown".to_string()),
                 "ncpu": std::thread::available_parallelism().map_or(1, |n| n.get()),
                 "kernel": command("uname", &["-r"]),
-                "containerLimits": {
-                    "cpus": std::env::var("LIBVIPRS_BENCH_CPUS").ok(),
-                    "memory": std::env::var("LIBVIPRS_BENCH_MEMORY").ok(),
+                "containerLimits": match (
+                    std::env::var("LIBVIPRS_BENCH_CPUS").ok().filter(|v| !v.is_empty()),
+                    std::env::var("LIBVIPRS_BENCH_MEMORY").ok().filter(|v| !v.is_empty()),
+                ) {
+                    (Some(cpus), Some(memory)) => json!({"cpus": cpus, "memory": memory}),
+                    _ => Value::Null,
                 },
-                "emulated": std::env::var("LIBVIPRS_BENCH_EMULATED").is_ok_and(|v| v == "true"),
+                "emulated": match std::env::var("LIBVIPRS_BENCH_EMULATED").ok().as_deref() {
+                    Some("true") => json!(true),
+                    Some("false") => json!(false),
+                    _ => Value::Null,
+                },
                 "commit": commit,
                 "dirty": dirty,
                 "allowDirty": std::env::var("LIBVIPRS_BENCH_ALLOW_DIRTY").is_ok_and(|v| v == "true"),
@@ -174,13 +190,6 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn env_or(name: &str, fallback: impl FnOnce() -> Option<String>) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .or_else(fallback)
-}
-
 fn command(program: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(program).args(args).output().ok()?;
     out.status
@@ -198,19 +207,6 @@ fn git(args: &[&str]) -> Option<String> {
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-fn cpu_model() -> String {
-    std::fs::read_to_string("/proc/cpuinfo")
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find_map(|l| l.strip_prefix("model name"))
-                .and_then(|rest| rest.split(':').nth(1))
-                .map(|m| m.trim().to_string())
-        })
-        .or_else(|| command("sysctl", &["-n", "machdep.cpu.brand_string"]))
-        .unwrap_or_else(|| "unknown".to_string())
 }
 
 fn load_sample() -> Value {

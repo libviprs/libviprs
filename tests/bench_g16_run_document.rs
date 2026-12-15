@@ -490,7 +490,9 @@ fn container_limits_are_null_unless_both_cpus_and_memory_are_set() {
             name,
         );
         assert!(doc["provenance"]["containerLimits"].is_null(), "{name}");
-        assert!(refusals_of_165(&doc).contains(&"provenance.containerLimits is absent".to_string()));
+        assert!(
+            refusals_of_165(&doc).contains(&"provenance.containerLimits is absent".to_string())
+        );
     }
 }
 
