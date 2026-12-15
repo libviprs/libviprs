@@ -20,8 +20,15 @@ fn bench_targets() -> Vec<String> {
     names
 }
 
-fn runs_a_bench(_line: &str, _names: &[String]) -> bool {
-    false
+fn runs_a_bench(line: &str, names: &[String]) -> bool {
+    let line = line.trim();
+    if line.starts_with('#') {
+        return false;
+    }
+    line.contains("cargo bench")
+        || line.contains("--ignored")
+        || line.contains("--include-ignored")
+        || names.iter().any(|n| line.contains(n.as_str()))
 }
 
 fn gate_files() -> Vec<PathBuf> {

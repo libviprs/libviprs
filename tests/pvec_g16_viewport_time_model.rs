@@ -27,16 +27,35 @@ fn cost_rows_path() -> PathBuf {
         })
 }
 
-fn load_costs(_path: &std::path::Path) -> Result<BTreeMap<String, f64>, String> {
-    Ok(BTreeMap::new())
+fn load_costs(path: &std::path::Path) -> Result<BTreeMap<String, f64>, String> {
+    let raw: Value =
+        serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    let rows = raw["rows"].as_array().ok_or("no rows")?;
+    let mut costs = BTreeMap::new();
+    for row in rows {
+        let op = row["op"].as_str().ok_or("a row without an op")?;
+        let ns = row["ns"]
+            .as_f64()
+            .ok_or_else(|| format!("{op} has a blank cost"))?;
+        costs.insert(op.to_string(), ns);
+    }
+    for op in OPS {
+        if !costs.contains_key(op) {
+            return Err(format!("no row for {op}"));
+        }
+    }
+    Ok(costs)
 }
 
-fn flat_time_ns(_reads: &Reads, _costs: &BTreeMap<String, f64>) -> f64 {
-    0.0
+fn flat_time_ns(reads: &Reads, costs: &BTreeMap<String, f64>) -> f64 {
+    reads.flat_leaves as f64 * costs["flat_leaf_read"]
 }
 
-fn instanced_time_ns(_reads: &Reads, _costs: &BTreeMap<String, f64>) -> f64 {
-    0.0
+fn instanced_time_ns(reads: &Reads, costs: &BTreeMap<String, f64>) -> f64 {
+    reads.placements as f64 * costs["placement_read"]
+        + reads.prototype_leaves as f64 * costs["prototype_leaf_read"]
+        + reads.transforms as f64 * costs["transform"]
 }
 
 fn hand_built_cell() -> Vec<u8> {
