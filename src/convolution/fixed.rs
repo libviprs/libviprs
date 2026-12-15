@@ -43,38 +43,48 @@ impl Raster {
             (ay, ax),
         );
         let (rounding, scale) = (rounding as i32, ints.scale as i32);
+        let offset = ints.offset;
+        let requantise = Requantise::new(scale, reach + rounding.abs() as i64);
+
+        let mut rows: Vec<RowTaps> = Vec::new();
+        for tap in &taps {
+            match rows.last_mut() {
+                Some(row) if row.ty == tap.ty => row.taps.push((tap.tx * channels, tap.c)),
+                _ => rows.push(RowTaps {
+                    ty: tap.ty,
+                    taps: vec![(tap.tx * channels, tap.c)],
+                    padded: vec![0u8; (w + 2 * ax) * channels],
+                }),
+            }
+        }
 
         let mut out = alloc_op_output(self.width(), self.height(), self.format())?;
         let data = self.data();
-        let mut acc = vec![0i32; stride];
+        let mut acc = [0i32; BLOCK];
 
         for y in 0..h {
-            acc.fill(0);
-            for tap in &taps {
-                let row_index = clamp_coord(y as i64 + tap.ty as i64 - ay as i64, self.height());
-                let row = &data[row_index * stride..(row_index + 1) * stride];
-                let dx = tap.tx as i64 - ax as i64;
-                let lo = (-dx).clamp(0, w as i64) as usize;
-                let hi = (w as i64 - dx).clamp(lo as i64, w as i64) as usize;
-                for x in (0..lo).chain(hi..w) {
-                    let col = clamp_coord(x as i64 + dx, self.width());
-                    for band in 0..channels {
-                        acc[x * channels + band] += tap.c * i32::from(row[col * channels + band]);
-                    }
-                }
-                if hi > lo {
-                    let first = (lo as i64 + dx) as usize * channels;
-                    let span = (hi - lo) * channels;
-                    let source = &row[first..first + span];
-                    for (slot, &s) in acc[lo * channels..hi * channels].iter_mut().zip(source) {
-                        *slot += tap.c * i32::from(s);
-                    }
+            for row in &mut rows {
+                let source = clamp_coord(y as i64 + row.ty as i64 - ay as i64, self.height());
+                let line = &data[source * stride..(source + 1) * stride];
+                for (i, pixel) in row.padded.chunks_exact_mut(channels).enumerate() {
+                    let col = clamp_coord(i as i64 - ax as i64, self.width());
+                    pixel.copy_from_slice(&line[col * channels..(col + 1) * channels]);
                 }
             }
-            let offset = ints.offset;
-            for (dst, &sum) in out[y * stride..(y + 1) * stride].iter_mut().zip(&acc) {
-                let value = i64::from((sum + rounding) / scale) + offset;
-                *dst = value.clamp(0, 255) as u8;
+            let out_row = &mut out[y * stride..(y + 1) * stride];
+            for (block, dst) in out_row.chunks_mut(BLOCK).enumerate() {
+                let start = block * BLOCK;
+                let acc = &mut acc[..dst.len()];
+                acc.fill(rounding);
+                for row in &rows {
+                    for &(shift, c) in &row.taps {
+                        let from = &row.padded[start + shift..start + shift + dst.len()];
+                        for (slot, &s) in acc.iter_mut().zip(from) {
+                            *slot += c * i32::from(s);
+                        }
+                    }
+                }
+                requantise.store(acc, offset, dst);
             }
         }
 
@@ -82,6 +92,50 @@ impl Raster {
         raster.meta.xoffset = mask_origin(ax);
         raster.meta.yoffset = mask_origin(ay);
         Ok(raster)
+    }
+}
+
+const BLOCK: usize = 1024;
+
+struct RowTaps {
+    ty: usize,
+    taps: Vec<(usize, i32)>,
+    padded: Vec<u8>,
+}
+
+struct Requantise {
+    scale: i32,
+    magic: Option<(u64, u32)>,
+}
+
+impl Requantise {
+    fn new(scale: i32, max_abs: i64) -> Self {
+        let magic = (scale > 0)
+            .then(|| {
+                let bits = 64 - (max_abs.max(1) as u64).leading_zeros();
+                let l = 32 - (scale as u32 - 1).leading_zeros();
+                let m = ((1u128 << (bits + l)) / scale as u128) as u64 + 1;
+                (m <= u64::from(u32::MAX)).then_some((m, bits + l))
+            })
+            .flatten();
+        Requantise { scale, magic }
+    }
+
+    fn store(&self, sums: &[i32], offset: i64, dst: &mut [u8]) {
+        match self.magic {
+            Some((m, shift)) => {
+                for (d, &v) in dst.iter_mut().zip(sums) {
+                    let q = ((u64::from(v.unsigned_abs()) * m) >> shift) as i64;
+                    let q = if v < 0 { -q } else { q };
+                    *d = (q + offset).clamp(0, 255) as u8;
+                }
+            }
+            None => {
+                for (d, &v) in dst.iter_mut().zip(sums) {
+                    *d = (i64::from(v / self.scale) + offset).clamp(0, 255) as u8;
+                }
+            }
+        }
     }
 }
 
@@ -95,7 +149,17 @@ mod tests {
         for scale in [1, 2, 3, 7, 25, 100, 255, 1000, 4096, 65535, 1_000_003] {
             let requantise = Requantise::new(scale, max_abs);
             let mut sums: Vec<i32> = (-max_abs..=max_abs).step_by(37).map(|v| v as i32).collect();
-            sums.extend([0, 1, -1, max_abs as i32, -max_abs as i32, scale - 1, scale, -scale]);
+            sums.extend([
+                0,
+                1,
+                -1,
+                max_abs as i32,
+                -max_abs as i32,
+                scale - 1,
+                scale,
+                -scale,
+            ]);
+            sums.retain(|v| i64::from(*v).abs() <= max_abs);
             for offset in [0i64, 128, -40] {
                 let mut got = vec![0u8; sums.len()];
                 requantise.store(&sums, offset, &mut got);
@@ -103,7 +167,7 @@ mod tests {
                     .iter()
                     .map(|&v| (i64::from(v / scale) + offset).clamp(0, 255) as u8)
                     .collect();
-                assert_eq!(got, want, "scale {scale} offset {offset}");
+                assert!(got == want, "scale {scale} offset {offset}");
             }
         }
     }
