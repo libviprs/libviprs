@@ -809,6 +809,90 @@ pub fn memory_regressions(base: &Value, cur: &Value) -> Vec<String> {
     out
 }
 
+pub fn archive_json_rows(driver: &str, rows: &[Value]) -> Option<PathBuf> {
+    let (time, peak, bytes, count) = (
+        [
+            "wall_secs",
+            "plain_wall_secs",
+            "indexed_wall_secs",
+            "tier0_wall_secs",
+            "pass_secs",
+            "ns_per_entity",
+            "entities_per_s",
+        ],
+        [
+            "tracked_peak",
+            "peak_rss_bytes",
+            "open_only_held",
+            "open_only_tracked_peak",
+        ],
+        ["artifact_bytes", "allocated_bytes", "bytes_spilled"],
+        [
+            "entities",
+            "leaves",
+            "kept",
+            "promoted",
+            "block_frames",
+            "spill_count",
+            "peak_queue_depth",
+        ],
+    );
+    let identity = [
+        "bench",
+        "cell",
+        "strategy",
+        "scale",
+        "capacity",
+        "class",
+        "mix",
+        "spill_budget",
+    ];
+    let mut out = Vec::new();
+    for row in rows.iter().filter(|r| r.get("status").is_none()) {
+        let cell = Value::Object(
+            identity
+                .iter()
+                .filter_map(|k| {
+                    Some((k.to_string(), row.get(*k).filter(|v| !v.is_null())?.clone()))
+                })
+                .collect(),
+        );
+        for key in time {
+            let Some(stat) = row.get(key).filter(|s| s["median"].is_number()) else {
+                continue;
+            };
+            let samples: Vec<f64> = ["min", "median", "max"]
+                .iter()
+                .filter_map(|k| stat[*k].as_f64())
+                .collect();
+            let unit = match key {
+                "ns_per_entity" => "ns/entity",
+                "entities_per_s" => "entities/s",
+                _ => "s",
+            };
+            out.push(bench_run::sampled_row(
+                key,
+                "time",
+                unit,
+                &samples,
+                cell.clone(),
+            ));
+        }
+        for (keys, kind, unit) in [
+            (&peak[..], "peak", "bytes"),
+            (&bytes[..], "bytes", "bytes"),
+            (&count[..], "count", "count"),
+        ] {
+            for key in keys {
+                if let Some(value) = row.get(*key).and_then(Value::as_f64) {
+                    out.push(bench_run::row(key, kind, unit, value, cell.clone()));
+                }
+            }
+        }
+    }
+    archive_rows(driver, 1, 3, out)
+}
+
 pub fn archive_rows(driver: &str, warmups: u32, runs: u32, rows: Vec<Value>) -> Option<PathBuf> {
     let fixtures = cells(&manifest())
         .into_iter()

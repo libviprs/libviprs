@@ -1,21 +1,3 @@
-//! N8.2 (#1433, slice of #1064): what the DWG provider costs, per cell of the corpus.
-//!
-//! `#[ignore]`d and run with `--ignored --nocapture`, in the crate's convention: no `criterion`, no
-//! `benches/`, a counting allocator for the tracked figures and `VmHWM` for the process peak. The
-//! provider's own cost is open plus block resolution (`BlockResolver::flatten`) with no provenance
-//! sink and nothing after it: normalization is not fed, so the number is the provider's alone.
-//!
-//! ```text
-//! LIBVIPRS_BENCH_HOST=mars cargo test --release --features pvec-convert \
-//!     --test pvec_provider_bench -- --ignored --nocapture provider_bench
-//! ```
-//!
-//! The run waits for a quiet host (one-minute load under the cpu count for three polls) and
-//! refuses, with the loads it saw, when there is none; it checks again afterwards and discards the
-//! run when the host got busy. Each figure is the median of three runs with min and max, and a
-//! spread over 20% marks the row unstable. Set `LIBVIPRS_BENCH_BASELINE_OUT=path` to write the rows
-//! in the baseline's shape.
-
 #![cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 
 #[path = "common/pvec_alloc.rs"]
@@ -41,7 +23,6 @@ use serde_json::{Value, json};
 #[global_allocator]
 static ALLOC: pvec_alloc::Counting = pvec_alloc::Counting;
 
-/// What one extraction of a drawing came to.
 struct Run {
     secs: f64,
     leaves: u64,
@@ -51,8 +32,6 @@ struct Run {
     allocated: u64,
 }
 
-/// Opens `bytes` and flattens model space. With `open` false only the flatten is timed, the
-/// provider having been opened beforehand (the recursion sweep wants the walk alone).
 fn extract(bytes: &[u8]) -> Run {
     let m = pvec_alloc::mark();
     let t = Instant::now();
@@ -94,8 +73,6 @@ fn stat_json(s: Stat) -> Value {
 
 fn measure(cell: &str, bytes: &[u8], platform: &str) -> Value {
     let rss_reset = reset_peak_rss();
-    // A cell that takes milliseconds is run in a batch, so a sample is at least a quarter second
-    // and the clock's granularity and the first-touch cost are not the figure.
     let reps = (0.25 / extract(bytes).secs).ceil().max(1.0) as usize;
     let runs: Vec<Run> = (0..3)
         .map(|_| {
@@ -108,8 +85,6 @@ fn measure(cell: &str, bytes: &[u8], platform: &str) -> Value {
         })
         .collect();
     let rss = peak_rss();
-    // What opening the drawing alone holds and peaks at (the document, before any flatten), largest of
-    // three runs (#1515).
     let opens: Vec<(u64, u64)> = (0..3).map(|_| pvec_stages::open_only(bytes)).collect();
     let leaves = runs[0].leaves;
     assert!(
@@ -164,8 +139,6 @@ fn measure(cell: &str, bytes: &[u8], platform: &str) -> Value {
     row
 }
 
-/// `block_heavy` at nesting depth `d`, with about `2^16` instances in all whatever the depth, so a
-/// time per instance compares across depths. Only the walk is timed.
 fn sweep_point(d: u64) -> (f64, u64) {
     let per_root = (1u64 << d) - 1;
     let roots = (65_535u64).div_ceil(per_root);
@@ -247,6 +220,7 @@ fn provider_bench() {
         "discarding the run: the one-minute load rose to {after} (it was {before}) against {} cpus",
         host_cpus()
     );
+    pvec_bench::archive_json_rows("tests/pvec_provider_bench.rs", &rows);
     if let Ok(out) = std::env::var("LIBVIPRS_BENCH_BASELINE_OUT") {
         let map: serde_json::Map<String, Value> = rows
             .iter()

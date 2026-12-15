@@ -1,28 +1,3 @@
-//! N8.4 (#1440, slice of #1064): what a conversion holds in memory, and how that moves with the
-//! drawing.
-//!
-//! `#[ignore]`d. The parent test runs every variant in a child process of this same binary, so one
-//! run's RSS cannot leak into the next, and a separate child writes the drawing to disk first, so
-//! the drawing's own construction is not in the conversion's peak. Two bases are reported because
-//! they answer different questions: the counting allocator's live-heap peak above where the
-//! conversion started (the drawing's bytes are already held and are excluded), and the kernel's
-//! `VmHWM` for the whole child.
-//!
-//! Two strategies are measured: the direct in-memory one and the spill (`PvecConversion::spill`). The
-//! two-pass strategy has no code and prints a row saying so. The spill bytes are the peak size of
-//! the files in the spill root, sampled while the conversion runs, since the facade does not report
-//! them. The ceilings and the per-entity agreement are reported against the restated criterion
-//! (#1481), not asserted.
-//!
-//! ```text
-//! LIBVIPRS_BENCH_HOST=mars cargo test --release --features pvec-convert \
-//!     --test pvec_bounded_memory_bench -- --ignored --nocapture bounded_memory_bench
-//! ```
-//!
-//! `bounded_memory_stages_bench` splits the direct conversion's tracked peak by stage (open, view,
-//! flatten, classify, write, report) on `large_industrial` at three scales, through
-//! `common/pvec_stages.rs` (#1515, slice of #1481).
-
 #![cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 
 #[path = "common/pvec_alloc.rs"]
@@ -49,13 +24,9 @@ use serde_json::{Value, json};
 #[global_allocator]
 static ALLOC: pvec_alloc::Counting = pvec_alloc::Counting;
 
-/// The ceilings of the restated criterion (#1481): 1.75 GiB process peak RSS and 1.4 GiB tracked
-/// allocation peak for `large_industrial` at 1,025,000 entities. The criterion first written (1.5 GiB
-/// and 1.0 GiB) was not met and is withdrawn, see `docs/pvec-benchmarks.md`.
 const RSS_CEILING: u64 = 7 << 28;
 const TRACKED_CEILING: u64 = 1_503_238_554;
 
-/// The generator parameters of `cell` scaled by `scale` (a count of 1 is the manifest's).
 fn scaled(cell: &str, scale: f64) -> Value {
     let m = manifest();
     let c = &cells(&m)[cell];
@@ -100,7 +71,6 @@ fn env(name: &str) -> String {
         .unwrap_or_else(|_| panic!("{name} is not set: this is a child of the benchmark"))
 }
 
-/// Child: write one drawing to disk and exit.
 #[test]
 #[cfg_attr(miri, ignore)]
 #[ignore = "a child of bounded_memory_bench"]
@@ -114,7 +84,6 @@ fn bounded_memory_gen() {
     std::fs::write(env("LIBVIPRS_BM_FILE"), generate(&g, &scaled(&cell, scale))).unwrap();
 }
 
-/// Child: convert one drawing and print the figures.
 #[test]
 #[cfg_attr(miri, ignore)]
 #[ignore = "a child of bounded_memory_bench"]
@@ -127,7 +96,6 @@ fn bounded_memory_child() {
     let budget = std::env::var("LIBVIPRS_BM_BUDGET")
         .ok()
         .map(|b| b.parse::<u64>().unwrap());
-    // The spill is only bounded for an indexed write, so the spill strategy sets leaves.
     let mut conversion =
         PvecConversion::new(CadSource::Bytes(&bytes), &dest).unit(SourceUnit::Meters);
     if let Some(budget) = budget {
@@ -141,7 +109,6 @@ fn bounded_memory_child() {
                 budget,
             });
     }
-    // The most the spill files held at once, sampled while the conversion runs.
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let sampler = {
         let (stop, root) = (stop.clone(), spill_root.clone());
@@ -181,7 +148,6 @@ fn bounded_memory_child() {
     );
 }
 
-/// The sizes of the regular files under `dir`.
 fn walk(dir: &Path) -> Vec<u64> {
     let mut out = Vec::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
@@ -215,7 +181,6 @@ fn variant(dir: &Path, cell: &str, scale: f64, platform: &str, budget: Option<u6
     let runs: Vec<Value> = (0..3)
         .map(|_| {
             let text = child("bounded_memory_child", &envs);
-            // libtest prints "test name ... " before the child's own output, on the same line.
             let line = text
                 .lines()
                 .find_map(|l| l.split_once("CHILD ").map(|x| x.1))
@@ -252,8 +217,6 @@ fn variant(dir: &Path, cell: &str, scale: f64, platform: &str, budget: Option<u6
         "peak_rss_bytes": rss,
         "allocated_bytes": runs[0]["allocated_bytes"],
         "rss_is_per_run": runs[0]["rss_is_per_run"],
-        // Peak bytes on disk in the spill root, sampled every 5 ms: the facade does not report what it
-        // spilled, so this is a lower bound on the bytes written and the files are the peak open at once.
         "bytes_spilled": runs.iter().filter_map(|r| r["spilled_peak_on_disk"].as_u64()).max().unwrap_or(0),
         "bytes_reread": if budget.is_some() { json!("not exposed by the facade") } else { json!(0) },
         "spill_count": runs.iter().filter_map(|r| r["spill_files_peak"].as_u64()).max().unwrap_or(0),
@@ -284,7 +247,6 @@ fn bounded_memory_bench() {
             }
         }
     }
-    // The knob is the budget: the same drawing at a doubled and a quadrupled budget.
     for budget in [128 * MIB, 256 * MIB] {
         let mut row = variant(dir.path(), "large_industrial", 1.0, &platform, Some(budget));
         row["strategy"] = json!("spill_budget");
@@ -298,13 +260,10 @@ fn bounded_memory_bench() {
         .clone();
     at64["strategy"] = json!("spill_budget");
     rows.push(at64);
-    // The two-pass strategy has no code: the spill replaced the need for a second pass over the input.
     println!(
         "ROW {}",
         json!({"bench": "bounded_memory", "strategy": "two_pass", "status": "no code", "platform": platform})
     );
-    // Boundedness: doubling the entity count at a fixed configuration should move the tracked peak
-    // by under 10%. Reported as the measured growth per cell.
     for (strategy, cell) in ["direct", "spill"]
         .into_iter()
         .flat_map(|st| ["large_industrial", "spline_heavy", "block_heavy"].map(move |c| (st, c)))
@@ -348,6 +307,7 @@ fn bounded_memory_bench() {
         after < host_cpus() as f64,
         "discarding the run: the one-minute load rose to {after} (it was {before})"
     );
+    pvec_bench::archive_json_rows("tests/pvec_bounded_memory_bench.rs", &rows);
     let key = |r: &Value| match r["strategy"].as_str().unwrap() {
         "spill_budget" => format!(
             "bounded_memory/spill_budget/{}/b{}MiB/{platform}",
@@ -384,7 +344,6 @@ fn bounded_memory_bench() {
     assert!(regressions.is_empty(), "{}", regressions.join("\n"));
 }
 
-/// Child: split one conversion's tracked heap by stage and print the figures.
 #[test]
 #[cfg_attr(miri, ignore)]
 #[ignore = "a child of bounded_memory_stages_bench"]
@@ -429,8 +388,6 @@ fn bounded_memory_stages_bench() {
                 serde_json::from_str(line).unwrap()
             })
             .collect();
-        // The largest of the three runs per figure, as the other rows do, so a held figure never
-        // exceeds its peak and the total is still the largest stage peak.
         let mut stages = serde_json::Map::new();
         for name in pvec_stages::STAGES {
             let top = |col: &str| {

@@ -1,28 +1,3 @@
-//! N8.3 (#1436, slice of #1064): what libviprs does between the provider and PVec, stage by stage.
-//!
-//! `#[ignore]`d, in the convention of `pvec_provider_bench.rs` (counting-free here: the figures are
-//! nanoseconds per entity). The four stages and the one public call each is:
-//!
-//! * visibility and layout filtering: `ViewProfile::apply`
-//! * transform composition and promotion: `ComposedTransform::push_inner_coefficients` and `promote`
-//! * clipping: `apply_clip_policy`. The DWG path has no clip stage in v1 (model space only, no
-//!   viewport clip), so this stage is measured on a generated PDF page, its own pass
-//! * exact source bounds: `bounds_inputs`
-//!
-//! plus the shared plumbing that turns a kept leaf into a record, timed as a fifth line so the
-//! pass adds up. The DWG pass is the stages in one run; the stage costs must sum to within 5% of
-//! the pass, and what no stage accounts for is printed.
-//!
-//! ```text
-//! LIBVIPRS_BENCH_HOST=mars cargo test --release --features pvec-convert \
-//!     --test pvec_normalization_bench -- --ignored --nocapture normalization_bench
-//! ```
-//!
-//! The benchmark asserts its own outputs, so a faster path that changes them fails here and not
-//! only in a conformance suite: the kept count equals the independent count from the layer names,
-//! an identity promotion leaves every bound bit for bit as it was, and a singular matrix is refused
-//! for every entity.
-
 #![cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 
 #[path = "common/pvec_bench.rs"]
@@ -77,14 +52,11 @@ fn step() -> InstanceStep {
     }
 }
 
-/// One record per kept leaf that the basic extractor takes, in order.
 fn record(e: &libviprs::pvec::RawEntity) -> Option<Normalized2DGeometry> {
     let b = dwg_basic::extract(e).ok()?;
     Normalized2DGeometry::from_curve(b.curve, b.classification.class()).ok()
 }
 
-/// What the promotion of `rec` through `matrix` came to: the curve's bounds as bit patterns when it
-/// produced geometry, `None` when it was refused.
 fn promoted_bounds(rec: &Normalized2DGeometry, matrix: [f64; 6]) -> Option<[u64; 4]> {
     let composed = ComposedTransform::identity()
         .push_inner_coefficients(step(), matrix)
@@ -99,7 +71,6 @@ fn promoted_bounds(rec: &Normalized2DGeometry, matrix: [f64; 6]) -> Option<[u64;
     ])
 }
 
-/// The seconds each stage of one DWG pass took, and what it saw.
 struct Pass {
     visibility: f64,
     records: f64,
@@ -162,8 +133,6 @@ fn dwg_pass(provider: &AcadrustProvider) -> Pass {
     }
 }
 
-/// The independent count of leaves not on a hidden layer: flatten model space and read the layer
-/// names, with no view profile in between.
 fn visible_by_layer_name(provider: &AcadrustProvider) -> u64 {
     let layout = provider
         .layouts()
@@ -257,8 +226,6 @@ fn dwg_row(cell: &str, hidden: u64, bytes: &[u8], platform: &str) -> (Value, f64
     (row, all.median)
 }
 
-/// One row per N1.5 class over the records of the large cell: composition and promotion, and for
-/// the singular class the cost of the refusal. Also the equality check: identity changes nothing.
 fn transform_rows(bytes: &[u8], platform: &str) -> Vec<Value> {
     let provider = AcadrustProvider::open(CadSource::Bytes(bytes)).expect("opens");
     let view = ViewProfile::default_profile().apply(&provider).unwrap();
@@ -299,9 +266,6 @@ fn transform_rows(bytes: &[u8], platform: &str) -> Vec<Value> {
             let geometry = out.iter().filter(|o| o.is_some()).count();
             match *name {
                 "identity" => {
-                    // An identity map is a passthrough for a line or a polyline. A circle or an arc
-                    // is rebuilt by PVec's transform and its box is recomputed, which can land one
-                    // unit in the last place away, so the check is the number of ULPs, reported.
                     for (got, want) in out.iter().zip(&own) {
                         let got = got.as_ref().expect("identity produced geometry");
                         for (a, b) in got.iter().zip(want) {
@@ -332,7 +296,6 @@ fn transform_rows(bytes: &[u8], platform: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Distance in units in the last place between two bound values given as bit patterns.
 fn ulps(a: u64, b: u64) -> u64 {
     a.abs_diff(b)
 }
@@ -359,7 +322,6 @@ fn pdf(body: &str) -> Vec<u8> {
     out
 }
 
-/// `groups` clip rectangles, each holding `per` stroked lines, half of them outside the clip.
 fn clip_row(groups: usize, per: usize, platform: &str) -> Value {
     let mut body = String::new();
     for g in 0..groups {
@@ -446,6 +408,7 @@ fn normalization_bench() {
         after < pvec_bench::host_cpus() as f64,
         "discarding the run: the one-minute load rose to {after} (it was {before})"
     );
+    pvec_bench::archive_json_rows("tests/pvec_normalization_bench.rs", &rows);
     let key = |r: &Value| match (r["mix"].as_u64(), r["class"].as_str()) {
         (Some(mix), _) => format!(
             "normalization/{}/mix{mix}/{platform}",
