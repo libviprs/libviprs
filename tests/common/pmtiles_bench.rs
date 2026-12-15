@@ -3,7 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[allow(clippy::duplicate_mod)]
+#[path = "bench_run.rs"]
+pub mod bench_run;
+
 use libviprs::{PixelFormat, Raster};
+use sha2::Digest;
 
 pub const DEFAULT_RESULTS_PATH: &str = "target/pmtiles_results.json";
 
@@ -738,6 +743,64 @@ impl Splitmix {
     }
 }
 
-pub fn archive_envelope(_driver: &str, _envelope: &serde_json::Value) -> Option<PathBuf> {
-    None
+pub fn archive_envelope(driver: &str, envelope: &serde_json::Value) -> Option<PathBuf> {
+    const FIELDS: [(&str, &str, &str); 12] = [
+        ("wall_time_ms", "time", "ms"),
+        ("p50_latency_us", "time", "us"),
+        ("p99_latency_us", "time", "us"),
+        ("peak_rss_mb", "peak", "MiB"),
+        ("tracked_memory_mb", "peak", "MiB"),
+        ("tiles_produced", "count", "tiles"),
+        ("filesystem_entries", "count", "entries"),
+        ("root_entries", "count", "entries"),
+        ("output_bytes", "bytes", "bytes"),
+        ("tile_bytes_returned", "bytes", "bytes"),
+        ("tiles_per_second", "count", "tiles/s"),
+        ("resource_cost", "count", "MiB*s/tile"),
+    ];
+    let mut fixtures: Vec<(String, String)> = Vec::new();
+    let mut rows = Vec::new();
+    for source in envelope["rows"]
+        .as_array()
+        .expect("the envelope carries a rows array")
+    {
+        let (width, height, tile) = (
+            source["width"].clone(),
+            source["height"].clone(),
+            source["tile_size"].clone(),
+        );
+        let id = format!("libviprs.pmtiles/gradient-{width}x{height}-t{tile}");
+        if !fixtures.iter().any(|(known, _)| *known == id) {
+            let descriptor = format!("gradient {width}x{height} tile {tile}");
+            let digest = format!(
+                "sha256:{}",
+                bench_run::hex(&sha2::Sha256::digest(descriptor.as_bytes()))
+            );
+            fixtures.push((id, digest));
+        }
+        let cell = serde_json::json!({
+            "scenario": source["scenario"],
+            "storage": source["storage"],
+            "width": width,
+            "height": height,
+            "tile_size": tile,
+            "concurrency": source["concurrency"],
+            "profile": source["profile"],
+        });
+        for (field, kind, unit) in FIELDS {
+            if let Some(value) = source[field].as_f64() {
+                rows.push(bench_run::row(field, kind, unit, value, cell.clone()));
+            }
+        }
+    }
+    bench_run::Run::begin(
+        "libviprs.pmtiles",
+        "pmtiles-benchmarks",
+        driver,
+        fixtures,
+        0,
+        1,
+    )
+    .write(rows)
+    .expect("the bench-run document is written")
 }

@@ -2,11 +2,11 @@
 
 #[path = "common/pmtiles_bench.rs"]
 mod bench;
-#[path = "common/pvec_bench.rs"]
-mod pvec_bench;
 #[allow(dead_code)]
 #[path = "../examples/conv_fixed_row.rs"]
 mod conv_fixed_row;
+#[path = "common/pvec_bench.rs"]
+mod pvec_bench;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -204,7 +204,13 @@ fn pvec_rows() -> Vec<Value> {
             &[0.80, 1.0, 1.30],
             json!({"cell": "simple"}),
         ),
-        pvec_bench::bench_run::row("tracked_peak", "peak", "bytes", 1048576.0, json!({"cell": "simple"})),
+        pvec_bench::bench_run::row(
+            "tracked_peak",
+            "peak",
+            "bytes",
+            1048576.0,
+            json!({"cell": "simple"}),
+        ),
     ]
 }
 
@@ -214,7 +220,10 @@ fn a_tiny_pvec_cell_writes_a_document_with_every_field_165_requires() {
     let written = with_bench_env(Some(&dir), || {
         pvec_bench::archive_rows("tests/pvec_provider_bench.rs", 1, 3, pvec_rows())
     });
-    assert!(written.is_some(), "LIBVIPRS_BENCH_OUT was set and nothing was written");
+    assert!(
+        written.is_some(),
+        "LIBVIPRS_BENCH_OUT was set and nothing was written"
+    );
     assert_admissible(&read_only_document(&dir), "libviprs.pvec");
 }
 
@@ -249,15 +258,33 @@ fn a_row_carries_median_min_max_samples_and_the_unstable_mark_over_twenty_percen
     let dir = scratch("pvec-stats");
     with_bench_env(Some(&dir), || {
         let rows = vec![
-            pvec_bench::bench_run::sampled_row("wobbly", "time", "s", &[0.80, 1.0, 1.30], json!({})),
-            pvec_bench::bench_run::sampled_row("steady", "time", "s", &[0.92, 1.0, 1.08], json!({})),
+            pvec_bench::bench_run::sampled_row(
+                "wobbly",
+                "time",
+                "s",
+                &[0.80, 1.0, 1.30],
+                json!({}),
+            ),
+            pvec_bench::bench_run::sampled_row(
+                "steady",
+                "time",
+                "s",
+                &[0.92, 1.0, 1.08],
+                json!({}),
+            ),
         ];
         pvec_bench::archive_rows("tests/pvec_provider_bench.rs", 1, 3, rows)
     });
     let doc = read_only_document(&dir);
     let rows = doc["rows"].as_array().expect("rows");
-    let wobbly = rows.iter().find(|r| r["metric"] == "wobbly").expect("wobbly");
-    let steady = rows.iter().find(|r| r["metric"] == "steady").expect("steady");
+    let wobbly = rows
+        .iter()
+        .find(|r| r["metric"] == "wobbly")
+        .expect("wobbly");
+    let steady = rows
+        .iter()
+        .find(|r| r["metric"] == "steady")
+        .expect("steady");
     assert_eq!(wobbly["value"], 1.0);
     assert_eq!(wobbly["min"], 0.80);
     assert_eq!(wobbly["max"], 1.30);
@@ -271,7 +298,13 @@ fn a_row_with_a_blank_value_stops_the_harness_instead_of_being_written() {
     let dir = scratch("pvec-blank");
     let outcome = std::panic::catch_unwind(|| {
         with_bench_env(Some(&dir), || {
-            let blank = pvec_bench::bench_run::row("entities_per_s", "time", "entities/s", f64::NAN, json!({}));
+            let blank = pvec_bench::bench_run::row(
+                "entities_per_s",
+                "time",
+                "entities/s",
+                f64::NAN,
+                json!({}),
+            );
             pvec_bench::archive_rows("tests/pvec_provider_bench.rs", 1, 3, vec![blank])
         })
     });
@@ -312,7 +345,10 @@ fn a_tiny_pmtiles_cell_writes_a_document_with_every_field_165_requires() {
     let written = with_bench_env(Some(&dir), || {
         bench::archive_envelope("tests/pmtiles_benchmarks.rs", &envelope)
     });
-    assert!(written.is_some(), "LIBVIPRS_BENCH_OUT was set and nothing was written");
+    assert!(
+        written.is_some(),
+        "LIBVIPRS_BENCH_OUT was set and nothing was written"
+    );
     let doc = read_only_document(&dir);
     assert_admissible(&doc, "libviprs.pmtiles");
     let metrics: Vec<&str> = doc["rows"]
@@ -321,22 +357,36 @@ fn a_tiny_pmtiles_cell_writes_a_document_with_every_field_165_requires() {
         .iter()
         .map(|r| r["metric"].as_str().expect("metric"))
         .collect();
-    for wanted in ["wall_time_ms", "peak_rss_mb", "tiles_produced", "output_bytes"] {
-        assert!(metrics.contains(&wanted), "{wanted} missing from {metrics:?}");
+    for wanted in [
+        "wall_time_ms",
+        "peak_rss_mb",
+        "tiles_produced",
+        "output_bytes",
+    ] {
+        assert!(
+            metrics.contains(&wanted),
+            "{wanted} missing from {metrics:?}"
+        );
     }
 }
 
 #[test]
 fn the_conv_fixed_row_example_writes_a_document_for_its_two_kernels() {
     let dir = scratch("conv-doc");
-    let image = libviprs::Raster::new(4, 4, libviprs::PixelFormat::Rgb8, vec![7u8; 48]).expect("raster");
+    let image =
+        libviprs::Raster::new(4, 4, libviprs::PixelFormat::Rgb8, vec![7u8; 48]).expect("raster");
     let nine: Vec<f64> = (1..=9).map(f64::from).collect();
     let results = vec![
         ("gauss_s1.4".to_string(), nine.clone(), nine.clone()),
         ("box5".to_string(), nine.clone(), nine),
     ];
-    let written = with_bench_env(Some(&dir), || conv_fixed_row::write_document(&image, &results));
-    assert!(written.is_some(), "LIBVIPRS_BENCH_OUT was set and nothing was written");
+    let written = with_bench_env(Some(&dir), || {
+        conv_fixed_row::write_document(&image, &results)
+    });
+    assert!(
+        written.is_some(),
+        "LIBVIPRS_BENCH_OUT was set and nothing was written"
+    );
     let doc = read_only_document(&dir);
     assert_admissible(&doc, "libviprs.conv");
     assert_eq!(doc["protocol"]["runs"], 9);
