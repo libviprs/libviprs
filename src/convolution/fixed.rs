@@ -84,3 +84,27 @@ impl Raster {
         Ok(raster)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Requantise;
+
+    #[test]
+    fn reciprocal_requantise_matches_integer_division() {
+        let max_abs = 300_000i64;
+        for scale in [1, 2, 3, 7, 25, 100, 255, 1000, 4096, 65535, 1_000_003] {
+            let requantise = Requantise::new(scale, max_abs);
+            let mut sums: Vec<i32> = (-max_abs..=max_abs).step_by(37).map(|v| v as i32).collect();
+            sums.extend([0, 1, -1, max_abs as i32, -max_abs as i32, scale - 1, scale, -scale]);
+            for offset in [0i64, 128, -40] {
+                let mut got = vec![0u8; sums.len()];
+                requantise.store(&sums, offset, &mut got);
+                let want: Vec<u8> = sums
+                    .iter()
+                    .map(|&v| (i64::from(v / scale) + offset).clamp(0, 255) as u8)
+                    .collect();
+                assert_eq!(got, want, "scale {scale} offset {offset}");
+            }
+        }
+    }
+}
