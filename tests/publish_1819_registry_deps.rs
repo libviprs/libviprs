@@ -38,6 +38,23 @@ fn issue_1819_every_pvec_crate_libviprs_builds_against_comes_from_crates_io() {
 }
 
 #[test]
+fn issue_1819_acadrust_comes_from_crates_io_and_not_from_a_git_source() {
+    let m = manifest();
+    let d = &m["workspace"]["dependencies"]["acadrust"];
+    let t = d.as_table().unwrap_or_else(|| panic!("acadrust: {d}"));
+    assert!(
+        t.get("git").is_none(),
+        "acadrust still has a git source: {d}"
+    );
+    assert!(t.get("rev").is_none(), "acadrust still has a rev: {d}");
+    assert!(t.get("branch").is_none(), "acadrust has a branch: {d}");
+    assert!(
+        t.get("version").and_then(Value::as_str).is_some(),
+        "acadrust has no registry version: {d}"
+    );
+}
+
+#[test]
 fn issue_1819_pvec_scene_is_a_git_only_dev_dependency_that_publish_strips() {
     let m = manifest();
     let scene = &m["dev-dependencies"]["pvec-scene"];
