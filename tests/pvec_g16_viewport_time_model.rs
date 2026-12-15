@@ -67,6 +67,7 @@ fn within_5_percent(estimate: f64, expected: f64) -> bool {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_the_whole_window_is_priced_from_the_cost_rows_by_hand() {
     let costs = load_costs(&cost_rows_path()).expect("the fixture is complete");
     let f = flat(&hand_built_cell());
@@ -85,6 +86,7 @@ fn issue_1912_the_whole_window_is_priced_from_the_cost_rows_by_hand() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_the_quadrants_flat_time_adds_up_to_the_whole_window() {
     let costs = load_costs(&cost_rows_path()).expect("the fixture is complete");
     let f = flat(&hand_built_cell());
@@ -100,6 +102,7 @@ fn issue_1912_the_quadrants_flat_time_adds_up_to_the_whole_window() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_a_window_off_the_drawing_costs_nothing() {
     let costs = load_costs(&cost_rows_path()).expect("the fixture is complete");
     let f = flat(&hand_built_cell());
@@ -111,6 +114,7 @@ fn issue_1912_a_window_off_the_drawing_costs_nothing() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_a_cost_file_with_a_blank_or_missing_row_is_refused() {
     let dir = std::env::temp_dir().join(format!("g16-cost-rows-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
@@ -138,6 +142,7 @@ fn issue_1912_a_cost_file_with_a_blank_or_missing_row_is_refused() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_the_fixture_names_every_op_with_a_positive_cost() {
     let raw: Value =
         serde_json::from_str(&std::fs::read_to_string(cost_rows_path()).expect("reads"))
@@ -154,6 +159,7 @@ fn issue_1912_the_fixture_names_every_op_with_a_positive_cost() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_the_block_heavy_counts_are_the_ones_in_the_benchmarks_doc() {
     let c = &manifest()["cells"]["block_heavy"];
     let f = flat(&generate(c["generator"].as_str().unwrap(), &c["params"]));

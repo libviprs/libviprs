@@ -58,6 +58,7 @@ fn offending_lines(path: &Path, names: &[String]) -> Vec<String> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_no_hook_or_gate_script_runs_a_bench() {
     let names = bench_targets();
     let found: Vec<String> = gate_files()
@@ -68,6 +69,7 @@ fn issue_1912_no_hook_or_gate_script_runs_a_bench() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_the_check_reads_the_gate_files_it_names() {
     assert!(root().join("tools/local-ci.py").is_file());
     assert!(root().join("tools/vector-release-gate.sh").is_file());
@@ -82,6 +84,7 @@ fn issue_1912_the_check_reads_the_gate_files_it_names() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_the_detector_flags_every_way_a_gate_could_run_a_bench() {
     let names = bench_targets();
     for line in [
@@ -97,6 +100,7 @@ fn issue_1912_the_detector_flags_every_way_a_gate_could_run_a_bench() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1912_the_detector_leaves_ordinary_gate_lines_alone() {
     let names = bench_targets();
     for line in [
