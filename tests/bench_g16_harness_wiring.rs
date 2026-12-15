@@ -140,7 +140,8 @@ fn a_figure_the_run_could_not_read_is_left_out_instead_of_written_blank() {
 #[test]
 fn a_placeholder_row_with_a_status_is_not_archived() {
     let dir = scratch("status");
-    let placeholder = json!({"bench": "bounded_memory", "strategy": "two_pass", "status": "no code"});
+    let placeholder =
+        json!({"bench": "bounded_memory", "strategy": "two_pass", "status": "no code"});
     let written = with_bench_env(Some(&dir), || {
         pvec_bench::archive_json_rows(
             "tests/pvec_bounded_memory_bench.rs",
