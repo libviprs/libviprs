@@ -13,6 +13,10 @@ want caches that repeated iterations destroy by construction. So the harness
 reuses the `#[ignore]`d wall-clock convention the crate already uses and the
 `MemoryTracker` the engine already reports through `EngineResult`.
 
+## New rows go to the store
+
+New PMTiles benchmark rows are not added to the tables below. They go to the benchmark store in libviprs-bench, and `tools/report/build.sh` there builds the report page (`report/index.html`) from it in one command. The rules are in the rulebook, [docs/BENCHMARKS.md](https://github.com/libviprs/libviprs-bench/blob/main/docs/BENCHMARKS.md), under "After a run". The tables here stay as the dated record. Part of libviprs-bench#174.
+
 ## What gets measured
 
 Two backends, over the same source and the same plan:
