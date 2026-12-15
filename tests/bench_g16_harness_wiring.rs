@@ -105,6 +105,7 @@ fn a_harness_row_becomes_one_row_per_figure_with_its_cell_and_kind() {
     });
     assert!(written.is_some(), "nothing was written");
     let doc = only_document(&dir);
+    assert_eq!(doc["suite"], "libviprs.pvec-convert");
     let wall = row_named(&doc, "wall_secs");
     assert_eq!(wall["kind"], "time");
     assert_eq!(wall["unit"], "s");
