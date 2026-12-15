@@ -45,3 +45,10 @@ fn main() {
         );
     }
 }
+
+pub fn write_document(
+    _image: &Raster,
+    _results: &[(String, Vec<f64>, Vec<f64>)],
+) -> Option<std::path::PathBuf> {
+    None
+}

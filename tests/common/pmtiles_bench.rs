@@ -737,3 +737,7 @@ impl Splitmix {
         (self.next_u64() % bound as u64) as usize
     }
 }
+
+pub fn archive_envelope(_driver: &str, _envelope: &serde_json::Value) -> Option<PathBuf> {
+    None
+}

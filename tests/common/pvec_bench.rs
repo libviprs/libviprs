@@ -13,6 +13,9 @@
 #![allow(dead_code)] // each suite uses its own part
 #![cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 
+#[path = "bench_run.rs"]
+pub mod bench_run;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -911,4 +914,13 @@ pub fn memory_regressions(base: &Value, cur: &Value) -> Vec<String> {
         ));
     }
     out
+}
+
+pub fn archive_rows(
+    _driver: &str,
+    _warmups: u32,
+    _runs: u32,
+    _rows: Vec<Value>,
+) -> Option<PathBuf> {
+    None
 }
