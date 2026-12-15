@@ -1,10 +1,3 @@
-//! Issue #1332 (RL2.1): the images of a PDF page become PVec rasters.
-//!
-//! One construct per PDF, built in memory. Every written case is read back **through PVec's
-//! reader**: the decoded tile equals the pixels worked out by hand here (tolerance 0, every case
-//! is lossless but the `DCTDecode` one), and the placement equals the hand-computed
-//! coefficients bit for bit. Needs `--features pvec-raster`.
-
 #![cfg(feature = "pvec-raster")]
 
 #[path = "common/pdf_images.rs"]
@@ -37,7 +30,6 @@ fn through_pvec(b: &PdfImageBake) -> PvecReader {
         producer_version: "1".into(),
     })
     .unwrap();
-    // An artifact needs one entity (WRT-01): the page outline.
     let ring = Polyline::new(vec![
         Point2 { x: 0.0, y: 0.0 },
         Point2 { x: 612.0, y: 0.0 },
@@ -56,7 +48,6 @@ fn bits(m: [f64; 6]) -> [u64; 6] {
     m.map(f64::to_bits)
 }
 
-/// The full resolution tile (0, 0) of raster `id`, read through PVec and decoded.
 fn tile(reader: &PvecReader, id: u32, p: &RasterPyramid) -> image::DynamicImage {
     let bytes = reader
         .raster_tile(RasterId::new(id).unwrap(), u32::from(p.levels) - 1, 0, 0)
@@ -80,7 +71,6 @@ fn rgba(reader: &PvecReader, id: u32, p: &RasterPyramid) -> Vec<u8> {
     crop(t.width(), p.width, p.height, 4, t.as_raw())
 }
 
-/// The top-left `w` by `h` of a padded tile.
 fn crop(stride_px: u32, w: u32, h: u32, bpp: usize, raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for y in 0..h as usize {
@@ -117,7 +107,6 @@ fn a_gray_8_bit_image_is_written_as_gray_with_the_hand_computed_placement() {
 
 #[test]
 fn a_rotated_sheared_ctm_gives_the_coefficients_of_the_rasters_document() {
-    // CTM [8 4 -2 6 10 20] over 4 by 2 pixels: [A/w -C/h B/w -D/h C+E D+F].
     let data: Vec<u8> = (0..24).map(|i| i * 9).collect();
     let b = bake(&one(rgb8(4, 2, &data), "q 8 4 -2 6 10 20 cm /Im1 Do Q"));
     let p = only(&b);
@@ -131,7 +120,6 @@ fn a_rotated_sheared_ctm_gives_the_coefficients_of_the_rasters_document() {
 
 #[test]
 fn a_16_bit_rgb_image_is_reduced_to_8_bits_and_says_so() {
-    // Two pixels of u16 big-endian samples: (0xFFFF 0x0000 0x8000) and (0x1234 0xFFFF 0x0001).
     let data = [
         0xFF, 0xFF, 0x00, 0x00, 0x80, 0x00, 0x12, 0x34, 0xFF, 0xFF, 0x00, 0x01,
     ];
@@ -144,7 +132,6 @@ fn a_16_bit_rgb_image_is_reduced_to_8_bits_and_says_so() {
     let b = bake(&one(s, "q 2 0 0 1 0 0 cm /Im1 Do Q"));
     let p = only(&b);
     let reader = through_pvec(&b);
-    // v * 255 / 65535, rounded.
     assert_eq!(rgb(&reader, 0, p), vec![255, 0, 128, 18, 255, 0]);
     assert!(b.written[0].notes.contains(&PdfImageNote::BitDepthReduced));
     assert_eq!(b.report.bit_depth_reduced, 1);
@@ -203,7 +190,6 @@ fn an_icc_based_image_is_taken_as_its_device_space_and_reported_approximated() {
 
 #[test]
 fn an_image_mask_is_painted_in_the_fill_colour_with_decode_honoured() {
-    // 8 by 2, one bit each: 0xAA = 10101010, 0xF0 = 11110000.
     let mask = |decode: Option<Vec<Object>>| {
         let mut extra = dictionary! { "ImageMask" => true, "BitsPerComponent" => 1 };
         if let Some(d) = decode {
@@ -213,7 +199,6 @@ fn an_image_mask_is_painted_in_the_fill_colour_with_decode_honoured() {
     };
     let content = "1 0 0 rg q 8 0 0 2 0 0 cm /Im1 Do Q";
 
-    // Decode [1 0]: a 1 paints.
     let b = bake(&one(mask(Some(vec![1.into(), 0.into()])), content));
     let p = only(&b);
     let reader = through_pvec(&b);
@@ -230,7 +215,6 @@ fn an_image_mask_is_painted_in_the_fill_colour_with_decode_honoured() {
         Channels::Rgba
     );
 
-    // The default Decode [0 1]: a 0 paints.
     let b = bake(&one(mask(None), content));
     let p = only(&b);
     let reader = through_pvec(&b);
@@ -262,7 +246,6 @@ fn an_smask_is_resampled_to_the_image_size_and_written_into_alpha() {
         vec![255, 0, 0, 0, 0, 255, 0, 85, 0, 0, 255, 170, 10, 20, 30, 255]
     );
 
-    // A smaller mask is stretched over the image: one gray pixel covers all four.
     let mut d = doc();
     let sm = d.add_object(gray8(1, 1, &[200]));
     let mut s = gray8(2, 2, &[1, 2, 3, 4]);
@@ -300,7 +283,6 @@ fn an_inline_image_is_baked_like_an_xobject() {
 #[test]
 fn a_flate_image_with_a_png_predictor_is_unpredicted() {
     use std::io::Write;
-    // Row 0: Sub, 10 then +5. Row 1: Up, +1 then +2 over row 0.
     let raw = [1u8, 10, 5, 2, 1, 2];
     let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     z.write_all(&raw).unwrap();
@@ -358,7 +340,7 @@ fn refused_reason(bytes: &[u8]) -> (PdfImageError, String) {
 }
 
 #[test]
-#[cfg(not(feature = "jp2k"))] // with the feature the stream is tried (#1364)
+#[cfg(not(feature = "jp2k"))]
 fn a_jpx_image_is_not_enabled_by_name() {
     let s = image(
         2,
@@ -421,7 +403,6 @@ fn a_singular_ctm_is_refused() {
 
 #[test]
 fn the_raster_id_follows_content_order_and_the_band_follows_the_paths() {
-    // Im1 before every path (underlay), Im2 after every path (overlay).
     let bytes = pdf(
         doc(),
         Resources::images(vec![
@@ -433,7 +414,6 @@ fn the_raster_id_follows_content_order_and_the_band_follows_the_paths() {
     );
     let b = bake(&bytes);
     assert_eq!(b.written.len(), 3);
-    // Content order is Im2, Im1, Im3: the ids are those positions.
     let reader = through_pvec(&b);
     let pls = reader.raster_placements().unwrap();
     assert_eq!(pls.len(), 3);
@@ -495,16 +475,12 @@ fn the_image_count_is_limited_and_the_refusal_is_typed() {
 
 #[test]
 fn an_inline_image_mask_still_fails_the_page_because_lopdf_wants_a_colour_space() {
-    // The limit is the parser's, recorded in docs/pvec-raster-producer.md: an inline image with
-    // no /CS (an inline image mask) does not tokenize, so the page is an error, not a silent skip.
     let mut content = b"BI /W 8 /H 1 /IM true /BPC 1 ID ".to_vec();
     content.push(0xAA);
     content.extend_from_slice(b" EI");
     let bytes = pdf(doc(), Resources::images(Vec::new()), &content);
     assert!(extract_page_paths_from_bytes(&bytes, 1, &PdfVectorLimits::default()).is_err());
 }
-
-// ---- close-out of #1332: colour spaces by name, typed refusals, 1-bit tiles ----
 
 fn within(got: &[u8], want: &[u8], tol: i16) {
     assert_eq!(got.len(), want.len());
@@ -518,8 +494,6 @@ fn within(got: &[u8], want: &[u8], tol: i16) {
 
 #[test]
 fn a_cal_rgb_image_goes_through_its_matrix_into_srgb_and_is_reported() {
-    // Gamma 1 and the sRGB primaries with a D65 white: (1,1,1) is white, (0,0,0) black and
-    // (1,0,0) is sRGB red, worked out by hand from the matrix rows.
     let cs = Object::Array(vec![
         name("CalRGB"),
         Object::Dictionary(dictionary! {
@@ -552,8 +526,6 @@ fn a_cal_rgb_image_goes_through_its_matrix_into_srgb_and_is_reported() {
 
 #[test]
 fn a_lab_image_goes_through_the_cie_formulas_into_srgb_and_is_reported() {
-    // L 100 and L 0 with a and b at the middle of the range: white and black. L byte 128 is
-    // L* 50.2, Y = ((50.2 + 16) / 116)^3 = 0.1859, sRGB 0.4685 = 119.5.
     let cs = Object::Array(vec![
         name("Lab"),
         Object::Dictionary(dictionary! {
@@ -635,13 +607,13 @@ fn a_decode_array_inverts_a_gray_image() {
 
 #[test]
 fn jbig2_devicen_and_pattern_are_each_refused_by_name_and_counted() {
+    let jbig2_reason = if cfg!(feature = "jbig2") {
+        "decode-failed"
+    } else {
+        "filter-not-enabled:JBIG2Decode"
+    };
     let cases: [(&str, Object, &str, &str); 3] = [
-        (
-            "JBIG2Decode",
-            name("DeviceGray"),
-            "filter-not-enabled:JBIG2Decode",
-            "f",
-        ),
+        ("JBIG2Decode", name("DeviceGray"), jbig2_reason, "f"),
         (
             "",
             Object::Array(vec![
@@ -670,13 +642,13 @@ fn jbig2_devicen_and_pattern_are_each_refused_by_name_and_counted() {
         assert_eq!(b.refused[0].error.reason(), reason);
         match (&b.refused[0].error, kind) {
             (PdfImageError::FilterNotEnabled { filter: n, .. }, "f") => assert_eq!(n, filter),
+            (PdfImageError::Filter { .. }, "f") if cfg!(feature = "jbig2") => {}
             (PdfImageError::UnsupportedColourSpace(_), "c") => {}
             (e, _) => panic!("{e:?}"),
         }
     }
 }
 
-/// The bit depth byte of a PNG's `IHDR`.
 fn png_depth(bytes: &[u8]) -> u8 {
     assert_eq!(&bytes[1..4], b"PNG");
     bytes[24]
@@ -689,7 +661,6 @@ fn full_tile(reader: &PvecReader, p: &RasterPyramid) -> Vec<u8> {
         .expect("a stored tile")
 }
 
-/// 10 by 2 at one bit: row 0 is 1011 0010 01, row 1 is 0100 1101 10.
 const BILEVEL_10X2: [u8; 4] = [0b1011_0010, 0b0100_0000, 0b0100_1101, 0b1000_0000];
 const BILEVEL_ROW0: [u8; 10] = [255, 0, 255, 255, 0, 0, 255, 0, 0, 255];
 const BILEVEL_ROW1: [u8; 10] = [0, 255, 0, 0, 255, 255, 0, 255, 255, 0];
