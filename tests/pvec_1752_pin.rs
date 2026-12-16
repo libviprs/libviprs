@@ -1,5 +1,3 @@
-//! Issue 1752 (D1.3): the pinned pvec carries the two component streams of libviprs/pvec#324 and the calibration
-//! extension of #322, so wipeouts, links and GEODATA can be written. Written before the pin moved, so it starts red.
 #![cfg(feature = "pvec-write")]
 
 use pvec_capabilities::{Class, FORMAT_VERSION, Registry, Requirement, Version, ids};
@@ -26,8 +24,8 @@ fn the_pinned_registry_lists_background_fill_and_entity_link() {
 }
 
 #[test]
-fn the_pinned_format_version_is_1_4_0() {
-    assert_eq!(FORMAT_VERSION, Version::new(1, 4, 0));
+fn the_pinned_format_version_is_1_6_0() {
+    assert_eq!(FORMAT_VERSION, Version::new(1, 6, 0));
 }
 
 #[test]
