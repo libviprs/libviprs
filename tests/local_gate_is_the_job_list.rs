@@ -196,7 +196,7 @@ fn job_names(yml: &str) -> BTreeSet<String> {
             && want_name
             && let Some(rest) = line.trim_start().strip_prefix("name:")
         {
-            out.insert(rest.trim().to_owned());
+            out.insert(rest.trim().trim_matches('"').to_owned());
             want_name = false;
         }
     }
@@ -234,13 +234,6 @@ fn readme_job_list() -> BTreeSet<String> {
     out
 }
 
-/// Every job in `yml` that carries a job-level `if:`, by name.
-///
-/// The indentation is the whole parser and it is enough: a job key sits at two
-/// spaces, a job's own keys at four, and a step's keys at eight, because steps
-/// are a list whose items open with `      - `. So a four-space `if:` is a job
-/// condition and an eight-space one is a step condition, and nothing else in
-/// these files is at four spaces called `if`.
 fn jobs_with_a_condition(yml: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut name: Option<&str> = None;
@@ -272,7 +265,7 @@ fn jobs_with_a_condition(yml: &str) -> BTreeSet<String> {
         if indent == 4 {
             if let Some(rest) = line.trim_start().strip_prefix("name:") {
                 if name.is_none() {
-                    name = Some(rest.trim());
+                    name = Some(rest.trim().trim_matches('"'));
                 }
             } else if line.trim_start().starts_with("if:") {
                 has_if = true;
