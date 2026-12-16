@@ -218,11 +218,6 @@ impl SplineError {
     }
 }
 
-/// Classifies an entity without extracting it.
-///
-/// A `HELIX` is recognised by the drawing's class name. A spline is planar when every
-/// control point has the same z up to float noise (#1695: [`same_z`] against the control points'
-/// plan extent; `-0.0` and `0.0` count as the same plane), and 3D otherwise.
 #[must_use]
 pub fn classify(entity: &RawEntity) -> SplineClass {
     if entity.provenance.class_name.eq_ignore_ascii_case("HELIX") {
