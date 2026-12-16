@@ -185,7 +185,7 @@ jobs:
         run: cargo test --features object-store-sink
 
   pvec-gate-fidelity:
-    name: PVec gate: mathematical fidelity
+    name: "PVec gate: mathematical fidelity"
     runs-on: ubuntu-latest
     env:
       PVEC_GATE_OUT: target/pvec-gates/fidelity
@@ -203,7 +203,7 @@ jobs:
           path: target/pvec-gates/fidelity
 
   pvec-gate-view:
-    name: PVec gate: visibility and view correctness
+    name: "PVec gate: visibility and view correctness"
     runs-on: ubuntu-latest
     env:
       PVEC_GATE_OUT: target/pvec-gates/view
@@ -220,7 +220,7 @@ jobs:
           path: target/pvec-gates/view
 
   pvec-gate-classification:
-    name: PVec gate: unsupported-classification stability
+    name: "PVec gate: unsupported-classification stability"
     runs-on: ubuntu-latest
     env:
       PVEC_GATE_OUT: target/pvec-gates/classification
@@ -237,7 +237,7 @@ jobs:
           path: target/pvec-gates/classification
 
   pvec-gate-determinism:
-    name: PVec gate: deterministic output
+    name: "PVec gate: deterministic output"
     runs-on: ubuntu-latest
     env:
       PVEC_GATE_OUT: target/pvec-gates/determinism
