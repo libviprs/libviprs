@@ -465,6 +465,20 @@ pub fn problems(m: &Value, regen: Regen) -> Vec<String> {
             pin["corpus_revision"]
         ));
     }
+    let cargo = std::fs::read_to_string(root().join("Cargo.toml")).expect("Cargo.toml");
+    let pinned = cargo
+        .lines()
+        .find(|l| l.starts_with("acadrust = "))
+        .and_then(|l| l.split("rev = \"").nth(1))
+        .and_then(|s| s.split('"').next())
+        .unwrap_or("");
+    let blessed = m["acadrust_rev"].as_str().unwrap_or("");
+    if blessed != pinned {
+        out.push(format!(
+            "the manifest was blessed at acadrust {blessed:?}, Cargo.toml pins {pinned:?}, rerun the measure command: {}",
+            m["measure_command"].as_str().unwrap_or("")
+        ));
+    }
     let cells = cells(m);
     for name in CELLS {
         if !cells.contains_key(name) {
