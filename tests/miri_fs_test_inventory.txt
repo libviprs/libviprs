@@ -1179,8 +1179,11 @@ annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_every_accepted_fixt
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_the_comparison_runs_on_the_re_read_artifact_not_on_the_normalization
 annotated   fs-detected  tests/pvec_end_to_end.rs::n2_3_1050_two_conversions_of_one_fixture_are_byte_identical
 annotated   fs-detected  tests/pvec_fidelity_1100.rs::there_is_one_enum_for_the_six_classes
+annotated   fs-detected  tests/pvec_g35_viewport_time_column.rs::issue_1914_a_line_only_drawing_is_priced_at_the_line_transform_not_the_curve_mean
 annotated   fs-detected  tests/pvec_g35_viewport_time_column.rs::issue_1914_the_cost_file_of_the_g16_model_is_what_the_quiet_rows_give
 annotated   fs-detected  tests/pvec_g35_viewport_time_column.rs::issue_1914_the_doc_carries_a_time_row_per_window_and_per_drawing
+annotated   fs-detected  tests/pvec_g35_viewport_time_column.rs::issue_1914_the_doc_gives_a_range_per_window_and_does_not_claim_one_figure
+annotated   fs-detected  tests/pvec_g35_viewport_time_column.rs::issue_1914_the_doc_keeps_both_reproduce_commands
 annotated   fs-detected  tests/pvec_g35_viewport_time_column.rs::issue_1914_the_doc_names_the_run_and_states_the_assumptions
 annotated   fs-detected  tests/pvec_g35_viewport_time_column.rs::issue_1914_the_four_costs_come_from_the_quiet_rows_by_hand
 annotated   fs-detected  tests/pvec_g35_viewport_time_column.rs::issue_1914_the_instanced_form_wins_no_window_on_time
