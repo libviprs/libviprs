@@ -891,24 +891,32 @@ cannot quietly start paying for it again. The run:
 
 That row is the sink with a plain writer, which keeps the encoded tiles until `finish` and builds the artifact in memory: the working set plus about two artifacts, 560 MiB against a 512 MiB budget. With a writer opened with `with_spill` (pvec#235) the sink streams the artifact into its staging file through the writer's `finish_to` and never builds it in a `Vec` (issue #1850). On the same sheet the engine phase peaks at the PMTiles sink's 360 MiB, and finishing adds 65 MiB on top of what was live, against the 106 MiB artifact; that 65 MiB is bounded by the writer's 64 MiB raster chunk and does not grow with the artifact. `tests/pvec_1850_flat_peak.rs` pins it (arm64, one run in a container on the MacBook, `LIBVIPRS_1331_SCAN=a0`). The x86_64 run is a measurement for the benchmark queue and is not recorded here yet.
 
-### Raster sink generation on arm64 (mercury, #1849)
+### Raster sink generation on arm64 (mercury, #175)
 
-The arm64 half of the storage row, taken with the `pvec-sink` runner of libviprs-bench (`--profile full`) in the `libviprs-bench:pvec-arm64` image on mercury (aarch64, container at 5 cpus and 10 GB, queue job `libviprs-rl-1849-pvec-arm64`, libviprs 0.6.1 built from the pins of the x86_64 row, 428eaab5 and libviprs-bench 8d1c4e45). One cell, the A0 scan at 18720x13240 Gray8, seven fresh-process repetitions per backend, median of the wall time. The host carried one other build container (load 2.3 to 2.6 per the harness), so the wall rows are marked low confidence (cov 0.17 to 0.19; the first two repetitions of each backend ran about 40% slower than the rest, the minimum is in the table as well); the peak columns are high confidence.
+The arm64 half of the storage row, taken with the `pvec-sink` runner of libviprs-bench (`--profile full`) on MERCURY, in one turn of the bench queue (job `libviprs-g36-pvec-sink-arm64`). One cell, the A0 scan at 18720x13240 Gray8, seven fresh-process repetitions per backend, median of the wall time. Every row is high confidence (wall cov 0.137, 0.029, 0.011, 0.032 for pvec, pmtiles, gdal-cog and libvips-zip), so this run replaces the 2026-12-13 one (#1849), whose wall rows were low confidence and whose document could not be archived.
+
+- Host: `MERCURY aarch64`
+- Container limits: `5 cpus, 10g`
+- Load before the run: `0.15`
+- Foreign containers: `none`
+- Run id: `20261217T063647Z-1fe51533390ab1774ea88f61e1bbdfc9e5b184af-d09d7115`
+- libviprs-bench commit: `03166fdc3e4a4ab7dd7ecabde46859e0d86b085a`
+- libviprs commit: `1fe51533390ab1774ea88f61e1bbdfc9e5b184af`
 
 | backend | wall median (s) | wall min (s) | peak RSS (bytes) | heap peak (bytes) | output (bytes) |
 |---|---|---|---|---|---|
-| pvec | 14.79 | 14.22 | 760,528,896 | 587,611,589 | 111,570,160 |
-| pmtiles | 14.98 | 14.58 | 649,531,392 | 378,279,392 | 109,605,291 |
-| gdal-cog | 4.95 | 4.71 | 424,644,608 | not reported | 5,674,192 |
-| libvips-zip | 2.26 | 2.10 | 358,088,704 | not reported | 3,785,992 |
+| pvec | 11.38 | 11.27 | 760,537,088 | 587,611,609 | 111,570,160 |
+| pmtiles | 11.53 | 11.49 | 649,674,752 | 378,279,404 | 109,605,290 |
+| gdal-cog | 3.47 | 3.43 | 424,779,776 | not reported | 5,674,192 |
+| libvips-zip | 0.90 | 0.89 | 360,677,376 | not reported | 3,785,992 |
 
-The PVec sink takes as long as the PMTiles one and peaks about 111 MB (17%) higher in RSS and 209 MB higher in heap on this cell. The document is not archived: the runner could not read the commit of either tree inside the image (linked worktrees without their `.git` directories), so it refused to archive it. The cross_version report and the regenerated charts from this row are still open.
+The PVec sink takes as long as the PMTiles one (11.38 s against 11.53 s) and peaks 111 MB (17%) higher in RSS and 209 MB higher in heap. The container load stayed under 1.4 for the whole run, no other container was on the host, and the document is archived (libviprs-bench, `archive/storage`, verified: all four digests hold), so the numbers can be checked against it. The A0 peak entry for #1850 is this document: its peak and heap rows are the A0 peak of both sinks on arm64, taken on MERCURY. An x86_64 peak was not taken in this turn.
 
 Size the memory for a PVec run as the PMTiles run's plus one writer chunk when the writer spills, and plus two artifacts when it does not.
 
 Decision (#1850): `PvecSink::new` takes the caller's `PvecWriter` and does not open one, so the sink cannot make a writer spill and I did not change that. A caller that converts a sheet the size of the A0 scan opens the writer with `with_spill` on a root it owns (the sink empties it on every exit path); a caller with small artifacts can keep the plain writer, whose cost is the two artifacts above. Forcing a spill root on every caller would add a directory to every call for artifacts that fit in memory, and the sink has no memory budget of its own to decide with.
 
-The `libviprs-bench` `storage` family carries the same comparison as a repeated, attested, archived sweep (`pvec-sink`): the PVec sink, the PMTiles sink, GDAL and libvips on one scan, in fresh processes, x86_64 only. The arm64 run was not done (no arm64 host with a usable docker was available), and the row says so in its provenance rather than leaving the architecture out.
+The `libviprs-bench` `storage` family carries the same comparison as a repeated, attested, archived sweep (`pvec-sink`): the PVec sink, the PMTiles sink, GDAL and libvips on one scan, in fresh processes. Its arm64 run is the section above; the document of each run names its host and architecture, and `notRun` names the architecture it did not cover.
 
 A C reference on the same pixels, one run of three on a warm file: GDAL 3.9.3 (`ghcr.io/osgeo/gdal:ubuntu-small-3.9.3`), `gdal_translate -of COG -co BLOCKSIZE=512 -co COMPRESS=DEFLATE -co PREDICTOR=2 -co OVERVIEWS=AUTO -co NUM_THREADS=1`, 2.1 to 2.5 s wall (27 s with a cold read), 404 MiB peak RSS, a 5 MiB file. It is faster and far smaller on this input, and it is not the same experiment: it writes DEFLATE strips with a horizontal predictor and not a PNG per tile, and the texture is a hash that the predictor flattens, so the sizes are not comparable and the 104 MiB of PNG is the cost of independently decodable tiles on this synthetic input.
 
