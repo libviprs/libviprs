@@ -891,13 +891,15 @@ cannot quietly start paying for it again. The run:
 
 That row is the sink with a plain writer, which keeps the encoded tiles until `finish` and builds the artifact in memory: the working set plus about two artifacts, 560 MiB against a 512 MiB budget. With a writer opened with `with_spill` (pvec#235) the sink streams the artifact into its staging file through the writer's `finish_to` and never builds it in a `Vec` (issue #1850). On the same sheet the engine phase peaks at the PMTiles sink's 360 MiB, and finishing adds 65 MiB on top of what was live, against the 106 MiB artifact; that 65 MiB is bounded by the writer's 64 MiB raster chunk and does not grow with the artifact. `tests/pvec_1850_flat_peak.rs` pins it (arm64, one run in a container on the MacBook, `LIBVIPRS_1331_SCAN=a0`). The x86_64 run is a measurement for the benchmark queue and is not recorded here yet.
 
-### Raster sink generation on arm64 (mercury, #175)
+### Raster sink generation on arm64 (mercury, libviprs-bench#175)
 
 The arm64 half of the storage row, taken with the `pvec-sink` runner of libviprs-bench (`--profile full`) on MERCURY, in one turn of the bench queue (job `libviprs-g36-pvec-sink-arm64`). One cell, the A0 scan at 18720x13240 Gray8, seven fresh-process repetitions per backend, median of the wall time. Every row is high confidence (wall cov 0.137, 0.029, 0.011, 0.032 for pvec, pmtiles, gdal-cog and libvips-zip), so this run replaces the 2026-12-13 one (#1849), whose wall rows were low confidence and whose document could not be archived.
 
 - Host: `MERCURY aarch64`
 - Container limits: `5 cpus, 10g`
-- Load before the run: `0.15`
+- Container load before the run: `0.15`
+- MERCURY host load: `1.51 before, 1.90 to 3.17 during`
+- Slow pvec repetitions: `15.55 s and 13.72 s`
 - Foreign containers: `none`
 - Run id: `20261217T063647Z-1fe51533390ab1774ea88f61e1bbdfc9e5b184af-d09d7115`
 - libviprs-bench commit: `03166fdc3e4a4ab7dd7ecabde46859e0d86b085a`
@@ -910,7 +912,7 @@ The arm64 half of the storage row, taken with the `pvec-sink` runner of libviprs
 | gdal-cog | 3.47 | 3.43 | 424,779,776 | not reported | 5,674,192 |
 | libvips-zip | 0.90 | 0.89 | 360,677,376 | not reported | 3,785,992 |
 
-The PVec sink takes as long as the PMTiles one (11.38 s against 11.53 s) and peaks 111 MB (17%) higher in RSS and 209 MB higher in heap. The container load stayed under 1.4 for the whole run, no other container was on the host, and the document is archived (libviprs-bench, `archive/storage`, verified: all four digests hold), so the numbers can be checked against it. The A0 peak entry for #1850 is this document: its peak and heap rows are the A0 peak of both sinks on arm64, taken on MERCURY. An x86_64 peak was not taken in this turn.
+Two of the seven pvec repetitions were slow (15.55 s and 13.72 s against 11.27 to 11.55 s for the rest), which puts the wall cov at 0.137, just under the 0.15 cut for low confidence, so the pvec row is high confidence but only just. The PVec sink takes as long as the PMTiles one (11.38 s against 11.53 s) and peaks 111 MB (17%) higher in RSS and 209 MB higher in heap. The container load (not the MERCURY host load above) stayed under 1.4 for the whole run, no other container was on the host, and the document is archived (libviprs-bench, `archive/storage`, verified: all four digests hold), so the numbers can be checked against it. The A0 peak entry for #1850 is this document: its peak and heap rows are the A0 peak of both sinks on arm64, taken on MERCURY. An x86_64 peak was not taken in this turn.
 
 Size the memory for a PVec run as the PMTiles run's plus one writer chunk when the writer spills, and plus two artifacts when it does not.
 

@@ -2,19 +2,18 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-const SECTION: &str = "### Raster sink generation on arm64 (mercury, #175)";
-
 fn repo(path: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path)
 }
 
 fn section() -> String {
+    let section_heading = "### Raster sink generation on arm64 (mercury, libviprs-bench#175)";
     let doc =
         std::fs::read_to_string(repo("docs/pmtiles-benchmarks.md")).expect("the benchmarks doc");
     let start = doc
-        .find(SECTION)
-        .unwrap_or_else(|| panic!("docs/pmtiles-benchmarks.md has no section {SECTION:?}"));
-    let rest = &doc[start + SECTION.len()..];
+        .find(section_heading)
+        .unwrap_or_else(|| panic!("docs/pmtiles-benchmarks.md has no section {section_heading:?}"));
+    let rest = &doc[start + section_heading.len()..];
     let end = rest.find("\n#").unwrap_or(rest.len());
     rest[..end].to_string()
 }
@@ -35,73 +34,58 @@ fn document() -> Value {
     serde_json::from_str(&text).expect("the run document is JSON")
 }
 
-fn median(document: &Value, backend: &str, metric: &str) -> f64 {
-    let row = document["cells"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["backend"] == backend && c["metric"] == metric)
-        .unwrap_or_else(|| panic!("no {metric} row for {backend}"));
-    row["median"].as_f64().unwrap()
-}
-
-fn minimum(document: &Value, backend: &str, metric: &str) -> f64 {
-    let row = document["cells"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["backend"] == backend && c["metric"] == metric)
-        .unwrap();
-    row["min"].as_f64().unwrap()
-}
-
-fn grouped(value: f64) -> String {
-    let digits = format!("{value:.0}");
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
-fn table_row(section: &str, backend: &str) -> Vec<String> {
-    section
-        .lines()
-        .find(|l| l.starts_with(&format!("| {backend} |")))
-        .unwrap_or_else(|| panic!("the section has no row for {backend}"))
-        .split('|')
-        .map(|c| c.trim().to_string())
-        .collect()
-}
-
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_doc_table_reads_the_numbers_of_the_archived_arm64_document() {
     let section = section();
     let document = document();
+    let cell = |backend: &str, metric: &str, statistic: &str| {
+        document["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["backend"] == backend && c["metric"] == metric)
+            .unwrap_or_else(|| panic!("no {metric} row for {backend}"))[statistic]
+            .as_f64()
+            .unwrap()
+    };
+    let grouped = |value: f64| {
+        let digits = format!("{value:.0}");
+        let mut out = String::new();
+        for (i, c) in digits.chars().enumerate() {
+            if i > 0 && (digits.len() - i) % 3 == 0 {
+                out.push(',');
+            }
+            out.push(c);
+        }
+        out
+    };
     for backend in ["pvec", "pmtiles", "gdal-cog", "libvips-zip"] {
-        let row = table_row(&section, backend);
-        let wall = median(&document, backend, "wall") / 1000.0;
-        let wall_min = minimum(&document, backend, "wall") / 1000.0;
+        let row: Vec<String> = section
+            .lines()
+            .find(|l| l.starts_with(&format!("| {backend} |")))
+            .unwrap_or_else(|| panic!("the section has no row for {backend}"))
+            .split('|')
+            .map(|c| c.trim().to_string())
+            .collect();
+        let wall = cell(backend, "wall", "median") / 1000.0;
+        let wall_min = cell(backend, "wall", "min") / 1000.0;
         assert_eq!(row[2], format!("{wall:.2}"), "{backend} wall median");
         assert_eq!(row[3], format!("{wall_min:.2}"), "{backend} wall min");
         assert_eq!(
             row[4],
-            grouped(median(&document, backend, "peak_rss")),
+            grouped(cell(backend, "peak_rss", "median")),
             "{backend} peak"
         );
         let heap = if backend == "pvec" || backend == "pmtiles" {
-            grouped(median(&document, backend, "heap_peak"))
+            grouped(cell(backend, "heap_peak", "median"))
         } else {
             "not reported".to_string()
         };
         assert_eq!(row[5], heap, "{backend} heap");
         assert_eq!(
             row[6],
-            grouped(median(&document, backend, "output_bytes")),
+            grouped(cell(backend, "output_bytes", "median")),
             "{backend} output"
         );
     }
@@ -157,10 +141,14 @@ fn the_run_says_where_it_ran_and_under_which_limits() {
 #[cfg_attr(miri, ignore)]
 fn the_run_was_taken_quiet_with_seven_reps_per_backend() {
     let document = document();
-    let load: f64 = field(&section(), "Load before the run")
+    let load: f64 = field(&section(), "Container load before the run")
         .parse()
         .expect("the load before the run is a number");
-    assert!(load <= 2.0, "load before the run was {load}");
+    assert!(load <= 2.0, "container load before the run was {load}");
+    assert_eq!(
+        field(&section(), "Slow pvec repetitions"),
+        "15.55 s and 13.72 s"
+    );
     for row in document["cells"].as_array().unwrap() {
         assert_eq!(row["reps"], 7);
         assert_eq!(row["cell"], "scan@18720x13240");

@@ -2201,6 +2201,10 @@ annotated   fs-detected  tests/bench_g34_conv_row_archived.rs::the_doc_row_reads
 annotated   fs-detected  tests/bench_g34_conv_row_archived.rs::the_run_id_in_the_doc_starts_with_the_archived_documents_start_stamp_and_commit
 annotated   fs-detected  tests/bench_g34_conv_row_archived.rs::the_run_says_where_it_ran_and_under_which_limits
 annotated   fs-detected  tests/bench_g34_conv_row_archived.rs::the_run_was_taken_quiet_with_nine_samples_per_cell
+annotated   fs-detected  tests/bench_g36_pvec_sink_row_archived.rs::the_doc_table_reads_the_numbers_of_the_archived_arm64_document
+annotated   fs-detected  tests/bench_g36_pvec_sink_row_archived.rs::the_run_id_and_commits_in_the_doc_are_the_archived_documents
+annotated   fs-detected  tests/bench_g36_pvec_sink_row_archived.rs::the_run_says_where_it_ran_and_under_which_limits
+annotated   fs-detected  tests/bench_g36_pvec_sink_row_archived.rs::the_run_was_taken_quiet_with_seven_reps_per_backend
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_a_cost_file_with_a_blank_or_missing_row_is_refused
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_a_window_off_the_drawing_costs_nothing
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_the_block_heavy_counts_are_the_ones_in_the_benchmarks_doc
