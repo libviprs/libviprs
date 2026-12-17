@@ -570,3 +570,24 @@ Reading it. Every window reads all 16 prototype leaves, and the instanced form r
 Not done. The time column of the viewport table waits for libviprs/pvec#334's geometry rows and the recorded viewport script. The `repeated-blocks-1e5` entry lives in libviprs/pvec as entities, not as a drawing, so it cannot go through the flattener here; the real-drawing rows above are the two repository fixtures.
 
 Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_e33b_instance_model -- --ignored --nocapture table`.
+
+### Fixed-point u8 convolution row (#1913)
+
+The timed part of #1901: `Raster::conv` with `Precision::Integer` against `Raster::try_conv_u8_fixed`, 4096x4096 Rgb8, median of 9 after one warm-up, timed with `examples/conv_fixed_row.rs` on the fixed path as rewritten by #1909. Both kernels, one queue turn, two runs back to back.
+
+| kernel | integer ms | fixed ms | integer / fixed |
+|---|---|---|---|
+| gauss_s1.4 | 1177.3 | 1121.5 | 1.05 |
+| box5 | 710.2 | 651.8 | 1.09 |
+
+A ratio above 1.00 means the fixed path is faster. It is faster on both kernels, by 5% on gauss_s1.4 and 9% on box5. The row from 8a166c6b had the fixed path about 1.5x slower, so the rewrite turned that over. The second run agreed with the first to under 0.3% on every cell (gauss_s1.4 1179.8 and 1123.9 ms, box5 710.1 and 653.4 ms, run id `20261217T042839Z-6948dc121805de1bf8e8efc7d716c42d7ef1a2e9-423a77d6`).
+
+- Host: `MERCURY aarch64`
+- Container limits: `4 cpus, 8g`
+- Commit: `6948dc121805de1bf8e8efc7d716c42d7ef1a2e9`
+- Run id: `20261217T042802Z-6948dc121805de1bf8e8efc7d716c42d7ef1a2e9-423a77d6`
+- Queue job: `libviprs-g34-conv-fixed`
+- Load before the run: `0.02`
+- Foreign containers: `none`
+
+The run is in the benchmark store as suite `libviprs.conv-fixed` (libviprs-bench archive, same run id) and `tests/fixtures/bench_g34_conv_fixed_run.json` is that archived document. The `load.before` field of the archived document (0.45) was sampled when the document was written, not before the run, so it is not the quiet reading. The quiet reading, 0.02, is the one in the job log, and no other container ran on the host during either run. arm64 only, no x86_64 row. The decision this feeds (route `conv` through the fixed path and drop the public method, or revert #1882) stays in #1901.

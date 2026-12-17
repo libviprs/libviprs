@@ -2197,6 +2197,10 @@ annotated   fs-detected  tests/bench_g16_run_document.rs::emulated_follows_the_v
 annotated   fs-detected  tests/bench_g16_run_document.rs::emulated_is_null_and_refused_by_name_when_the_variable_is_unset
 annotated   fs-detected  tests/bench_g16_run_document.rs::the_conv_fixed_row_example_writes_a_document_for_its_two_kernels
 annotated   fs-detected  tests/bench_g16_run_document.rs::the_pvec_document_names_the_manifest_cells_with_their_digests
+annotated   fs-detected  tests/bench_g34_conv_row_archived.rs::the_doc_row_reads_the_same_medians_as_the_archived_run_for_both_kernels
+annotated   fs-detected  tests/bench_g34_conv_row_archived.rs::the_run_id_in_the_doc_starts_with_the_archived_documents_start_stamp_and_commit
+annotated   fs-detected  tests/bench_g34_conv_row_archived.rs::the_run_says_where_it_ran_and_under_which_limits
+annotated   fs-detected  tests/bench_g34_conv_row_archived.rs::the_run_was_taken_quiet_with_nine_samples_per_cell
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_a_cost_file_with_a_blank_or_missing_row_is_refused
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_a_window_off_the_drawing_costs_nothing
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_the_block_heavy_counts_are_the_ones_in_the_benchmarks_doc
