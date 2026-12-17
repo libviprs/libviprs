@@ -576,7 +576,7 @@ The four costs, in ns (`tests/fixtures/g35_viewport_cost_rows.json` is what `tes
 | `prototype_leaf_read` | 29.09 | `prototype_point_at_ns` of the P1.3 prototype on the bspline3 curve |
 | `transform` | 24.69 | mean over the ten curves of the `bounds_ns` rise from identity to `rotation-scale` (the dearest transform), clamped at zero |
 
-Assumptions. There is still no instanced writer or reader, so these are proxies from rows that were measured, not a measured instanced read. A placement read is priced as the indirection a prototype adds to one evaluation, not as decoding 48 bytes. A flat leaf is priced as a line, which is what the block_heavy generator draws and the cheapest curve, so it is the favourable case for the flattened form on the other two drawings. The leaves are drawn the same way by both forms, so tessellation is left out of both columns. Priced at the dearest curve (bezier, 71.9 ns) instead of the mean, the whole window of `block_heavy` would take about 1,650 us instanced instead of 592.8, which only widens the gap.
+Assumptions. There is still no instanced writer or reader, so these are proxies from rows that were measured, not a measured instanced read. A placement read is priced as the indirection a prototype adds to one evaluation, not as decoding 48 bytes. A flat leaf is priced as a line, which is what the block_heavy generator draws and a cheap curve (polyline is cheaper still, 3.55 ns against 5.46), so it is the favourable case for the flattened form on the other two drawings, which draw other curves too. The transform cost is the ten-curve mean, which the circle, ellipse, trimmed, composite and bezier rises drive. A line's own rise from identity to `rotation-scale` is 5.04 ns, so a drawing of lines only should be priced with that, and the second table below does. The leaves are drawn the same way by both forms, so tessellation is left out of both columns. Priced at the dearest curve (bezier, 71.9 ns) instead of the mean, the whole window of `block_heavy` would take about 1,650 us instanced instead of 592.8, which only widens the gap.
 
 Time, in us (the counts in the first four columns):
 
@@ -591,11 +591,24 @@ Time, in us (the counts in the first four columns):
 | g13_many_inserts, whole | 30000 | 10000 | 3 | 30000 | 163.8 | 775.0 | 4.73 |
 | sample_AC1018, whole | 318 | 28 | 304 | 318 | 1.7 | 16.8 | 9.67 |
 
-Reading it. The instanced form is slower in every window, by 4.7 to 4.9 times on `block_heavy` and on `g13_many_inserts`, and by 9.7 times on `sample_AC1018`, where the drawing is only 318 leaves and the 304 prototype reads outweigh them. The transform is 24.69 of the 26.4 ns an instanced leaf costs over the whole window of `block_heavy`, so it is what decides the order, and the order does not change if it is priced at the mean or the dearest. `sample_AC1018` shows 28 placements where the byte table shows 27 instances: the count here is distinct block paths, not insert entities. On bytes the instanced form had no win in any window of this cell, and on time it has none either. This re-reads ADR 0017 with the time column in: the second amendment stands (under 3x on stored bytes for every measured real drawing, no viewport win), and nothing reopens it. The re-check of its figures against these rows is in libviprs/pvec (#1914 links it).
+The same windows priced per curve kind, in us. "At line rate" prices the transform at a line's own 5.04 ns and a prototype leaf as a line plus the indirection (what a drawing of lines only would cost). "At curve mean" keeps the 24.69 ns transform and still prices the prototype leaf as a line plus the indirection, so flat and instanced leaves are priced the same way. The first table prices the prototype leaf as the measured bspline3 read instead.
+
+| window | instanced us at line rate | over flat | instanced us at curve mean | over flat |
+|---|---|---|---|---|
+| whole | 151.6 | 1.24 | 592.5 | 4.83 |
+| lower left | 45.6 | 1.24 | 177.7 | 4.84 |
+| lower right | 37.6 | 1.24 | 146.6 | 4.84 |
+| upper left | 36.5 | 1.24 | 142.0 | 4.84 |
+| upper right | 32.6 | 1.24 | 127.0 | 4.84 |
+| centre | 51.2 | 1.24 | 199.4 | 4.84 |
+| g13_many_inserts, whole | 185.5 | 1.13 | 774.9 | 4.73 |
+| sample_AC1018, whole | 4.4 | 2.53 | 10.6 | 6.13 |
+
+Reading it. `block_heavy` draws only lines, so its honest figure is the line-rate one: the instanced form is slower by 1.2 to 4.9 times on `block_heavy`, 1.24 at the line's own transform and 4.8 to 4.9 if the transform is charged at the mean of the ten curves, which this drawing never uses. `g13_many_inserts` is 1.1 to 4.7 times on the same two prices (1.13 holds if its leaves are lines). It is 6.1 to 9.7 times on `sample_AC1018`: 6.1 when its prototype leaves and its flat leaves are priced the same way, 9.7 with the measured bspline3 prototype read, on a drawing of only 318 leaves where the 304 prototype reads weigh most. (Its 2.5 at line rate is a floor that assumes every leaf is a line, which this drawing does not draw.) The transform is the larger part of the instanced cost whatever it is priced at, and the order never changes: No window won on time at any of the prices. `sample_AC1018` shows 28 placements where the byte table shows 27 instances: the count here is distinct block paths, not insert entities. On bytes the instanced form had no win in any window of this cell, and on time it has none either. This re-reads ADR 0017 with the time column in: the second amendment stands (under 3x on stored bytes for every measured real drawing, no viewport win), and nothing reopens it. The re-check of its figures against these rows is in libviprs/pvec (#1914 links it).
 
 Not in this table. The recorded viewport script is still mine, and the `repeated-blocks-1e5` entry lives in libviprs/pvec as entities, not as a drawing, so it cannot go through the flattener here. What a conversion writes is unchanged.
 
-Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_g35_viewport_time_column -- --ignored --nocapture table`.
+Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_e33b_instance_model -- --ignored --nocapture table` prints the byte table and the viewport counts, and `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_g35_viewport_time_column -- --ignored --nocapture table` prints both time tables.
 
 ### Fixed-point u8 convolution row (#1913)
 
