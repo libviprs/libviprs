@@ -573,7 +573,7 @@ Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_e33b_i
 
 ### Fixed-point u8 convolution row (#1913)
 
-The timed part of #1901: `Raster::conv` with `Precision::Integer` against `Raster::try_conv_u8_fixed`, 4096x4096 Rgb8, median of 9 after one warm-up, from `examples/conv_fixed_row.rs` as rewritten by #1909. Both kernels, one queue turn, two runs back to back.
+The timed part of #1901: `Raster::conv` with `Precision::Integer` against `Raster::try_conv_u8_fixed`, 4096x4096 Rgb8, median of 9 after one warm-up, timed with `examples/conv_fixed_row.rs` on the fixed path as rewritten by #1909. Both kernels, one queue turn, two runs back to back.
 
 | kernel | integer ms | fixed ms | integer / fixed |
 |---|---|---|---|
