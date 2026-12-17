@@ -1,55 +1,3 @@
-//! The conversion API (issue #1048, N7.1): a DWG, a view profile and resource limits in, a
-//! published `.pvec` artifact and its conversion report out.
-//!
-//! [`PvecConversion`] is the one surface an application calls. It is built the way `EngineBuilder`
-//! is, and [`convert`](PvecConversion::convert) drives the pieces the earlier phases built and
-//! kept internal:
-//!
-//! ```text
-//! provider (acadrust by default)
-//!   -> view profile (layers, depth)     which leaves are drawn, and which were excluded
-//!   -> block flattening                 one composed map per leaf
-//!   -> extraction + transform promotion one PVec curve per supported leaf, a class for the rest
-//!   -> ordering                         dense file-local ids
-//!   -> writer funnel                    the artifact
-//!   -> conversion report                one row per entity met, checked against the count met
-//!   -> atomic publish                   artifact and report, both or neither
-//! ```
-//!
-//! Every entity the conversion meets is counted exactly once: a drawn leaf, a leaf the profile
-//! excluded, and an INSERT that could not be expanded. Nothing is tessellated and nothing is
-//! repaired; an entity PVec cannot carry is reported with its reason code and left out.
-//!
-//! The drawing's unit comes from the provider (acadrust reads the header) or from
-//! [`PvecConversion::unit`]. A unit PVec cannot declare is refused by the writer, not rescaled.
-//!
-//! # Example
-//!
-//! ```
-//! use std::path::PathBuf;
-//! use libviprs::cad::CadSource;
-//! use libviprs::pvec::SourceUnit;
-//! use libviprs::pvec::publish::open_published;
-//! use libviprs::pvec_convert::PvecConversion;
-//!
-//! let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-//!     .join("tests/fixtures/pvec/provider/vc_layers.dwg");
-//! let dir = std::env::temp_dir().join(format!("libviprs-doc-convert-{}", std::process::id()));
-//! std::fs::create_dir_all(&dir)?;
-//! let dest = dir.join("layers.pvec");
-//!
-//! // The fixture's header declares no unit, and a unit PVec cannot declare is refused, so say one.
-//! let out = PvecConversion::new(CadSource::Path(&src), &dest)
-//!     .unit(SourceUnit::Meters)
-//!     .convert()?;
-//! assert_eq!(out.report.totals.encountered, 9);
-//! assert_eq!(open_published(&dest)?.entity_count()?, out.written);
-//! # std::fs::remove_dir_all(&dir)?;
-//! # Ok::<(), Box<dyn std::error::Error>>(())
-//! ```
-//!
-//! Needs the `pvec-convert` feature.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -134,7 +82,9 @@ use crate::pvec::flatten::{
     BlockResolver, FlatEntity, FlattenBounds, FlattenError, LineageStore, SkipReason,
     SkippedInsert, UnplacedLeaf,
 };
+use crate::pvec::identity::{EntityKey, SCHEME_DWG_HANDLE, entity_key};
 use crate::pvec::mapping::{kind_of, row_for};
+use crate::pvec::normalized::NormalizeError;
 use crate::pvec::ordering::key_cmp;
 use crate::pvec::polyline_width::{self, Widths};
 use crate::pvec::provenance::NoProvenance;
@@ -152,8 +102,8 @@ use crate::pvec::style::{
 };
 use crate::pvec::transform::{ComposedTransform, promote};
 use crate::pvec::writer::{
-    CapabilityId, LeafConfig, OpenArtifact, SpillConfig, WriteConfig, WriteError, metres_per_unit,
-    open_geometry,
+    CapabilityId, KeyedInput, LeafConfig, OpenArtifact, SpillConfig, WriteConfig, WriteError,
+    metres_per_unit, open_geometry, open_geometry_keyed, open_streamed,
 };
 use crate::pvec::{
     Annotation, AttachmentKind, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity,
@@ -165,122 +115,77 @@ use crate::pvec::{
 };
 use crate::pvec::{LeafPaint, Normalized2DGeometry, ViewedEntity};
 use crate::sync_queue::bounded;
+use pvec_facade::unstable::SourceRevision;
 use pvec_geometry::{Curve, Curve2d, CurveKind, Line, Point2, Polyline, Trimmed};
+use sha2::{Digest, Sha256};
 
-/// Entities per batch: the cancel token is looked at, and a progress event is sent, once per batch.
 const BATCH: usize = 256;
 
-/// The queue between the classifier and its consumer holds this many outcomes unless
-/// [`PvecConversion::queue_capacity`] says otherwise.
 const DEFAULT_QUEUE_CAPACITY: usize = 64;
 
-/// Why a conversion failed. Every variant that wraps a lower error keeps it as `source()`.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum PvecConvertError {
-    /// The provider could not open the source.
     #[error("the source could not be opened")]
     Open(#[source] ProviderError),
-    /// The view profile could not be applied.
     #[error("the view profile could not be applied")]
     View(#[source] ViewProfileError),
-    /// Block expansion failed.
     #[error("blocks could not be expanded")]
     Flatten(#[source] FlattenError),
-    /// No unit was given and the provider cannot read one.
     #[error("the drawing's unit is not known and none was given")]
     UnitRequired,
-    /// The writer refused.
     #[error("the artifact could not be written")]
     Write(#[source] WriteError),
-    /// PVec's writer refused every curve, so there is no artifact. The report and the counts say
-    /// what each entity was, with the refused ones counted as `pvec-cannot-store`; nothing was
-    /// published.
     #[error("PVec's writer refused every curve, so no artifact was written")]
     NothingStorable {
-        /// The conversion report, as it would have been published beside the artifact.
         report: Box<ConversionReport>,
-        /// Entities per fidelity class, counted independently of the report rows.
         fidelity: Box<FidelityReport>,
     },
-    /// The class counts disagree with the entities met.
     #[error("the class counts do not add up")]
     Tally(#[source] TallyError),
-    /// A component stream could not be built.
     #[error("a component stream could not be built")]
     Components(#[source] ComponentsError),
-    /// The report could not be built.
     #[error("the report could not be built")]
     Report(#[source] ReportError),
-    /// The artifact and report could not be published.
     #[error("the artifact could not be published")]
     Publish(#[source] PublishError),
-    /// An entity needs a PVec capability the run did not allow, and the policy is
-    /// [`CapabilityPolicy::RejectInput`].
     #[error(
         "{source_class} (handle {handle:?}) needs the PVec capability {name} ({}), which is not allowed",
         capability.get()
     )]
     CapabilityNotAllowed {
-        /// PVec's identifier of the capability.
         capability: CapabilityId,
-        /// Its registry name.
         name: &'static str,
-        /// The drawing's class name of the entity.
         source_class: String,
-        /// The entity's handle, when the drawing gave one.
         handle: Option<u64>,
-        /// The entity's own layer.
         layer: String,
-        /// The INSERT chain the entity was reached through, spelled `block@HANDLE/...`.
         block_path: String,
     },
-    /// A placed DWG IMAGE's raster could not be written (#1667).
     #[error("a placed image could not be written")]
     Rasters(#[source] crate::raster_pvec::container::RasterWriteError),
-    /// The thumbnail could not be drawn (#1629). The artifact was published.
     #[cfg(feature = "pvec-raster-thumbnail")]
     #[error("the thumbnail could not be drawn")]
     Thumbnail(#[source] crate::pvec::thumbnail::ThumbnailError),
-    /// The cancel token fired. Nothing was published.
     #[error("cancelled")]
     Cancelled,
-    /// The wall-clock deadline passed (#1674). Nothing was published.
     #[error("the deadline passed")]
     Deadline,
-    /// A stage of a conversion or a plot would hold more than
-    /// [`SourceLimits::max_allocation_bytes`] (#1713). The sizes are estimates from counts, so the
-    /// same drawing and the same budget are refused the same way on every machine. Nothing was
-    /// published.
     #[error(
         "the {stage}{} needs about {observed} bytes, over the {ceiling} byte allocation limit",
         of_layout(.layout)
     )]
     AllocationBudget {
-        /// The stage that was refused: `drawing`, `model pass`, `viewport leaves`, `artifact read`,
-        /// `image` or `raster`.
         stage: &'static str,
-        /// The layout being converted, empty for a stage that comes before any (`drawing`).
         layout: String,
-        /// What the stage needs, estimated.
         observed: u64,
-        /// The ceiling in force.
         ceiling: u64,
     },
-    /// A support file the drawing names is there and is refused (#1746): too big, not an image, a
-    /// symlink out of its directory, a directory with too many entries. Nothing was written.
     #[error("a plot file was refused: {0}")]
     PlotFile(#[source] crate::cad::plot_files::PlotFileError),
-    /// A page of a plot is not a PDF page (#1670): a side that is not finite or is over the PDF limit
-    /// of 14400 points. Nothing was written.
     #[error("a page was refused: {reason}")]
-    PageRefused {
-        /// What is wrong with the page.
-        reason: &'static str,
-    },
+    PageRefused { reason: &'static str },
 }
 
-/// What a refusal says of the layout it came at, when it came at one.
 fn of_layout(layout: &str) -> String {
     if layout.is_empty() {
         String::new()
@@ -289,45 +194,23 @@ fn of_layout(layout: &str) -> String {
     }
 }
 
-/// What a conversion produced.
 #[derive(Debug)]
 pub struct PvecConversionOutput {
-    /// The published artifact, readable with [`open_published`](crate::pvec::publish::open_published).
     pub artifact: PathBuf,
-    /// The conversion report, also published beside the artifact.
     pub report: ConversionReport,
-    /// Entities per fidelity class, counted independently of the report rows.
     pub fidelity: FidelityReport,
-    /// Entities written into the artifact.
     pub written: u64,
-    /// The most outcomes that were waiting for the consumer at once. Never above the capacity set
-    /// with [`PvecConversion::queue_capacity`].
     pub peak_queue_depth: u32,
-    /// The line families of each pattern hatch the artifact carries, placed in the artifact's
-    /// space and keyed by the index of the hatch's first boundary entity in the artifact. The PVEC
-    /// hatch stream keeps only a pattern's name, angle and scale, so a plot draws the pattern from
-    /// these. Empty without `fills(true)` and the component streams.
     pub hatch_patterns: BTreeMap<u32, Vec<PlacedPatternLine>>,
-    /// The style, anchor and width of each text whose style the conversion read (with
-    /// [`PvecConversion::fonts`]), keyed by the index of the text's carrier in the artifact. A plot
-    /// sets each text in the font its style names from these (#1744).
     pub text_faces: BTreeMap<u32, TextFace>,
-    /// The solid hatch records (by place in the hatch stream) a plot fills in their own colour,
-    /// whatever the plot style table says, and does not stroke the edge of: a wipeout's paper colour
-    /// (#1743) and, in a plot, the fills of an underlay's page (#1742).
     pub hatch_backgrounds: std::collections::BTreeSet<u32>,
-    /// The kept hyperlinks of the entities, in drawing order (#1750). Empty unless
-    /// [`PvecConversion::hyperlinks`] is on and the component streams are.
     pub links: Vec<EntityLink>,
-    /// What the conversion says about the drawing as a whole, in the notes vocabulary of the sheet
-    /// report (#1785): `geodata-not-applied <reason>`.
     pub notes: Vec<String>,
-    /// The sheet as a PNG, when [`PvecConversion::thumbnail`] asked for one (#1629).
+    pub id_map: Option<Vec<u8>>,
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub thumbnail: Option<Vec<u8>>,
 }
 
-/// One conversion, configured the way `EngineBuilder` configures a pyramid run.
 pub struct PvecConversion<'a> {
     source: CadSource<'a>,
     dest: &'a Path,
@@ -348,132 +231,65 @@ pub struct PvecConversion<'a> {
     element_rules: Option<ElementRules>,
     plot_style: Option<acadrust::plot_style::PlotStyleTable>,
     plot_settings: PlotSettings,
-    /// The wall-clock bound set with [`deadline`](Self::deadline), until the run starts its clock.
     deadline: Option<std::time::Duration>,
-    /// A paper sheet with nothing to stroke is a success with `written == 0` and no artifact,
-    /// for a caller (the PDF plot, #1636) that still wants the empty page.
     empty_sheet_ok: bool,
-    /// The conversion is a plot's (#1704): no row per entity is kept and no report is read by
-    /// anyone, so the report it still has to hand back carries only counts and the sheet summary.
     plot_mode: bool,
-    /// The plot has no style table, so it is monochrome (#1670): every stroke takes the built-in
-    /// default's 0.25 mm as its lineweight, and a polyline's own width still beats it (#1723).
     monochrome: bool,
-    /// The model pass a plot keeps between its sheets (#1713).
     model_cache: Option<Arc<Mutex<Option<Arc<ModelPass>>>>>,
-    /// What a plot already holds when this conversion starts, in bytes: the opened drawing (#1726).
-    /// It counts against `max_allocation_bytes` in every stage that is charged.
     carried: u64,
     #[cfg(feature = "pvec-raster-thumbnail")]
     thumbnail_width: Option<u32>,
     xrefs: Vec<(String, CadSource<'a>)>,
     xrefs_dir: Option<PathBuf>,
     xref_note: Arc<Mutex<xref::XrefNote>>,
-    /// The directory a DWG IMAGE's file is read from (#1667); `None` places no image.
     images: Option<PathBuf>,
-    /// The directory the fonts a drawing's text styles name (#1744), and the shape and linetype
-    /// shape files it names (#1751), are read from; `None` draws every text in the built-in face and
-    /// no shape, as before.
     fonts: Option<PathBuf>,
-    /// Where a PDF underlay's file is read from (#1742).
     underlays: Option<PathBuf>,
-    /// A polyline with arc sides is written one record per side (#1717), for a caller (the PDF
-    /// plot) that draws the sides and has no use for the polyline as one composite curve, which
-    /// PVec's writer refuses (`WRT-08`). Off, a conversion keeps the stored geometry strict.
     arc_sides: bool,
-    /// Whether an OLE2FRAME is drawn from its cached preview (#1705).
     ole_previews: bool,
-    /// Whether the entities' hyperlinks are collected into [`PvecConversionOutput::links`] (#1750).
     hyperlinks: bool,
+    revision: Option<SourceRevision>,
+    identity: Option<Option<(Vec<u8>, Vec<u8>)>>,
 }
 
-/// What a paper sheet plots (issue #1628, spec section 6 of the CAD import): the choices a caller
-/// makes over the layout's own plot settings. [`Default`] is the layout as it stands, which is
-/// what a conversion does without this.
-///
-/// It only reaches a paper layout whose plot settings the drawing reports. Without them the frame
-/// is the extents whatever is asked, and the report notes `plot-settings-not-applied`.
-///
-/// The layout's own rotation (DXF `PLOTROTATION`) is always honoured, it is not a choice made here:
-/// 0 is portrait, 1 is landscape (the paper's sides swap), 2 is portrait upside-down (the content
-/// turns 180 degrees about the frame's centre) and 3 is landscape upside-down (both). `orientation`
-/// is applied after it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlotSettings {
-    /// What to plot.
     pub area: PlotArea,
-    /// Paper size in millimetres, width then height, before the layout's rotation. `None` is the
-    /// layout's own paper. An override clears the layout's margins, which belong to its paper.
     pub paper_mm: Option<[f64; 2]>,
-    /// Portrait or landscape. `None` is the layout's own, after its rotation.
     pub orientation: Option<Orientation>,
-    /// Scale the plot so what it covers fits the printable area of the paper. Under
-    /// [`PlotArea::Extents`] that is the sheet's extents. Under [`PlotArea::Layout`] it is the
-    /// layout's own printable area, which only changes anything with a paper override. The frame is
-    /// the part of the drawing the paper then shows; the calibration stays the plot scale, and the
-    /// fit ratio is a note in the report.
     pub fit_to_paper: bool,
-    /// The plot scale in place of the layout's own: a preset and a custom scale are both a
-    /// [`PlotScale`]. `None` is the layout's own.
     pub scale: Option<PlotScale>,
-    /// The plot offset in millimetres, in place of the layout's own plot origin. `None` is the
-    /// layout's own.
     pub offset_mm: Option<[f64; 2]>,
-    /// Centre the extents on the printable area. The offset is then ignored. Only for
-    /// [`PlotArea::Extents`], as in AutoCAD; under `Layout` it is ignored and the report says so.
     pub center: bool,
-    /// Lineweights print. `None` is the layout's own; `Some(false)` drops widths.
     pub print_lineweights: Option<bool>,
-    /// Paper space draws after what the viewports show. `None` is the layout's own.
     pub paperspace_last: Option<bool>,
-    /// The device a PC3 describes. It fills what the layout's own page setup leaves empty (a zero
-    /// paper, no margins) and never replaces what the layout says (issue #1673). `None` is no PC3.
     pub device: Option<crate::cad::plot_files::PlotDevice>,
 }
 
-/// A plot scale as the plot dialog's custom row gives it: `paper` paper units of `paper_unit` to
-/// `drawing` drawing units, each the size of the conversion's own unit. `1 inch = 50 units` is
-/// `{ paper: 1.0, paper_unit: Inches, drawing: 50.0 }`, whatever the sheet's own unit is. The
-/// calibration record carries `paper_unit` as its paper unit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlotScale {
-    /// Paper units, in `paper_unit`.
     pub paper: f64,
-    /// The unit the paper side is in.
     pub paper_unit: SourceUnit,
-    /// Drawing units.
     pub drawing: f64,
 }
 
-/// Portrait or landscape, the drawing orientation of the plot dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Orientation {
-    /// Taller than wide.
     Portrait,
-    /// Wider than tall.
     Landscape,
 }
 
-/// The part of a layout a plot covers.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[non_exhaustive]
 pub enum PlotArea {
-    /// The layout's own frame, the paper placed from its margins and origin.
     #[default]
     Layout,
-    /// The extents of what the sheet draws: its own kept geometry and the rectangles of its drawn
-    /// viewports. The paper is placed from the extents' lower left corner.
     Extents,
-    /// The box `[x0, y0, x1, y1]` in paper-space drawing units, as it is picked on the layout:
-    /// the frame is that box drawn at the plot scale, as the linework is (#1665), and nothing else
-    /// moves. A layout whose own plot type says window is framed the
-    /// same way when this is not asked for.
     Window([f64; 4]),
 }
 
 impl<'a> PvecConversion<'a> {
-    /// A conversion of `source` into `dest`, under the default view profile.
     #[must_use]
     pub fn new(source: CadSource<'a>, dest: &'a Path) -> Self {
         Self {
@@ -513,65 +329,48 @@ impl<'a> PvecConversion<'a> {
             arc_sides: false,
             ole_previews: false,
             hyperlinks: true,
+            revision: None,
+            identity: None,
         }
     }
 
-    /// Collect each entity's hyperlink (`PE_URL` in a DWG) into [`PvecConversionOutput::links`], and
-    /// write each as a PVEC `entity_link` record (capability 28), one per written entity, for a
-    /// caller that also writes them itself (the PDF plot does, #1750). Only `http`, `https` and `mailto` links
-    /// are kept, a relative one is joined to the drawing's HYPERLINKBASE when that is a web address, a
-    /// URI is at most 2048 bytes and a sheet keeps at most 10,000 links. Every refusal is a note on
-    /// the sheet (`hyperlink-refused <scheme>`, `hyperlinks-capped <n>`). On by default; `hyperlinks(false)` switches it off. It needs the
-    /// component streams, which are what say which written entities an entity became.
+    #[must_use]
+    pub fn identity(mut self, previous: Option<(Vec<u8>, Vec<u8>)>) -> Self {
+        if self.revision.is_none() {
+            self.revision = Some(SourceRevision::new([0; 32], 0, [0; 32], 0, String::new()));
+        }
+        self.identity = Some(previous);
+        self
+    }
+
+    #[must_use]
+    pub fn source_revision(mut self, label: impl Into<String>) -> Self {
+        self.revision = Some(SourceRevision::new([0; 32], 0, [0; 32], 0, label.into()));
+        self
+    }
+
     #[must_use]
     pub fn hyperlinks(mut self, on: bool) -> Self {
         self.hyperlinks = on;
         self
     }
 
-    /// Place a DWG IMAGE as a raster (#1667). The file its definition names is looked up by file
-    /// name in `dir` (the directory part of the path the drawing carries is never followed, so a
-    /// drawing cannot point at a file outside `dir`), decoded, and written at the IMAGE's
-    /// insertion point, scale and rotation, cut to its clip, in the frame of the linework around
-    /// it. An IMAGE whose file is not in `dir`, or does not decode, or is switched off, is not
-    /// placed and its row says why. A file that resolves outside `dir` (a symlink), is not a regular file,
-    /// declares more than 64 Mpixel, or would take the conversion past 256 images or 256 Mpixel in
-    /// all, is refused the same way. Off by default, and then an IMAGE is only counted (#1328).
     #[must_use]
     pub fn images(mut self, dir: impl Into<PathBuf>) -> Self {
         self.images = Some(dir.into());
         self
     }
 
-    /// Read the fonts the drawing's text styles name from `dir` (#1744), by the same lookup and
-    /// confinement as [`images`](Self::images). A style's SHX font, big font or TrueType face that is
-    /// in `dir` is the font a text is set in; one that is not is a note on the sheet
-    /// (`font-substituted <name>`, `big-font-not-found <name>`) and the text is set in the built-in
-    /// face. A font that is there and cannot be used stops the conversion with
-    /// [`PvecConvertError::PlotFile`]. The shape files a SHAPE or a complex linetype names are looked
-    /// up in the same directory (#1751); without it no shape is drawn and the plot says so. Off by
-    /// default.
     #[must_use]
     pub fn fonts(mut self, dir: impl Into<PathBuf>) -> Self {
         self.fonts = Some(dir.into());
         self
     }
 
-    /// Every file the drawing names, where the lookup found each under [`images`](Self::images)
-    /// and what the loader makes of it, with the notes a plot would carry. Nothing is written.
-    ///
-    /// # Errors
-    ///
-    /// [`ProviderError`] when the drawing does not open.
     pub fn references(&self) -> Result<PlotReferences, ProviderError> {
         self.references_with::<AcadrustProvider>()
     }
 
-    /// As [`references`](Self::references), with provider `P`.
-    ///
-    /// # Errors
-    ///
-    /// [`ProviderError`] when the drawing does not open.
     pub fn references_with<P: DwgProvider>(&self) -> Result<PlotReferences, ProviderError> {
         references::open_and_collect::<P>(
             self.source,
@@ -582,32 +381,18 @@ impl<'a> PvecConversion<'a> {
         )
     }
 
-    /// Read the file of a PDF underlay from `dir`, by the last component of the path the drawing stores,
-    /// and draw the page it names: its strokes (#1742), its pictures, and its fills and text when
-    /// `fills` and `texts` are on (#1806). Without it a PDF underlay is a note.
     #[must_use]
     pub fn underlays(mut self, dir: impl Into<PathBuf>) -> Self {
         self.underlays = Some(dir.into());
         self
     }
 
-    /// Draw an OLE2FRAME from the preview it carries (#1705): an EMF is played as vectors (lines,
-    /// solid cells and text) and a raster or DIB is placed like an IMAGE, both at the frame's
-    /// corners, behind the limits of #1667. Off by default, and then an OLE2FRAME is only counted.
     #[must_use]
     pub fn ole_previews(mut self, on: bool) -> Self {
         self.ole_previews = on;
         self
     }
 
-    /// Carry TEXT, MTEXT, ATTDEF, MULTILEADER and TOLERANCE text, HATCH and SOLID in PVec's text and
-    /// hatch streams (#1609, #1658). Shorthand
-    /// for [`texts`](Self::texts) and [`fills`](Self::fills) together, so a call to either after it
-    /// wins for its half. Off by default, and it only takes effect with the line style stream
-    /// selected ([`components`](Self::components)): each text is anchored on a short polyline and
-    /// each hatch boundary is an entity of its own, and the line style stream is what marks those
-    /// hidden, so without it they would draw as stray lines. With it off, or without the line style
-    /// stream, these classes are counted as unmapped, as before.
     #[must_use]
     pub fn annotations(mut self, on: bool) -> Self {
         self.texts = on;
@@ -615,118 +400,72 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
-    /// Carry TEXT, MTEXT and ATTDEF in PVec's text stream (#1624), without HATCH and SOLID: those
-    /// stay unmapped, each with a warning saying fills are off, until [`fills`](Self::fills) is on.
-    /// Off by default, and it needs the line style stream like [`annotations`](Self::annotations).
-    ///
-    /// A MULTILEADER's text and a TOLERANCE's frame text are carried the same way (#1658). Their
-    /// lines (a MULTILEADER's and a LEADER's lines with arrowheads, a TOLERANCE's frame) are
-    /// geometry and come through whatever this choice is (#1671). A DIMENSION needs neither option: the
-    /// provider reports it as an INSERT of its anonymous block, so its lines are geometry and its
-    /// printed value is an MTEXT in that block. Only a dimension whose block is missing comes here,
-    /// with its text rebuilt from the measurement and its style (decimal units only).
     #[must_use]
     pub fn texts(mut self, on: bool) -> Self {
         self.texts = on;
         self
     }
 
-    /// Draw a LINE whose ends are at different heights as the segment it covers seen from above,
-    /// where a PVec conversion refuses it as 3D (`geometry-3d`): what a plan or a plot shows. Off by
-    /// default.
     #[must_use]
     pub fn project_plan(mut self, on: bool) -> Self {
         self.gate.project_plan = on;
         self
     }
 
-    /// Carry HATCH and SOLID in PVec's hatch stream (#1624), without text: TEXT, MTEXT, ATTDEF,
-    /// MULTILEADER and TOLERANCE stay unmapped, each with a warning saying texts are off, until [`texts`](Self::texts) is on.
-    /// Off by default, and it needs the line style stream like [`annotations`](Self::annotations).
     #[must_use]
     pub fn fills(mut self, on: bool) -> Self {
         self.fills = on;
         self
     }
 
-    /// The layer, block, colour and lineweight rules that say which lines are walls for the
-    /// regions step, in place of [`ElementRules::default_profile`] (#1610).
     #[must_use]
     pub fn element_rules(mut self, rules: ElementRules) -> Self {
         self.element_rules = Some(rules);
         self
     }
 
-    /// The component streams to write beside the geometry: layer, line style and provenance, each
-    /// on its own (#1525). Off by default, and the decoded geometry and the manifest box are the same either way.
     #[must_use]
     pub fn components(mut self, select: StreamSelection) -> Self {
         self.components = select;
         self
     }
 
-    /// Derive rooms and corridors from the wall linework and write them as PVec's semantic class
-    /// stream (#1526). Off (`None`) by default. The walls are the straight lines the default
-    /// [`ElementRules`] (or those given to [`element_rules`](Self::element_rules)) call a wall, and
-    /// when no rule matches anything, every straight line that is not a column (#1610), the room names come from TEXT, and the decoded
-    /// geometry and the manifest box are the same either way: the segments that close a door gap are
-    /// never written as geometry, so a room that runs along one is left out of the stream and counted
-    /// in the report. Explicit rooms are not passed, so only inferred regions come out.
     #[must_use]
     pub fn regions(mut self, config: Option<RegionConfig>) -> Self {
         self.regions = config;
         self
     }
 
-    /// The drawing an xref block stands for, matched to the host's xref block records by block name
-    /// (ASCII case ignored). The path stored in the host is never opened (#1631).
     #[must_use]
     pub fn xref(mut self, block_name: impl Into<String>, source: CadSource<'a>) -> Self {
         self.xrefs.push((block_name.into(), source));
         self
     }
 
-    /// Draw the drawings the host's xref blocks name, found under `dir` by the path each block stores
-    /// (#1741): the tail of the stored path under `dir`, case ignored, confined to `dir` (see
-    /// [`cad::support_files`](crate::cad::support_files)). An attached xref and an overlay at the
-    /// first level are drawn; an unloaded xref, an overlay nested under an attached one, a cycle and
-    /// a nesting past the depth limit are skipped, each with a note (`xref-unloaded`,
-    /// `xref-overlay-skipped`, `xref-cycle`, `xref-too-deep`); a drawing that is not under `dir` is
-    /// `xref-not-found` with its stored path. A drawing found and then refused (too big, a symlink out
-    /// of `dir`, a directory over the entry limit) stops the conversion. At most 256 drawings are
-    /// opened and each is charged to the allocation budget before it is. A drawing mapped by name with
-    /// [`xref`](Self::xref) wins over `dir` for that name.
     #[must_use]
     pub fn xrefs(mut self, dir: impl Into<PathBuf>) -> Self {
         self.xrefs_dir = Some(dir.into());
         self
     }
 
-    /// The view profile (N3.3).
     #[must_use]
     pub fn view_profile(mut self, profile: ViewProfile) -> Self {
         self.view_profile = profile;
         self
     }
 
-    /// The plot style table a print conversion applies to each stroke: colour (with the grayscale
-    /// policy), screening, lineweight and linetype, per ACI for a CTB and per named style for an
-    /// STB (#1630).
     #[must_use]
     pub fn plot_style_table(mut self, table: acadrust::plot_style::PlotStyleTable) -> Self {
         self.plot_style = Some(table);
         self
     }
 
-    /// The resource ceilings (N3.6), carried on the view profile.
     #[must_use]
     pub fn limits(mut self, limits: SourceLimits) -> Self {
         self.view_profile = self.view_profile.with_limits(limits);
         self
     }
 
-    /// Also draw the converted sheet as a PNG `width_px` wide, into
-    /// [`PvecConversionOutput::thumbnail`] (#1629). Strokes only, black on white.
     #[cfg(feature = "pvec-raster-thumbnail")]
     #[must_use]
     pub fn thumbnail(mut self, width_px: u32) -> Self {
@@ -734,23 +473,18 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
-    /// What a paper sheet plots: area, paper size, offset and centre, fit to paper (#1628).
     #[must_use]
     pub fn plot_settings(mut self, settings: PlotSettings) -> Self {
         self.plot_settings = settings;
         self
     }
 
-    /// The drawing's unit, overriding what the provider reads. A paper sheet whose plot settings
-    /// name inches or millimetres is in that unit instead (P-6, #1562).
     #[must_use]
     pub fn unit(mut self, unit: SourceUnit) -> Self {
         self.unit = Some(unit);
         self
     }
 
-    /// Record `version` as the manifest's `producer_version` instead of this crate's version, so a
-    /// gate that hashes artifacts survives a version bump (#1805). Nothing else changes.
     #[doc(hidden)]
     #[must_use]
     pub fn producer_version(mut self, version: &'static str) -> Self {
@@ -758,44 +492,30 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
-    /// Lay a spatial directory and Tier 0 blocks into the artifact. Without it the artifact is
-    /// a plain file.
     #[must_use]
     pub fn leaves(mut self, leaves: LeafConfig) -> Self {
         self.leaves = Some(leaves);
         self
     }
 
-    /// Stream the artifact through PVec's spill writer: its pushes are kept in files under `spill.root` and its
-    /// memory stays inside `spill.budget`, and the artifact is written straight into the `.pvec.partial` file.
-    /// The bytes and the report are those of a conversion without it. The memory is bounded when
-    /// [`PvecConversion::leaves`] is set too (a plain artifact holds one block per geometry type).
     #[must_use]
     pub fn spill(mut self, spill: SpillConfig) -> Self {
         self.spill = Some(spill);
         self
     }
 
-    /// The cancel token, polled before any file exists and while entities are classified.
     #[must_use]
     pub fn cancel(mut self, cancel: CancelToken) -> Self {
         self.cancel = cancel;
         self
     }
 
-    /// A wall-clock bound on the conversion (#1674), counted from the moment `convert` or
-    /// `convert_with` is called. It is polled where the cancel token is: before the source is read
-    /// further, and every batch of entities while they are classified. Past it the conversion fails
-    /// with [`PvecConvertError::Deadline`] and publishes nothing, and the cancel token you gave stays
-    /// as it was. A cancel from the caller wins when both happened.
     #[must_use]
     pub fn deadline(mut self, within: std::time::Duration) -> Self {
         self.deadline = Some(within);
         self
     }
 
-    /// Starts the deadline's clock, once: the cancel token this conversion polls is a copy that also
-    /// reads as cancelled when the time is up.
     fn arm(&mut self) {
         if let Some(at) = self
             .deadline
@@ -806,30 +526,18 @@ impl<'a> PvecConversion<'a> {
         }
     }
 
-    /// Receives each diagnostic as it is made (`EngineEvent::ConversionDiagnostic`), and the one
-    /// the run fails with. Without one, a drawing that converts cleanly makes no diagnostic at all.
     #[must_use]
     pub fn observer(mut self, observer: Arc<dyn EngineObserver>) -> Self {
         self.observer = Some(observer);
         self
     }
 
-    /// How many classified entities may wait for the consumer. The classifier blocks when the
-    /// queue is full, so memory stays bounded whatever the consumer's speed; the deepest the queue
-    /// was is [`PvecConversionOutput::peak_queue_depth`]. Tuning it is N8.6's measured decision;
-    /// the default is a placeholder that is safe, not tuned.
     #[must_use]
     pub fn queue_capacity(mut self, capacity: usize) -> Self {
         self.queue_capacity = capacity.max(1);
         self
     }
 
-    /// The drawing's calibration, written into the artifact's calibration block (issue #1552). A
-    /// DWG gets none unless it is given here: its `$INSUNITS` is already the manifest's unit.
-    ///
-    /// Control points go in the calibration's [`Georeference`], with both their sides. The
-    /// source-only `control_points` builder is gone (issue #1556):
-    ///
     /// ```compile_fail,E0599
     /// use std::path::Path;
     /// use libviprs::cad::CadSource;
@@ -844,8 +552,6 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
-    /// A named capability set, exactness rule and policy: [`ConversionProfile::Strict`],
-    /// `Default` (the default) or `Permissive`. Replaces any earlier capability setting.
     #[must_use]
     pub fn profile(mut self, profile: ConversionProfile) -> Self {
         let project_plan = self.gate.project_plan;
@@ -854,9 +560,6 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
-    /// The PVec capabilities this run may use, replacing the profile's set. An entity that needs
-    /// another is handled by the [`capability_policy`](Self::capability_policy). The profile's
-    /// exactness rule is kept, and the report names the profile as `Custom`.
     #[must_use]
     pub fn allowed_capabilities(mut self, allowed: impl IntoIterator<Item = CapabilityId>) -> Self {
         self.gate.allowed = allowed.into_iter().collect();
@@ -864,7 +567,6 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
-    /// What happens to an entity that needs a capability outside the allowed set.
     #[must_use]
     pub fn capability_policy(mut self, policy: CapabilityPolicy) -> Self {
         self.gate.policy = policy;
@@ -872,15 +574,6 @@ impl<'a> PvecConversion<'a> {
         self
     }
 
-    /// Classifies the drawing without writing anything and returns the per-class counts a
-    /// [`convert`](Self::convert) would report, before PVec's writer has seen anything: an entity
-    /// counted as supported here can still come back as `pvec-cannot-store` from the conversion,
-    /// because the rule is PVec's and is not copied. Under [`CapabilityPolicy::RejectInput`] it fails
-    /// the way the conversion would.
-    ///
-    /// # Errors
-    ///
-    /// As [`convert`](Self::convert), except that no unit is needed and nothing is written.
     pub fn probe(self) -> Result<FidelityReport, PvecConvertError> {
         let provider = AcadrustProvider::open(self.source).map_err(PvecConvertError::Open)?;
         let c = self.classify(&provider, Some(self.unit.unwrap_or(provider.source_unit())))?;
@@ -889,13 +582,6 @@ impl<'a> PvecConversion<'a> {
             .map_err(PvecConvertError::Tally)
     }
 
-    /// As [`probe`](Self::probe), with provider `P`.
-    ///
-    /// # Errors
-    ///
-    /// As [`probe`](Self::probe), and [`PvecConvertError::UnitRequired`] when no unit was given and
-    /// a paper sheet's plot paper units leave its frame to the drawing's unit, as
-    /// [`convert_with`](Self::convert_with) would.
     pub fn probe_with<P: DwgProvider>(self) -> Result<FidelityReport, PvecConvertError> {
         let provider = P::open(self.source).map_err(PvecConvertError::Open)?;
         let c = if self.xrefs.is_empty() {
@@ -908,12 +594,6 @@ impl<'a> PvecConversion<'a> {
             .map_err(PvecConvertError::Tally)
     }
 
-    /// Converts with the default provider, acadrust. The unit is the header's unless
-    /// [`unit`](Self::unit) was set.
-    ///
-    /// # Errors
-    ///
-    /// [`PvecConvertError`]. After any error the destination and its report are as they were.
     pub fn convert(mut self) -> Result<PvecConversionOutput, PvecConvertError> {
         self.arm();
         let observer = self.observer.clone();
@@ -929,8 +609,7 @@ impl<'a> PvecConversion<'a> {
         let result = if self.cancel.is_cancelled() {
             Err(PvecConvertError::Cancelled.settled(&self.cancel))
         } else {
-            AcadrustProvider::open(self.source)
-                .map_err(PvecConvertError::Open)
+            self.open_source(AcadrustProvider::open)
                 .and_then(|provider| {
                     let unit = self.unit.unwrap_or_else(|| provider.source_unit());
                     if self.xrefs.is_empty() && self.xrefs_dir.is_none() {
@@ -948,11 +627,6 @@ impl<'a> PvecConversion<'a> {
         report_failure(observer.as_deref(), result)
     }
 
-    /// Converts with provider `P`. The trait carries no unit, so [`unit`](Self::unit) is required.
-    ///
-    /// # Errors
-    ///
-    /// [`PvecConvertError::UnitRequired`] without a unit, otherwise as [`convert`](Self::convert).
     pub fn convert_with<P: DwgProvider>(
         mut self,
     ) -> Result<PvecConversionOutput, PvecConvertError> {
@@ -964,7 +638,7 @@ impl<'a> PvecConversion<'a> {
             self.unit
                 .ok_or(PvecConvertError::UnitRequired)
                 .and_then(|unit| {
-                    let provider = P::open(self.source).map_err(PvecConvertError::Open)?;
+                    let provider = self.open_source(P::open)?;
                     if self.xrefs.is_empty() && self.xrefs_dir.is_none() {
                         if provider.has_insert_clips() {
                             let clipped =
@@ -980,7 +654,64 @@ impl<'a> PvecConversion<'a> {
         report_failure(observer.as_deref(), result)
     }
 
-    /// `host` with the xref drawings the caller supplied behind it (#1631).
+    fn open_source<P: DwgProvider>(
+        &mut self,
+        open: impl FnOnce(CadSource<'_>) -> Result<P, ProviderError>,
+    ) -> Result<P, PvecConvertError> {
+        let Some(revision) = self.revision.as_mut() else {
+            return open(self.source).map_err(PvecConvertError::Open);
+        };
+        let bytes = read_revision(self.source, 1, revision).map_err(|e| {
+            PvecConvertError::Open(ProviderError::Open {
+                provider: "source",
+                detail: e.to_string(),
+            })
+        })?;
+        open(CadSource::Bytes(&bytes)).map_err(PvecConvertError::Open)
+    }
+
+    fn canonical_params(&self) -> Result<BTreeMap<String, String>, PvecConvertError> {
+        let mut p = BTreeMap::new();
+        let mut put = |k: &str, v: String| p.insert(k.to_owned(), v);
+        put("leaves", format!("{:?}", self.leaves));
+        put("view", format!("{:?}", self.view_profile));
+        put("gate", format!("{:?}", self.gate));
+        put("calibration", format!("{:?}", self.calibration));
+        put("components", format!("{:?}", self.components));
+        if self.identity.is_some() {
+            put("identity", "1".to_owned());
+        }
+        put("regions", format!("{:?}", self.regions));
+        put("texts", self.texts.to_string());
+        put("fills", self.fills.to_string());
+        put("element_rules", format!("{:?}", self.element_rules));
+        put("plot_style", format!("{:?}", self.plot_style));
+        put("plot_settings", format!("{:?}", self.plot_settings));
+        put("plot_mode", self.plot_mode.to_string());
+        put("monochrome", self.monochrome.to_string());
+        put("arc_sides", self.arc_sides.to_string());
+        put("ole_previews", self.ole_previews.to_string());
+        put("hyperlinks", self.hyperlinks.to_string());
+        put("empty_sheet_ok", self.empty_sheet_ok.to_string());
+        for (name, source) in &self.xrefs {
+            let bytes = match source {
+                CadSource::Path(p) => std::borrow::Cow::Owned(std::fs::read(p).map_err(|e| {
+                    PvecConvertError::Open(ProviderError::Open {
+                        provider: "xref",
+                        detail: format!("{name}: {e}"),
+                    })
+                })?),
+                CadSource::Bytes(b) => std::borrow::Cow::Borrowed(*b),
+            };
+            let digest: String = Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            put(&format!("xref:{}", name.to_ascii_lowercase()), digest);
+        }
+        Ok(p)
+    }
+
     fn with_xrefs<P: DwgProvider>(
         &self,
         host: P,
@@ -995,9 +726,6 @@ impl<'a> PvecConversion<'a> {
         )
     }
 
-    /// The model walked once under `through`'s rules: the view pass, the flatten and a box per leaf.
-    /// A plot keeps it between its sheets, so a sheet whose profile is the same takes it as it is
-    /// and one whose profile differs drops it before building its own (#1713).
     fn model_pass<P: DwgProvider>(
         &self,
         provider: &P,
@@ -1040,11 +768,6 @@ impl<'a> PvecConversion<'a> {
         Ok(built)
     }
 
-    /// Everything a conversion decides about its entities, up to but not including the write.
-    /// [`probe`](Self::probe) stops here, so it and [`convert`](Self::convert) cannot disagree.
-    ///
-    /// `unit` is the drawing's unit, when there is one; a paper sheet whose plot settings name
-    /// inches or millimetres is in that unit instead (P-6, #1562).
     fn classify<P: DwgProvider>(
         &self,
         provider: &P,
@@ -1071,8 +794,10 @@ impl<'a> PvecConversion<'a> {
             arc_sides,
             ole_previews,
             hyperlinks,
+            identity,
             ..
         } = self;
+        let keyed = identity.is_some();
         let observer = observer.as_deref();
         let tell = |event: EngineEvent| {
             if let Some(o) = observer {
@@ -1095,20 +820,16 @@ impl<'a> PvecConversion<'a> {
         if cancel.is_cancelled() {
             return Err(PvecConvertError::Cancelled);
         }
+        let mut decisions = Decisions::of_view(&view.included);
+        drop(view.included);
         let layouts = provider
             .layouts()
             .map_err(|e| PvecConvertError::View(e.into()))?;
         let layout =
             select_layout(&layouts, &view_profile.space).map_err(PvecConvertError::View)?;
 
-        // The viewports of a sheet (#1563), each decided once: the paper view, one that contributes
-        // nothing (P-3), one refused with 508 for a view this slice cannot map, or one drawn
-        // through its similarity onto the sheet and its rectangle.
         let mut windows: Vec<(ViewportEntity, Window)> = Vec::new();
-        // The layers an override froze in each of `windows`, by position (#1627).
         let mut window_hidden: Vec<Vec<String>> = Vec::new();
-        // The layers that do not plot. A viewport on one still draws what it shows; only its
-        // border is hidden, as AutoCAD prints it (P-3, #1577).
         let no_plot: BTreeSet<String> = if layout.kind == LayoutKind::Paper
             && view_profile.layers.no_plot == LayerStateRule::Exclude
         {
@@ -1129,11 +850,6 @@ impl<'a> PvecConversion<'a> {
                 Err(e) => return Err(PvecConvertError::View(e.into())),
             };
             for mut v in listed.into_iter().filter(|v| v.layout == layout.id) {
-                // The user's overrides edit this viewport's frozen list before anything is drawn
-                // (#1627): a Visible layer is thawed everywhere, a Hidden one that this layout's
-                // other viewports show is frozen here, then the viewport's own entries thaw or
-                // freeze it here only, the most specific word winning. `added` is what an
-                // override froze, so the report can say so.
                 let layers = &view_profile.layers;
                 v.frozen_layers.retain(|f| {
                     !layers
@@ -1164,9 +880,6 @@ impl<'a> PvecConversion<'a> {
                     ViewportClass::Dropped(why) => Window::Dropped(why),
                     ViewportClass::Refused(why) => Window::Refused(why),
                     ViewportClass::Drawn(ring) => {
-                        // paper = centre + s * (model - target - view centre), for a plan view.
-                        // The view centre is in display coordinates, whose origin is the target
-                        // (DXF), so a target off the origin shifts the view (#1610).
                         let s = v.height / v.view_height;
                         let (hw, hh) = (v.width / 2.0, v.height / 2.0);
                         let rect = match &ring {
@@ -1211,9 +924,7 @@ impl<'a> PvecConversion<'a> {
                 window_hidden.push(added);
             }
         }
-        // `1:N`, one paper unit to N model units, of a drawn viewport.
         let scale_of = |v: &ViewportEntity| format!("1:{}", v.view_height / v.height);
-        // P-9: when exactly one viewport shows model space, its scale goes in the record's note.
         let mut drawn_scales = windows
             .iter()
             .filter(|(_, w)| matches!(w, Window::Drawn { .. }))
@@ -1223,10 +934,6 @@ impl<'a> PvecConversion<'a> {
             _ => None,
         };
 
-        // The paper sheet (#1562): its frame and unit (P-6), its print flags (P-8) and the plot
-        // scale as the calibration (P-9). Zero or missing plot settings are not trusted for any of
-        // it: the frame is then the kept geometry's extent, in the drawing's unit, and nothing is
-        // cut.
         let mut sheet: Option<Sheet> = None;
         if layout.kind == LayoutKind::Paper {
             let fact = match provider.layout_plot(layout.id) {
@@ -1235,7 +942,6 @@ impl<'a> PvecConversion<'a> {
                 Err(e) => return Err(PvecConvertError::View(e.into())),
             };
             let text = |v: f64| format!("{v}");
-            // Only a CTB is applied: nothing says which named style an entity uses (#1630).
             let stb = plot_style.as_ref().is_some_and(|t| t.is_stb);
             let mut summary = SheetSummary {
                 layout: layout.name.clone(),
@@ -1257,8 +963,6 @@ impl<'a> PvecConversion<'a> {
             let mut written = None;
             let mut place = None;
             let mut windowed = false;
-            // What the paper's place rests on: `measured` for a sheet with no margins and no plot
-            // origin, whose paper image origin was checked against a plotted sheet (#1686).
             let mut position = "unmeasured";
             let mut flip = false;
             let mut per_unit = 1.0;
@@ -1281,11 +985,6 @@ impl<'a> PvecConversion<'a> {
                     });
                     let sized = |v: f64| v.is_finite() && v > 0.0;
                     let fit = plot_settings.fit_to_paper;
-                    // The plot scale, the caller's or the layout's own: `n` paper units to `d`
-                    // paper-space drawing units. The sheet's linework is drawn at it (#1665), so one
-                    // drawing unit is `drawn_at(sheet unit)` units of paper in the sheet unit. A
-                    // scale that is zero or has no physical paper unit draws 1:1, and the record
-                    // says why.
                     let [n, d] = plot_settings
                         .scale
                         .map_or([p.scale_numerator, p.scale_denominator], |s| {
@@ -1306,8 +1005,6 @@ impl<'a> PvecConversion<'a> {
                             _ => 1.0,
                         }
                     };
-                    // The PC3 fills what the layout leaves empty and never replaces what it says
-                    // (#1673): a paper of no size takes the device's.
                     let device = plot_settings.device.as_ref();
                     if let Some(pmp) = device.and_then(|d| d.pmp.as_ref()) {
                         summary.notes.push(format!("pmp-not-read {pmp}"));
@@ -1332,15 +1029,11 @@ impl<'a> PvecConversion<'a> {
                         let sheet_unit = match p.paper_units {
                             0 => Some(SourceUnit::Inches),
                             1 => Some(SourceUnit::Millimeters),
-                            // The drawing's unit stands in. `convert_with` refuses without one, so
-                            // the probes do too rather than frame the sheet differently.
                             _ => {
                                 summary.notes.push("paper-units-fallback".into());
                                 Some(unit.ok_or(PvecConvertError::UnitRequired)?)
                             }
                         };
-                        // Millimetres of paper in the sheet unit: exact for millimetres, one
-                        // division for inches, through PVec's own metres otherwise.
                         let to_unit = |mm: f64| match sheet_unit {
                             Some(SourceUnit::Millimeters) => Some(mm),
                             Some(SourceUnit::Inches) => Some(mm / 25.4),
@@ -1352,8 +1045,6 @@ impl<'a> PvecConversion<'a> {
                         } else {
                             (paper_w, paper_h)
                         };
-                        // The orientation turns the paper to the shape asked for, after the
-                        // layout's rotation.
                         let turned = match plot_settings.orientation {
                             Some(Orientation::Portrait) if w > h => (h, w),
                             Some(Orientation::Landscape) if h > w => (h, w),
@@ -1363,8 +1054,6 @@ impl<'a> PvecConversion<'a> {
                             summary.notes.push("plot-orientation".into());
                         }
                         let (w, h) = turned;
-                        // An override replaces the paper, so the margins that belong to the
-                        // layout's paper go with it.
                         let layout_margins = device
                             .filter(|d| {
                                 p.margins == [0.0; 4]
@@ -1386,11 +1075,7 @@ impl<'a> PvecConversion<'a> {
                         } else {
                             layout_margins
                         };
-                        // The offset is the plot origin the dialog shows, so it replaces the
-                        // layout's own.
                         let shift = plot_settings.offset_mm.unwrap_or(p.origin);
-                        // What the layout itself prints, for a fit under the Layout area: its
-                        // paper (after its rotation) less its own margins.
                         let (lw, lh) = if matches!(p.rotation, 1 | 3) {
                             (layout_paper[1], layout_paper[0])
                         } else {
@@ -1400,14 +1085,7 @@ impl<'a> PvecConversion<'a> {
                             lw - layout_margins[0] - layout_margins[2],
                             lh - layout_margins[1] - layout_margins[3],
                         ];
-                        // The paper's lower left sits at -(margin + plot origin + paper image
-                        // origin) from the paper-space origin. The image origin is in drawing units,
-                        // so it goes to the paper at the plot scale, in millimetres here like the
-                        // rest (#1686). No fixture with non-zero margins or plot origin has
-                        // measured the rest, so those sheets report `position: unmeasured`.
                         let su = |v: [f64; 2]| to_unit(v[0]).zip(to_unit(v[1]));
-                        // The window is in paper-space drawing units, so it goes to the paper at
-                        // the plot scale, the way the linework does (#1665).
                         let window_box = match plot_settings.area {
                             PlotArea::Window(w) => Some(w),
                             PlotArea::Layout if p.plot_type == 4 => Some(p.window),
@@ -1425,7 +1103,6 @@ impl<'a> PvecConversion<'a> {
                             .zip(su([margins[2], margins[3]]))
                             .zip(su([w, h]))
                             .zip(su(own))
-                            // The margin and the shift added in millimetres, then converted once.
                             .zip(su([
                                 margins[0] + shift[0] + image[0],
                                 margins[1] + shift[1] + image[1],
@@ -1447,8 +1124,6 @@ impl<'a> PvecConversion<'a> {
                                         size: [size.0, size.1],
                                         corner: [corner.0, corner.1],
                                     };
-                                    // Drawing units to a paper unit. Under the Layout area a fit
-                                    // fits the layout's own printable area to the new paper's.
                                     let mut k = 1.0;
                                     if fit && plot_settings.area == PlotArea::Layout {
                                         let printable = [
@@ -1519,8 +1194,6 @@ impl<'a> PvecConversion<'a> {
                         } else if p.plot_type != 5 {
                             summary.notes.push("plot-type-not-applied".into());
                         }
-                        // Rotation 1 is the swap of the sides already made; 2 and 3 turn the
-                        // sheet's content about the frame's centre once the frame is known.
                         flip = matches!(p.rotation, 2 | 3);
                         per_unit = drawn_at(sheet_unit);
                         if per_unit != 1.0 {
@@ -1560,8 +1233,6 @@ impl<'a> PvecConversion<'a> {
                 per_unit,
             });
         }
-        // The drawing's GEODATA is the calibration of a model-space conversion the caller gave no
-        // calibration for (#1785). A paper sheet is in paper units, so it only says so.
         let mut geodata = None;
         let mut geodata_notes: Vec<String> = Vec::new();
         if caller_calibration.is_none()
@@ -1638,28 +1309,28 @@ impl<'a> PvecConversion<'a> {
             }));
         }
 
-        let mut kept: BTreeMap<(Option<u64>, String, String), String> = view
-            .included
+        let inherited: Vec<(LeafKey, u32, LeafPaint)> = shape_inherits
             .iter()
-            .map(|e| (leaf_key(e), e.effective_layer.clone()))
+            .filter_map(|(new, host)| decisions.row(host).map(|r| (new.clone(), r.layer, r.paint)))
             .collect();
-        let mut paints: BTreeMap<(Option<u64>, String, String), LeafPaint> = view
-            .included
+        for (new, layer, paint) in inherited {
+            decisions.push(&new, layer, paint);
+        }
+        decisions.rows.sort_by_key(Row::key);
+        let coloured: Vec<(LeafKey, u32, LeafPaint)> = underlay_colours
             .iter()
-            .map(|v| (leaf_key(v), v.paint))
+            .map(|(new, _, colour)| {
+                (
+                    new.clone(),
+                    decisions.row(new).map_or(NOT_KEPT, |r| r.layer),
+                    LeafPaint::Colour(*colour),
+                )
+            })
             .collect();
-        drop(view.included);
-        for (new, host) in &shape_inherits {
-            if let Some(layer) = kept.get(host).cloned() {
-                kept.insert(new.clone(), layer);
-            }
-            if let Some(paint) = paints.get(host).copied() {
-                paints.insert(new.clone(), paint);
-            }
+        for (new, layer, paint) in coloured {
+            decisions.push(&new, layer, paint);
         }
-        for (new, _, colour) in &underlay_colours {
-            paints.insert(new.clone(), LeafPaint::Colour(*colour));
-        }
+        decisions.rows.sort_by_key(Row::key);
         let dimensions_expanded: u64 = view
             .expanded_classes
             .iter()
@@ -1681,26 +1352,15 @@ impl<'a> PvecConversion<'a> {
         let mut items: Vec<Item<'_>> = Vec::new();
         for f in flat.entities.iter().chain(&flat_lines) {
             let p = &f.entity.provenance;
-            // A LEADER whose line is drawn is that line and not an unmapped entity as well (#1671).
             let replaced = matches!(f.entity.geometry, RawGeometry::Unmapped { .. })
                 && leader_lines.contains(&flat_key(f));
-            if !replaced
-                && kept.contains_key(&(
-                    p.handle.map(|h| h.get()),
-                    p.block_path.to_string(),
-                    p.class_name.clone(),
-                ))
-            {
+            if !replaced && decisions.kept(&leaf_key_of(p)) {
                 items.push(Item::Leaf(f));
             }
         }
         for u in &flat.unplaced {
             let p = &u.entity.provenance;
-            if kept.contains_key(&(
-                p.handle.map(|h| h.get()),
-                p.block_path.to_string(),
-                p.class_name.clone(),
-            )) {
+            if decisions.kept(&leaf_key_of(p)) {
                 items.push(Item::Unplaced(u));
             }
         }
@@ -1714,16 +1374,11 @@ impl<'a> PvecConversion<'a> {
             items.push(Item::Skipped(s));
         }
 
-        // Model space through the drawn viewports (#1563). It is walked once under the print
-        // profile's layer rules and flattened once; each drawn viewport then composes its
-        // similarity onto every kept leaf's map (P-4: one entity per viewport that shows it).
-        // What the walk excludes or skips is reported once, not once per viewport.
         let first = sheet
             .as_ref()
             .and_then(|_| provider.layout_plot(layout.id).ok())
             .and_then(|f| f.present().map(|p| p.draw_viewports_first))
             .unwrap_or(false);
-        // Paper space last is viewports first; the caller's choice replaces the layout's.
         let first = plot_settings
             .paperspace_last
             .filter(|_| sheet.is_some())
@@ -1747,9 +1402,6 @@ impl<'a> PvecConversion<'a> {
             }
             Ok(())
         };
-        // The own layer of every INSERT a model leaf is reached through, so a freeze on an INSERT's
-        // layer takes its whole block with it inside that viewport, as the view pass does for a
-        // frozen layer (P-3).
         let mut insert_layers: BTreeMap<u64, String> = BTreeMap::new();
         if !drawn.is_empty() {
             if cancel.is_cancelled() {
@@ -1767,12 +1419,7 @@ impl<'a> PvecConversion<'a> {
             through_profile.space = SpaceSelection::Model;
             through_profile.viewport_clipping = ViewportClipping::Unsupported;
             through_profile.layers.frozen_in_viewport = ViewportFreezeRule::IgnoreAndReport;
-            // The walks are bounded by what the opened drawing leaves of the budget (#1726).
-            // A walk holds up to about twice what its guard charges (vectors grow by doubling, and
-            // an entity holds more than its guard counts), so it is given half of what is left.
             through_profile.limits.max_allocation_bytes = budget.saturating_sub(self.carried) / 2;
-            // A layer hidden for the drawing that one viewport shows again stays in the model
-            // walk, and the other viewports freeze it (#1627).
             let rescued: Vec<String> = view_profile
                 .layers
                 .hidden_but_shown_in_a_viewport(&layout.name)
@@ -1803,9 +1450,6 @@ impl<'a> PvecConversion<'a> {
                 .any(|&k| !windows[k].0.frozen_layers.is_empty())
                 && let Some(mf) = pass.as_ref()
             {
-                // Each scope an INSERT of some leaf's path sits in is read once: model space, and
-                // each block definition by name, whichever instance reached it first. An INSERT's
-                // handle and layer inside a definition are the same in every instance (#1581).
                 let mut read: BTreeSet<Option<&str>> = BTreeSet::new();
                 for path in mf.paths() {
                     let steps = path.steps();
@@ -1872,13 +1516,12 @@ impl<'a> PvecConversion<'a> {
                         dropped.insert(new);
                         continue;
                     }
-                    if let Some(layer) = layer {
-                        kept.insert(new.clone(), layer);
-                    }
-                    if let Some(paint) = p.paint_of(&host).copied() {
-                        paints.insert(new, paint);
+                    if let (Some(layer), Some(paint)) = (layer, p.paint_of(&host).copied()) {
+                        let layer = decisions.name(&layer);
+                        decisions.push(&new, layer, paint);
                     }
                 }
+                decisions.rows.sort_by_key(Row::key);
                 shape_texts.extend(made.texts);
                 element_leaves.extend(
                     made.leaves
@@ -1890,8 +1533,9 @@ impl<'a> PvecConversion<'a> {
         }
         let model_layer = |k: &LeafKey| pass.as_ref().and_then(|p| p.layer_of(k));
         let paint_of = |k: &LeafKey| {
-            paints
-                .get(k)
+            decisions
+                .row(k)
+                .map(|r| &r.paint)
                 .or_else(|| pass.as_ref().and_then(|p| p.paint_of(k)))
         };
         let paint_for = |p: &ProvenanceStub, s: &EntityStyle| -> Option<LeafPaint> {
@@ -1996,10 +1640,6 @@ impl<'a> PvecConversion<'a> {
             }
         }
 
-        // Ids are positions in the canonical order, which is decided by block path, handle and
-        // arrival position alone (arrival positions are all different, so no later key is ever
-        // reached). Positions are sorted by those keys read in place, so no second copy of an
-        // entity is made to number them.
         let mut perm: Vec<usize> = (0..items.len()).collect();
         let key = |i: usize| match &items[i] {
             Item::Leaf(f) => (
@@ -2023,10 +1663,6 @@ impl<'a> PvecConversion<'a> {
                 .then_with(|| key_cmp(key(a), key(b)))
         });
 
-        // Draw order (#1747): where each item comes in the drawing's own paint order, for a sheet.
-        // An item's key is the rank of what it hangs on in each block it is reached through, outermost
-        // first (the block's ACAD_SORTENTS sort handle, else the handle), and what a viewport shows
-        // hangs on the viewport's own rank. A rank is the item's place in that order.
         let paint_rank: Option<Vec<u32>> = sheet.is_some().then(|| {
             let mut tables = SortTables::new();
             let model = layouts
@@ -2061,8 +1697,6 @@ impl<'a> PvecConversion<'a> {
                     if let Some(vp) = vp {
                         key.push(tables.rank(provider, EntityScope::Layout(layout.id), Some(vp)));
                     }
-                    // A part of an underlay's page takes the underlay's own place, so its parts
-                    // keep the order they arrive in, which is the page's (#1742).
                     let handle = handle.map(|h| {
                         underlay_places
                             .get(&h)
@@ -2090,26 +1724,17 @@ impl<'a> PvecConversion<'a> {
             }
             rank
         });
-        // The rank of each id written, in id order, and of each raster placed.
         let mut id_rank: Vec<u32> = Vec::new();
         let mut raster_rank: Vec<u32> = Vec::new();
 
-        // The classifying side produces, a consumer thread turns each outcome into a row, a
-        // record, a diagnostic and a tally entry. They meet in a bounded queue, so a slow consumer
-        // makes the producer wait instead of letting outcomes pile up.
-        // The wall lines and the room names the regions step reads, in canonical order.
         let rules = regions.is_some().then(|| {
             element_rules
                 .clone()
                 .unwrap_or_else(ElementRules::default_profile)
         });
         let mut walls: Vec<WallEdge> = Vec::new();
-        // Every straight line no rule calls a column, for a drawing whose layers name nothing (#1610).
-        // Used only when the rules find no wall at all; capped at what the step would refuse anyway.
         let mut lines: Vec<WallEdge> = Vec::new();
         let mut labels: Vec<RoomLabel> = Vec::new();
-        // The texts and hatches carried in streams (#1609): the entity a text hangs on, the entities
-        // a hatch lists, and how many of each class were mapped or not.
         let annotate = (*want_texts || *want_fills) && components.line_style;
         let mut texts: Vec<(EntityId, TextBody)> = Vec::new();
         let mut fills: Vec<(Vec<EntityId>, FillBody)> = Vec::new();
@@ -2123,11 +1748,8 @@ impl<'a> PvecConversion<'a> {
         for (class, n) in &proxy_drawn {
             annotation_counts.insert(format!("{class}.proxy-graphics"), *n);
         }
-        // The IMAGEs placed as rasters (#1667), in the order they were met.
         let mut rasters: Vec<crate::raster_pvec::pyramid::RasterPyramid> = Vec::new();
         let mut placed_pixels = 0u64;
-        // What the plot has to say about the pictures it could not draw (#1736): the rows that carry
-        // the reason are not kept by a plot, so the sheet's notes do.
         let mut picture_notes: Vec<String> = self
             .xref_note
             .lock()
@@ -2145,26 +1767,16 @@ impl<'a> PvecConversion<'a> {
                 picture_notes.push(note.clone());
             }
         }
-        // The images directory, opened once so each directory is listed once (#1746). A directory
-        // that does not open was refused before the plot started, so none here is the same as none
-        // given.
         let mut support = images
             .as_deref()
             .and_then(|d| crate::cad::support_files::SupportDir::open(d).ok());
-        // The fonts the texts' styles name, for the notes and the refusal of a bad one (#1744).
         let mut font_set = match fonts.as_deref() {
             Some(d) => Some(fonts::FontSet::open(d).map_err(PvecConvertError::PlotFile)?),
             None => None,
         };
-        // OLE2FRAMEs met while the previews are off, for `ole-previews-off` (#1746).
         let mut ole_off = 0usize;
         let (tx, rx) = bounded::<Outcome>(*queue_capacity);
         let sent = AtomicU64::new(0);
-        /// The pieces of a line or straight polyline inside the sheet `b`, `[min x, min y, max x,
-        /// max y]`, as point lists; `None` for a curve that is not cut (P-7). Cut on x, then on y,
-        /// Liang-Barsky per segment: a crossing point is computed once, from its segment's own
-        /// ends, and lies exactly on the edge it was cut on. A closed polyline's pieces are joined
-        /// back across the point where it closed.
         fn sheet_cut(curve: &Curve, b: [f64; 4]) -> Option<Vec<Vec<[f64; 2]>>> {
             let points: Vec<[f64; 2]> = match curve {
                 Curve::Polyline(p) => p.vertices().iter().map(|v| [v.x, v.y]).collect(),
@@ -2182,7 +1794,6 @@ impl<'a> PvecConversion<'a> {
                     for w in piece.windows(2) {
                         let (a, z) = (w[0], w[1]);
                         let (da, dz) = (a[axis], z[axis]);
-                        // The part inside, as parameters and the edge each end was cut on.
                         let (mut t0, mut e0, mut t1, mut e1) = (0.0f64, None, 1.0f64, None);
                         if da == dz {
                             if da < lo || da > hi {
@@ -2254,9 +1865,6 @@ impl<'a> PvecConversion<'a> {
             }
             Some(pieces)
         }
-        // Plot area Extents places the paper from the extents of what the sheet draws: the paper's
-        // own kept geometry and the rectangles of its drawn viewports. Centre and fit to paper work
-        // on those extents too (#1628). The frame was the layout's own until now.
         if let Some(sh) = sheet
             .as_mut()
             .filter(|_| plot_settings.area == PlotArea::Extents)
@@ -2292,12 +1900,10 @@ impl<'a> PvecConversion<'a> {
             }
             sh.summary.notes.push("plot-area-extents".into());
             if let Some(e) = ext {
-                // The extents are drawing units; the paper they are placed on is not (#1665).
                 let e = e.map(|v| v * sh.per_unit);
                 let [ml, mb, mr, mt] = pl.margin;
                 let (printable_w, printable_h) = (pl.size[0] - ml - mr, pl.size[1] - mb - mt);
                 let (ew, eh) = (e[2] - e[0], e[3] - e[1]);
-                // Drawing units to a paper unit: the reciprocal of the fit ratio, one division.
                 let mut k = 1.0;
                 if plot_settings.fit_to_paper {
                     let by_width = (printable_w / ew, printable_w, ew);
@@ -2332,10 +1938,6 @@ impl<'a> PvecConversion<'a> {
             }
         }
         let frame = sheet.as_ref().and_then(|s| s.frame);
-        // The sheet's own linework goes to the paper: drawn at the plot scale (#1665), then,
-        // plotting upside-down, turned 180 degrees about the frame's centre, which leaves the frame
-        // where it is. The windows go with it, so what is drawn through them and the rectangle it
-        // is cut to stay together.
         let sheet_map = sheet.as_ref().and_then(|s| {
             let k = s.per_unit;
             match s.frame.filter(|_| s.flip) {
@@ -2373,28 +1975,46 @@ impl<'a> PvecConversion<'a> {
             }
         }
         let drop_widths = sheet.as_ref().is_some_and(|s| s.drop_widths);
-        // A pattern's lengths are drawing units like the coordinates, so the sheet's own strokes
-        // get the plot scale on them too (#1683), and the header's LTSCALE multiplies every
-        // pattern (#1685). A leaf drawn through a window is the same with PSLTSCALE set; clear, its
-        // pattern is in model units and the window's own map scales it. AutoCAD takes neither
-        // below zero, so a value that is not a positive number reads as 1.
         let dash_k = sheet.as_ref().map_or(1.0, |s| s.per_unit);
         let ltscale = Some(provider.global_linetype_scale())
             .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or(1.0);
         let paper_dashes = provider.paper_space_linetype_scaling();
-        // The plot style table a CTB gives, applied per ACI (#1630); an STB applies nothing.
         let table = plot_style.as_ref().filter(|t| !t.is_stb);
-        // What the sheet clip did: outside, crossing, cut and the pieces the cut ones became.
         let mut clipped = [0u64; 4];
-        // Ids are dense over what is written to the report, so a cut entity's pieces each take one.
         let mut next_id = 0u64;
-        // Rows drawn through each window, and the VIEWPORT entities the provider said nothing of.
         let mut through = vec![0u64; windows.len()];
         let mut unreported: Vec<u64> = Vec::new();
         let counting = self.plot_mode;
+        let stream_config = sheet
+            .as_ref()
+            .map_or(unit, |s| s.unit.or(unit))
+            .filter(|_| sheet.as_ref().and_then(|s| s.frame).is_none())
+            .filter(|_| self.identity.is_none())
+            .filter(|_| {
+                !items.iter().any(|item| match item {
+                    Item::Leaf(f) => f.entity.provenance.class_name == "IMAGE",
+                    Item::Model(p, n) => p.decisions.names[p.leaves[*n].class as usize] == "IMAGE",
+                    _ => false,
+                })
+            })
+            .zip(self.leaves)
+            .map(|(unit, leaves)| WriteConfig {
+                unit,
+                leaves: Some(leaves),
+                producer_version: self.producer_version,
+            });
+        let stream = stream_config.as_ref().zip(self.spill.as_ref());
         let consumed = std::thread::scope(|scope| {
-            let consumer = scope.spawn(|| consume(rx, &sent, observer, counting));
+            let consumer = scope.spawn(|| {
+                consume(
+                    rx,
+                    &sent,
+                    observer,
+                    counting,
+                    stream.map(|(config, spill)| (config, spill, cancel)),
+                )
+            });
             let mut failure = None;
             for (n, &at) in perm.iter().enumerate() {
                 if n.is_multiple_of(BATCH) && cancel.is_cancelled() {
@@ -2402,10 +2022,6 @@ impl<'a> PvecConversion<'a> {
                     break;
                 }
                 let window = via[at].1;
-                // A model leaf drawn through a viewport gets the viewport's map composed onto its
-                // own here, the moment it is classified (#1563).
-                // A polyline with a width (#1718): one width is a stroke of that width, and a width
-                // that changes along it is the outline of the polygon it covers, drawn in its place.
                 let model_leaf;
                 let model_item;
                 let current: &Item<'_> = match &items[at] {
@@ -2474,8 +2090,6 @@ impl<'a> PvecConversion<'a> {
                     }
                     _ => base,
                 };
-                // A stroke's width is in the polyline's units, so it takes the map the leaf is drawn
-                // through: its block's scale, the plot scale and the viewport's (#1718).
                 let stroke_width = match (&widths, item) {
                     (Some(Widths::Stroke(w)), Item::Leaf(f)) => {
                         let [a, b, c, d, ..] = f.matrix();
@@ -2483,8 +2097,6 @@ impl<'a> PvecConversion<'a> {
                     }
                     _ => None,
                 };
-                // A leaf is classified where it sits; an excluded or skipped one has no entity of
-                // its own, so its stand-in is made for the moment it is classified.
                 let stand_in;
                 let raw: &RawEntity = match item {
                     Item::Leaf(f) => &f.entity,
@@ -2519,9 +2131,6 @@ impl<'a> PvecConversion<'a> {
                             break;
                         }
                     };
-                // A VIEWPORT on the sheet is a window, not geometry of its own (#1563): its row
-                // says what the window did, and one the print profile cannot map is refused with
-                // 508. A viewport entity the provider reports nothing about cannot be placed.
                 if sheet.is_some()
                     && window.is_none()
                     && matches!(item, Item::Leaf(_))
@@ -2550,7 +2159,6 @@ impl<'a> PvecConversion<'a> {
                                 ],
                             )
                         }
-                        // The paper view keeps its row, under its own code.
                         Some((_, Window::Paper)) => without_geometry(
                             Classification::ignored_by_policy(
                                 PolicyReason::PaperView.field(),
@@ -2573,8 +2181,6 @@ impl<'a> PvecConversion<'a> {
                         ),
                     };
                 }
-                // P-3: a layer frozen in a viewport is dropped inside it, and drawn everywhere
-                // else.
                 let mut frozen_here = false;
                 if let (Some(k), Item::Leaf(f)) = (window, item) {
                     let v = &windows[k].0;
@@ -2589,8 +2195,6 @@ impl<'a> PvecConversion<'a> {
                             .any(|l| l.eq_ignore_ascii_case(layer))
                     };
                     let mut overridden = false;
-                    // The leaf's own effective layer, or that of any INSERT it is reached
-                    // through: an INSERT on layer 0 takes its parent's (V1-2).
                     let mut parent = "0";
                     let mut through_cold = false;
                     for step in f.entity.provenance.block_path.steps() {
@@ -2637,8 +2241,6 @@ impl<'a> PvecConversion<'a> {
                         }
                     }
                 }
-                // What it is cut to: the sheet, or the part of a viewport's rectangle on it, and
-                // the viewport's polygon when it is clipped to one (#1565).
                 let (clip_box, ring, edge) = match window.map(|k| &windows[k].1) {
                     Some(Window::Drawn { rect, ring, .. }) => (
                         Some(frame.map_or(*rect, |b| {
@@ -2654,15 +2256,8 @@ impl<'a> PvecConversion<'a> {
                     ),
                     _ => (frame, None, "sheet"),
                 };
-                // P-7: nothing is drawn outside the sheet. A line or a straight polyline against a
-                // rectangle is cut on x then y (#1562); any other curve, and anything against a
-                // polygon, is split by `curve_clip` (#1565): conics as arcs of their own carrier,
-                // splines as sub-ranges of themselves. Each piece is its own entity and row. PVec's
-                // own box decides wholly outside, and wholly inside a rectangle.
                 let mut more: Vec<Done> = Vec::new();
                 let mut whole = window.is_none();
-                // Whether the entity went through the clip untouched, so a side of it still has its
-                // own length (#1694).
                 let mut uncut = true;
                 if let (Some(b), Some(bounds), Some(curve), false) = (
                     clip_box,
@@ -2679,10 +2274,6 @@ impl<'a> PvecConversion<'a> {
                         )
                     };
                     let boxed = lo.x >= b[0] && hi.x <= b[2] && lo.y >= b[1] && hi.y <= b[3];
-                    // `None`: kept whole. `Some(Ok((pieces, note)))`: cut, with a note for each
-                    // piece's row. `Some(Err((done, counter)))`: dropped or refused as `done` says,
-                    // counted under `clipped[counter]` (0 outside, 1 crossing and refused), or
-                    // under neither when a piece, not the clip, was the problem.
                     type Pieces = (Vec<Normalized2DGeometry>, Option<String>);
                     let mut cut: Option<Result<Pieces, (Done, Option<usize>)>> = None;
                     if b[0] > b[2]
@@ -2748,7 +2339,6 @@ impl<'a> PvecConversion<'a> {
                                 );
                             }
                             _ => {
-                                // The polygon, then the sheet; or the rectangle alone.
                                 let as_ring = |r: [f64; 4]| {
                                     vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]
                                 };
@@ -2793,10 +2383,6 @@ impl<'a> PvecConversion<'a> {
                                                 next.extend(pieces);
                                             }
                                             Err(CurveClipError::Unsupported(kind)) => {
-                                                // Not cut exactly, but it may not need cutting: its
-                                                // own box (PVec's, enclosing it) as a closed outline
-                                                // tells wholly inside and wholly outside apart from
-                                                // crossing.
                                                 let bx = c.bounds().ok();
                                                 let outline = bx.and_then(|bx| {
                                                     let (l, h) = (bx.min(), bx.max());
@@ -2816,10 +2402,6 @@ impl<'a> PvecConversion<'a> {
                                                         next.push(c);
                                                         continue;
                                                     }
-                                                    // Outside also when the whole ring sits inside
-                                                    // the box, and then the curve may run through
-                                                    // it: only a ring with no vertex in the box is
-                                                    // clear of the curve.
                                                     Some(Ok(CurveClip::Outside))
                                                         if bx.is_some_and(|bx| {
                                                             let (l, h) = (bx.min(), bx.max());
@@ -2871,8 +2453,6 @@ impl<'a> PvecConversion<'a> {
                                         Some(0),
                                     ))),
                                     None => {
-                                        // A spline piece is the same locus up to its parameter
-                                        // tolerance: SupportedEquivalent, and the row says how far.
                                         let fidelity = if tolerance.is_some() {
                                             fidelity.max(FidelityClass::SupportedEquivalent)
                                         } else {
@@ -2940,16 +2520,11 @@ impl<'a> PvecConversion<'a> {
                         }
                     }
                 }
-                // No table: the built-in default's 0.25 mm is the lineweight of every stroke. It is a
-                // lineweight, so a polyline's own width laid over it below still wins (#1723).
                 let monochrome = self.monochrome;
-                // The ACI the stroke is drawn in, through BYLAYER and BYBLOCK; a true colour has none.
                 let effective_aci = match paint_for(&raw.provenance, &raw.style) {
                     Some(LeafPaint::Colour(SourceColour::Aci(i))) if table.is_some() => Some(i),
                     _ => None,
                 };
-                // The entity's style input as the drawing gives it, with the linetype scale taken to the
-                // output and the table's lineweight and linetype for the stroke's ACI laid over it.
                 let base_input = || {
                     let mut input = dwg_style_input(&raw.style, true);
                     input.linetype_scale *= ltscale
@@ -2959,12 +2534,7 @@ impl<'a> PvecConversion<'a> {
                             }
                             _ => dash_k,
                         };
-                    // The table's lineweight and linetype for the stroke's ACI beat the
-                    // object's; an entry that says "object" leaves them (#1630).
                     if let (Some(t), Some(aci)) = (table, effective_aci) {
-                        // A style's lineweight is one more than the list's index: the editor's
-                        // list is "use the object's" and then the table from its first entry
-                        // (#1692, acadrust#73), so 0 and 255 leave the object's and N is entry N - 1.
                         let style = t.aci_entries[usize::from(aci)].lineweight;
                         if let Some(mm) = usize::from(style)
                             .checked_sub(1)
@@ -2980,8 +2550,6 @@ impl<'a> PvecConversion<'a> {
                                 (f64::from(mm) * 100.0).round() as i16,
                             ));
                         }
-                        // Pattern lengths are in millimetres like the table's lineweights,
-                        // `linepattern_size` long: 0 solid, 1 dashed, 2 dotted, 3 dash dot.
                         let size = f64::from(t.aci_entries[usize::from(aci)].linepattern_size);
                         let pattern = match t.aci_entries[usize::from(aci)].linetype {
                             0 => Some(Vec::new()),
@@ -3001,16 +2569,6 @@ impl<'a> PvecConversion<'a> {
                     }
                     input
                 };
-                // PLINEGEN off (#1691): a polyline's pattern starts anew on every side, so each side
-                // is a record of its own with the entity's style and provenance, the way a piece cut
-                // at an edge is. Only a polyline that has a pattern is split. A solid one, or one
-                // with PLINEGEN on, stays whole, and the flag is the entity's own: the header's
-                // PLINEGEN only seeds the polylines drawn after it.
-                //
-                // A polyline with an arc side is a composite, which PVec's writer refuses (WRT-08). A
-                // plot writes it one record per side whatever its style and PLINEGEN (#1717). With
-                // PLINEGEN on and a pattern, the pattern then starts anew on each side: a polyline
-                // drawn with a small break at its vertices beats one dropped.
                 let split_arcs = *arc_sides
                     && std::iter::once(&done).chain(more.iter()).any(|d| {
                         matches!(
@@ -3039,11 +2597,6 @@ impl<'a> PvecConversion<'a> {
                                 .handle
                                 .is_some_and(|h| !provider.polyline_linetype_generation(h))))
                 {
-                    // Each side of an uncut polyline also has its pattern centred (#1699). The pattern as it
-                    // is drawn, every element in the output's unit and on the alternating slots a dash
-                    // pattern takes (a gap first gets a zero dash before it), the way `dwg_line_style`
-                    // writes it. Only a pattern of whole dash and gap pairs that starts on a dash and whose
-                    // last dash is not a dot is centred.
                     let centre: Option<Vec<f64>> = if uncut {
                         let input = base_input();
                         let mut pattern: Vec<f64> = Vec::new();
@@ -3066,12 +2619,6 @@ impl<'a> PvecConversion<'a> {
                     } else {
                         None
                     };
-                    // A side of two points whose pattern fits n >= 1 times is written as three records that
-                    // join end to end (#1699). PVec's line style is one cyclic dash array and a phase per
-                    // record, and a phase can start inside a dash but not lengthen one, so the first and
-                    // the last dash, each d + r / 2 long, cannot be one cyclic pattern. With the pattern's
-                    // extent e = n p - g, its period p and its last gap g, and r = L - e: a solid lead of
-                    // r / 2, the pattern at its own period over e, and a solid tail of r / 2.
                     let centred = |piece: Done| -> Result<Vec<Done>, PvecConvertError> {
                         let Some(pattern) = &centre else {
                             return Ok(vec![piece]);
@@ -3202,18 +2749,9 @@ impl<'a> PvecConversion<'a> {
                     done = it.next().expect("a polyline leaves at least one record");
                     more = it.collect();
                 }
-                // A text, a hatch or a SOLID goes in a stream when the provider can say what it
-                // draws, and is counted as unmapped otherwise (#1609). Its carriers are written
-                // hidden. On a sheet or through a viewport a text is kept line by line when its
-                // start is inside what it is cut to, and a fill is not carried at all.
                 let mut pending: Option<Body> = None;
-                // The text run carries an MTEXT background mask (#1743): its fill has no edge of its own.
                 let mut mask_here = false;
                 let mut mask_paper = false;
-                // Texts and fills are two choices (#1624): a class whose choice is off stays
-                // unmapped and says so, so a caller that asked for one never gets the other. A
-                // MULTILEADER's or TOLERANCE's text is a text too, and so is a DIMENSION's when it
-                // reaches here, which is only when its block could not be followed (#1658).
                 let class_name = raw.provenance.class_name.as_str();
                 let dimension = is_dimension_class(class_name);
                 let (text_class, fill_class) = (
@@ -3236,7 +2774,6 @@ impl<'a> PvecConversion<'a> {
                     done.warnings
                         .push(format!("{class}: not carried, {choice} are off"));
                 }
-                // A solid or a surface is not drawn, and the plot says so in one wording (#1748).
                 if !frozen_here
                     && matches!(item, Item::Leaf(_))
                     && matches!(raw.geometry, RawGeometry::Unmapped { .. })
@@ -3247,8 +2784,6 @@ impl<'a> PvecConversion<'a> {
                         picture_notes.push(note);
                     }
                 }
-                // An OLE2FRAME's preview (#1705): the notes of its row, and its cells and text when
-                // the texts or fills choice lets them in.
                 if !*ole_previews
                     && class_name == "OLE2FRAME"
                     && !frozen_here
@@ -3288,7 +2823,6 @@ impl<'a> PvecConversion<'a> {
                         clip_box.is_none_or(|b| {
                             p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]
                         }) && ring.is_none_or(|r| {
-                            // Even-odd crossing count over the viewport's polygon.
                             let mut inside = false;
                             for (i, a) in r.iter().enumerate() {
                                 let b = &r[(i + 1) % r.len()];
@@ -3324,22 +2858,17 @@ impl<'a> PvecConversion<'a> {
                             })
                             .ok_or("it draws nothing the provider can report")
                             .and_then(|a| {
-                                // An MTEXT with a background blanks a box behind its text (#1743).
                                 let mask = (class == "MTEXT" || dimension)
                                     .then_some(raw.provenance.handle)
                                     .flatten()
                                     .and_then(|h| provider.text_background(h))
                                     .and_then(|(scale, colour)| {
-                                        // In a monochrome plot a black box would hide its own
-                                        // text. An STB plot is not one (#1740).
                                         let paper = colour.is_none() || self.monochrome;
                                         mask_here = true;
                                         mask_paper = paper;
                                         text_mask(&a, scale, colour.filter(|_| !paper))
                                     })
                                     .or_else(|| {
-                                        // A pattern hatch's background colour is a solid fill under the
-                                        // pattern (#1763), white in a monochrome plot as a mask is.
                                         let colour = (class == "HATCH")
                                             .then_some(raw.provenance.handle)
                                             .flatten()
@@ -3389,8 +2918,6 @@ impl<'a> PvecConversion<'a> {
                             }),
                         Err(annotation::CLIPPED) => Ok(None),
                         Err(why) => {
-                            // A dimension the provider has no text for says why its block was not
-                            // followed, which is the part worth knowing.
                             let why = match &raw.geometry {
                                 RawGeometry::Unmapped { reason } if dimension => reason.as_str(),
                                 _ => why,
@@ -3405,7 +2932,6 @@ impl<'a> PvecConversion<'a> {
                             break;
                         }
                         Ok(Some((mut pieces, mut body))) => {
-                            // The style a text names, and the font it asks for (#1744).
                             if let (Some(set), Some(h), Body::Text(lines)) =
                                 (font_set.as_mut(), raw.provenance.handle, &mut body)
                                 && let Some(style) = provider.text_style(h)
@@ -3418,7 +2944,6 @@ impl<'a> PvecConversion<'a> {
                                     line.style = Some(style.clone());
                                 }
                             }
-                            // What the stream does not carry of the entity (#1658).
                             let left_out = match class {
                                 _ if dimension => Some(
                                     "its block is missing, so its text is rebuilt from the measurement and nothing else is drawn",
@@ -3455,8 +2980,6 @@ impl<'a> PvecConversion<'a> {
                         }
                     }
                 }
-                // An IMAGE is placed as a raster when the caller said where its file is (#1667).
-                // Its row stays the unmapped one it always was, and says what became of the pixels.
                 if let (Some(sup), Item::Leaf(f), false) = (support.as_mut(), item, frozen_here)
                     && raw.provenance.class_name == "IMAGE"
                     && matches!(raw.geometry, RawGeometry::Unmapped { .. })
@@ -3467,8 +2990,6 @@ impl<'a> PvecConversion<'a> {
                         .rsplit(['\\', '/'])
                         .next()
                         .unwrap_or_default();
-                    // What the conversion has left: a count and a total of pixels, so a drawing
-                    // of many pictures cannot take the memory (#1667).
                     let left = dwg_image::MAX_TOTAL_PIXELS.saturating_sub(placed_pixels);
                     let unloaded = !frame.loaded;
                     let placed = if unloaded {
@@ -3510,7 +3031,6 @@ impl<'a> PvecConversion<'a> {
                         }
                     }
                 }
-                // An IMAGE with no images directory is not placed, and a plot says so (#1746).
                 if support.is_none()
                     && matches!(item, Item::Leaf(_))
                     && !frozen_here
@@ -3528,11 +3048,7 @@ impl<'a> PvecConversion<'a> {
                         picture_notes.push(note);
                     }
                 }
-                // What became of an OLE2FRAME's preview goes on its row, whether the leaf stayed or a
-                // carrier took its place; a raster or DIB preview is placed like an IMAGE, behind the
-                // same limits (#1705).
                 if let Some(d) = ole_here {
-                    // What a custom object's graphics say goes to the sheet's notes as well (#1749).
                     for note in d.notes.iter().filter(|n| n.starts_with("proxy-graphics-")) {
                         if !picture_notes.contains(note) {
                             picture_notes.push(note.clone());
@@ -3552,7 +3068,6 @@ impl<'a> PvecConversion<'a> {
                                 .to_owned(),
                         );
                     }
-                    // An underlay's picture says what it is about in the sheet's own words (#1806).
                     if class_name == UNDERLAY_IMAGE {
                         done.warnings
                             .extend(d.notes.iter().map(|n| format!("PDFUNDERLAY: {n}")));
@@ -3562,7 +3077,6 @@ impl<'a> PvecConversion<'a> {
                     && let Some((frame, bytes, dib)) = &d.picture
                 {
                     let left = dwg_image::MAX_TOTAL_PIXELS.saturating_sub(placed_pixels);
-                    // The decoded picture and the bytes it came from are charged before it is decoded.
                     if let Ok(px) = ole_preview::pixels(bytes, *dib)
                         && let Err(e) = over(
                             "ole preview",
@@ -3672,25 +3186,19 @@ impl<'a> PvecConversion<'a> {
                     let side = (*components != StreamSelection::NONE
                         && done.geometry.geometry().is_some())
                     .then(|| {
-                        // Counted per kept entity in `open`, once the writer has said which it kept.
                         let (style, bad_style, own_colour) = if pending.is_some() {
-                            // A carrier is never drawn: the stream record is what shows.
                             let c = LineStyleComponent::new(id, None, None, false).ok();
                             let bad = c.is_none();
                             (c, bad, false)
                         } else if components.line_style {
                             let mut input = base_input();
-                            // A solid stub of a centred side (#1699) is drawn without a pattern.
                             if done.solid {
                                 input.linetype_elements = Some(Vec::new());
                             }
-                            // P-8: a layout that does not print lineweights has none on its sheet.
                             if drop_widths {
                                 input.lineweight = None;
                             }
                             let mut c = dwg_line_style(id, &input).ok();
-                            // A polyline's width is geometry: it plots whether or not the layout
-                            // prints lineweights, and beats the lineweight the style would give.
                             if let (Some(c), Some(w)) = (c.as_mut(), stroke_width) {
                                 c.width = Some(StrokeWidth::Width(w));
                             }
@@ -3699,8 +3207,6 @@ impl<'a> PvecConversion<'a> {
                         } else {
                             (None, false, false)
                         };
-                        // A carrier is never drawn, so it has no colour either.
-                        // The text of an underlay's page has its own colour (#1806), which the plot reads from its carrier.
                         let underlay_text = raw.provenance.class_name == "TEXT"
                             && raw.provenance.handle.is_some_and(|h| h.get() >> 61 == 1);
                         let leaf_paint =
@@ -3718,8 +3224,6 @@ impl<'a> PvecConversion<'a> {
                                 let [r, g, b] = t.resolve_color(aci).map_or([r, g, b], |c| {
                                     c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
                                 });
-                                // Screening is lighter ink on white paper, so it blends toward
-                                // white and the word stays opaque.
                                 let s = f64::from(t.resolve_screening(aci));
                                 let [r, g, b] = [r, g, b]
                                     .map(|c| (255.0 - (255.0 - f64::from(c)) * s).round() as u8);
@@ -3728,8 +3232,6 @@ impl<'a> PvecConversion<'a> {
                             _ => None,
                         };
                         Side {
-                            // Only the handle, the layer and the outermost INSERT are read; the class name and
-                            // the rest of the block path are in the report, so they are not kept per entity.
                             stub: ProvenanceStub {
                                 handle: raw.provenance.handle,
                                 class_name: String::new(),
@@ -3743,8 +3245,8 @@ impl<'a> PvecConversion<'a> {
                                 layer: match item {
                                     Item::Leaf(f) => {
                                         let key = flat_key(f);
-                                        kept.get(&key)
-                                            .map(String::as_str)
+                                        decisions
+                                            .layer_name(&key)
                                             .or_else(|| model_layer(&key))
                                             .map(str::to_owned)
                                     }
@@ -3754,10 +3256,6 @@ impl<'a> PvecConversion<'a> {
                             },
                             style,
                             paint,
-                            // A colour the drawing names and the walk cannot reach, or one with no
-                            // RGB behind it, is counted and not painted.
-                            // With the paint stream off nothing writes a colour, so every explicit colour
-                            // index is ignored, counted as before (read only with the line style stream on).
                             colour_ignored: if !components.stroke_paint {
                                 own_colour
                             } else {
@@ -3776,8 +3274,14 @@ impl<'a> PvecConversion<'a> {
                     {
                         through[k] += 1;
                     }
+                    let key = keyed
+                        .then(|| {
+                            entity_key(window.map(|k| windows[k].0.handle), &raw.provenance, 0, 0)
+                        })
+                        .filter(|_| done.geometry.geometry().is_some());
                     let outcome = Outcome {
                         id,
+                        key,
                         handle: raw.provenance.handle.map(|h| h.get()),
                         viewport: window.map(|k| windows[k].0.handle.get()),
                         done,
@@ -3799,9 +3303,6 @@ impl<'a> PvecConversion<'a> {
                             match part {
                                 Body::Text(lines) => texts.extend(mine.into_iter().zip(lines)),
                                 Body::Fill(mut f) => {
-                                    // Only the mask is the paper's; a hatch's pattern after its
-                                    // background fill is an ordinary fill (#1763), and a hatch's
-                                    // background colour is never the paper (#1777).
                                     let mask = std::mem::take(&mut mask_here);
                                     f.background = mask;
                                     f.paper = mask && mask_paper;
@@ -3812,12 +3313,8 @@ impl<'a> PvecConversion<'a> {
                         }
                     }
                     Some(Body::Fill(mut f)) => {
-                        // A wipeout blanks in the paper colour: no table maps it (#1743).
                         f.background = raw.provenance.class_name == "WIPEOUT";
                         f.paper = f.background;
-                        // A fill of an underlay's page has no edge of its own (#1742). A plot leaves
-                        // the edge off a background fill and takes its colour as it is, so the
-                        // black of a monochrome plot is written here.
                         if self.plot_mode
                             && raw.provenance.handle.is_some_and(|h| h.get() >> 61 == 1)
                         {
@@ -3826,8 +3323,6 @@ impl<'a> PvecConversion<'a> {
                                 f.rgba &= 0xFF;
                             }
                         }
-                        // The plot style table's colour and screening for the fill's ACI, as a stroke
-                        // gets them: a table that plots ACI 9 black plots a fill in ACI 9 black (#1670).
                         if let (Some(t), Some(LeafPaint::Colour(SourceColour::Aci(aci)))) = (
                             table.filter(|_| !f.background),
                             paint_for(&raw.provenance, &raw.style),
@@ -3853,15 +3348,13 @@ impl<'a> PvecConversion<'a> {
             let consumed = consumer.join().expect("the consumer thread does not panic");
             failure.map_or(Ok(consumed), Err)
         })?;
-        // The hyperlinks (#1750): each linked entity with the entities it was written as, in drawing
-        // order, kept or refused by what the address says.
         let mut links: Vec<PendingLink> = Vec::new();
         if *hyperlinks {
             let base = provider.hyperlink_base();
             let mut written: BTreeMap<u64, Vec<EntityId>> = BTreeMap::new();
-            for (id, side) in &consumed.sides {
-                if let Some(h) = side.stub.handle {
-                    written.entry(h.get()).or_default().push(*id);
+            for (id, side) in &consumed.sides.rows {
+                if let Some(h) = side.handle() {
+                    written.entry(h).or_default().push(*id);
                 }
             }
             let mut capped = 0u64;
@@ -3911,7 +3404,6 @@ impl<'a> PvecConversion<'a> {
                 picture_notes.push(n);
             }
         }
-        // What the walk learned of the xrefs and the clips while it streamed (#1741).
         for n in self
             .xref_note
             .lock()
@@ -4005,8 +3497,6 @@ impl<'a> PvecConversion<'a> {
                 ),
             ));
         }
-        // No rule named a wall, so the layer names carry no meaning here: the straight lines are
-        // the walls, and the derivation drops the ones that join nothing (#1610).
         let wall_source = if walls.is_empty() && !lines.is_empty() {
             walls = lines;
             "geometry"
@@ -4015,7 +3505,9 @@ impl<'a> PvecConversion<'a> {
         };
         Ok(Classified {
             geometries: consumed.geometries,
+            opened: consumed.opened,
             stored: consumed.stored,
+            classes: consumed.classes,
             rows: consumed.rows,
             tally: consumed.tally,
             encountered,
@@ -4024,6 +3516,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth: consumed.peak,
             sides: consumed.sides,
+            keys: consumed.keys,
             links,
             walls,
             wall_source,
@@ -4042,8 +3535,6 @@ impl<'a> PvecConversion<'a> {
         })
     }
 
-    /// Everything after the source is open. A cancel that was really the deadline is told as
-    /// [`PvecConvertError::Deadline`], whichever step noticed it.
     fn run<P: DwgProvider>(
         mut self,
         provider: &P,
@@ -4060,8 +3551,6 @@ impl<'a> PvecConversion<'a> {
         provider: &P,
         unit: SourceUnit,
     ) -> Result<PvecConversionOutput, PvecConvertError> {
-        // A file the drawing names that is there and bad stops the conversion before anything is
-        // written (#1746); one that is missing is only a note.
         if let Some(dir) = &self.images
             && let Some(e) = references::collect(provider, Some(dir), None, false).first_error()
         {
@@ -4069,7 +3558,9 @@ impl<'a> PvecConversion<'a> {
         }
         let Classified {
             mut geometries,
+            opened: streamed,
             stored,
+            classes,
             mut rows,
             mut tally,
             encountered,
@@ -4078,6 +3569,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth,
             mut sides,
+            keys,
             links,
             walls,
             wall_source,
@@ -4091,8 +3583,6 @@ impl<'a> PvecConversion<'a> {
             geodata,
             notes: geodata_notes,
         } = self.classify(provider, Some(unit))?;
-        // PVec stores no artifact without an entity, and a plot reads a sheet's pictures back from
-        // one. A paper sheet that holds only pictures gets one line that is never drawn (#1742).
         if self.empty_sheet_ok
             && !rasters.is_empty()
             && geometries.iter().all(|(_, g)| g.geometry().is_none())
@@ -4108,7 +3598,7 @@ impl<'a> PvecConversion<'a> {
                     .unwrap_or(0),
             );
             geometries.push((id, line));
-            sides.push((
+            sides.push(
                 id,
                 Side {
                     stub: ProvenanceStub {
@@ -4117,18 +3607,24 @@ impl<'a> PvecConversion<'a> {
                         block_path: crate::pvec::InstancePath::root(),
                         layer: "0".to_owned(),
                     },
-                    // Not visible, as the carrier of a text or a fill is.
                     style: LineStyleComponent::new(id, None, None, false).ok(),
                     paint: None,
                     colour_ignored: false,
                     bad_style: false,
                     viewport: None,
                 },
-            ));
+            );
         }
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_width = self.thumbnail_width;
         let (ask_texts, ask_fills) = (self.texts, self.fills);
+        let params = if self.revision.is_some() {
+            Some(self.canonical_params()?)
+        } else {
+            None
+        };
+        let identity = self.identity.clone();
+        let mut revision = self.revision.clone();
         let Self {
             dest,
             leaves,
@@ -4142,9 +3638,6 @@ impl<'a> PvecConversion<'a> {
             regions,
             ..
         } = self;
-        // A sheet is in the unit its plot settings name, its box is the paper (so the writer
-        // never refuses for bounds), and its plot scale is the calibration unless the caller gave
-        // one (#1562).
         let (unit, area, calibration, sheet) = match sheet {
             Some(s) => (
                 s.unit.unwrap_or(unit),
@@ -4154,6 +3647,11 @@ impl<'a> PvecConversion<'a> {
             ),
             None => (unit, None, calibration.or(geodata), None),
         };
+        if let (Some(r), Some(mut params)) = (revision.as_mut(), params) {
+            params.insert("unit".to_owned(), format!("{unit:?}"));
+            let text: String = params.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+            r.producer_params = Sha256::digest(text.as_bytes()).into();
+        }
         let tell = |event: EngineEvent| {
             if let Some(o) = &observer {
                 o.on_event(event);
@@ -4164,23 +3662,17 @@ impl<'a> PvecConversion<'a> {
             WriteError::Cancelled => PvecConvertError::Cancelled,
             other => PvecConvertError::Write(other),
         };
-        // What both paths do once the artifact is written: tell the observer, close the report against
-        // what went in. It runs once, so it takes the rows.
-        // With no `written` (PVec refused every curve) there is no artifact, so the report is closed
-        // against nothing written and the observer is not told.
-        // The tally is sealed here and not at classification: an entity the classifier called
-        // supported can still be one PVec's container refuses, and it is counted as that.
         let seal = |written: Option<(&BoundsReport, u64, u64)>,
                     refused: &[(EntityId, String)],
                     components: Option<ComponentsSummary>,
                     found: Option<RegionsSummary>|
          -> Result<(ConversionReport, FidelityReport), PvecConvertError> {
             for (id, rule) in refused {
-                let from = &stored
+                let from = &classes[stored
                     .iter()
                     .find(|(s, _)| s == id)
                     .expect("a refused entity was written from a stored classification")
-                    .1;
+                    .1 as usize];
                 let to = Classification::refused(ReasonCode::PvecCannotStore, from.source_class());
                 tally.reclassify(from, &to);
                 rows.refuse(*id, &to, format!("PVec's writer refused it ({rule})"));
@@ -4212,7 +3704,6 @@ impl<'a> PvecConversion<'a> {
             leaves,
             producer_version,
         };
-        // The manifest box takes in every placed raster too, so a logo past the linework is inside it.
         let open_area = rasters.iter().fold(area, |acc, r| {
             let [x0, y0, x1, y1] = r.visible_box.map(f64::from);
             let [a, b, c, d, tx, ty] = r.pixel_to_source;
@@ -4239,11 +3730,6 @@ impl<'a> PvecConversion<'a> {
                 bytes,
             });
         };
-        // The geometry is written first, then the streams against the ids the writer kept, because a
-        // refused curve moves every id after it. The streams go in after the geometry, so they cannot
-        // change a geometry block.
-        // The writer takes what it keeps out of the geometry, so the geometry goes the moment the
-        // open call returns, whether it succeeded or not, and the report is built without it.
         let hatch_backgrounds: std::cell::RefCell<std::collections::BTreeSet<u32>> =
             std::cell::RefCell::new(std::collections::BTreeSet::new());
         let text_faces: std::cell::RefCell<BTreeMap<u32, TextFace>> =
@@ -4252,7 +3738,27 @@ impl<'a> PvecConversion<'a> {
             std::cell::RefCell::new(BTreeMap::new());
         let written_links: std::cell::RefCell<Vec<EntityLink>> =
             std::cell::RefCell::new(Vec::new());
+        let id_keys: BTreeMap<EntityId, Vec<u8>> = {
+            let mut sorted: Vec<&(EntityId, EntityKey)> = keys.iter().collect();
+            sorted.sort_by_key(|(id, _)| *id);
+            let mut next_part: BTreeMap<&[u8], u32> = BTreeMap::new();
+            sorted
+                .into_iter()
+                .map(|(id, key)| {
+                    let part = next_part.entry(&key.bytes).or_insert(0);
+                    let mut bytes = key.bytes.clone();
+                    let end = bytes.len() - 4;
+                    bytes[end..].copy_from_slice(&part.to_le_bytes());
+                    *part += 1;
+                    (*id, bytes)
+                })
+                .collect()
+        };
+        let weak_keys = keys.iter().filter(|(_, k)| k.weak).count();
+        let id_map: std::cell::RefCell<Option<Vec<u8>>> = std::cell::RefCell::new(None);
+        let seed = revision.as_ref().map_or([0u8; 32], |r| r.source_digest);
         let open = |geometries: Vec<(EntityId, Normalized2DGeometry)>,
+                    streamed: Option<Result<OpenArtifact, WriteError>>,
                     spill: Option<&SpillConfig>,
                     on_chunk: &mut dyn FnMut(u64, u64)|
          -> Result<
@@ -4263,20 +3769,59 @@ impl<'a> PvecConversion<'a> {
             ),
             PvecConvertError,
         > {
-            let opened = open_geometry(
-                &config,
-                geometries.iter().map(|(id, g)| (*id, g)),
-                Vec::new(),
-                open_area,
-                spill,
-                &cancel,
-                on_chunk,
-            );
-            drop(geometries);
+            let opened = match spill {
+                Some(_) if streamed.is_some() => {
+                    streamed.expect("a streamed open was just checked")
+                }
+                Some(spill)
+                    if config.leaves.is_some() && open_area.is_none() && identity.is_none() =>
+                {
+                    open_streamed(
+                        &config,
+                        geometries.into_iter().map(Ok::<_, NormalizeError>),
+                        spill,
+                        &cancel,
+                        on_chunk,
+                    )
+                }
+                _ => {
+                    let opened = match &identity {
+                        Some(previous) => open_geometry_keyed(
+                            &config,
+                            geometries.iter().map(|(id, g)| (*id, g)),
+                            open_area,
+                            &KeyedInput {
+                                scheme: SCHEME_DWG_HANDLE,
+                                keys: &id_keys,
+                                seed: &seed,
+                                previous: previous
+                                    .as_ref()
+                                    .map(|(b, m)| (b.as_slice(), m.as_slice())),
+                            },
+                            spill,
+                            &cancel,
+                            on_chunk,
+                        ),
+                        None => open_geometry(
+                            &config,
+                            geometries.iter().map(|(id, g)| (*id, g)),
+                            Vec::new(),
+                            open_area,
+                            spill,
+                            &cancel,
+                            on_chunk,
+                        ),
+                    };
+                    drop(geometries);
+                    opened
+                }
+            };
             let mut open = opened.map_err(write_error)?;
-            // PVec sorts the calibration block after every other kind, so it can go in first.
             if let Some(c) = &calibration {
                 open.calibration(c).map_err(write_error)?;
+            }
+            if let Some(r) = &revision {
+                open.source_revision(r).map_err(write_error)?;
             }
             if !rasters.is_empty() {
                 open.rasters(&rasters).map_err(PvecConvertError::Rasters)?;
@@ -4294,22 +3839,29 @@ impl<'a> PvecConversion<'a> {
                 } else {
                     Vec::new()
                 };
-                let rows: Vec<ComponentSource<'_>> = sides
+                let owned: Vec<(ProvenanceStub, Option<LineStyleComponent>)> = sides
+                    .rows
                     .iter()
-                    .map(|(id, s)| ComponentSource {
+                    .map(|(id, s)| (sides.stub(s), sides.style_of(*id, s)))
+                    .collect();
+                let rows: Vec<ComponentSource<'_>> = sides
+                    .rows
+                    .iter()
+                    .zip(&owned)
+                    .map(|((id, s), (stub, style))| ComponentSource {
                         id: *id,
-                        stub: &s.stub,
-                        style: s.style.as_ref(),
-                        viewport: s.viewport,
-                        paint: s.paint,
+                        stub,
+                        style: style.as_ref(),
+                        viewport: s.viewport().map(crate::cad::ItemHandle::new),
+                        paint: s.paint(),
                     })
                     .collect();
                 let built = build_streams(select, &open.source_ids, &layers, &rows)
                     .map_err(PvecConvertError::Components)?;
-                // Only the entities the writer kept: one it refused has no row, so it is not counted here.
                 let kept: BTreeSet<EntityId> = open.source_ids.iter().copied().collect();
                 let kept_sides = || {
                     sides
+                        .rows
                         .iter()
                         .filter(|(id, _)| kept.contains(id))
                         .map(|(_, s)| s)
@@ -4317,12 +3869,14 @@ impl<'a> PvecConversion<'a> {
                 let mut made = ComponentsSummary {
                     streams: built.names.iter().map(|n| (*n).to_owned()).collect(),
                     dropped: BTreeMap::new(),
-                    colours_ignored: kept_sides().filter(|s| s.colour_ignored).count() as u64,
+                    colours_ignored: kept_sides()
+                        .filter(|s| s.flags & COLOUR_IGNORED != 0)
+                        .count() as u64,
                     annotations: annotation_counts.clone(),
                     texts: ask_texts && select.line_style,
                     fills: ask_fills && select.line_style,
                 };
-                let style_bad = kept_sides().filter(|s| s.bad_style).count() as u64;
+                let style_bad = kept_sides().filter(|s| s.flags & BAD_STYLE != 0).count() as u64;
                 for d in &built.dropped {
                     *made
                         .dropped
@@ -4341,7 +3895,6 @@ impl<'a> PvecConversion<'a> {
                 *text_faces.borrow_mut() =
                     crate::pvec::components::text_faces(&texts, &open.source_ids);
                 *hatch_backgrounds.borrow_mut() = anchors.2.clone();
-                // A link names the artifact's entities by place: the writer's order is the way back.
                 let place: BTreeMap<EntityId, u32> = open
                     .source_ids
                     .iter()
@@ -4363,8 +3916,6 @@ impl<'a> PvecConversion<'a> {
                         })
                     })
                     .collect();
-                // Capability 28: one record per artifact entity, ascending. PVec refuses an address
-                // with a space or a control character, so one is left out and counted.
                 let mut records: BTreeMap<u32, pvec_components::EntityLink> = BTreeMap::new();
                 let mut bad_uri = 0u64;
                 for l in written_links.borrow().iter() {
@@ -4401,11 +3952,11 @@ impl<'a> PvecConversion<'a> {
                     );
                 }
                 streams.extend(carried);
-                // A sheet says what covers what (#1747): the plot paints by this stream.
                 if let (Some(p), true) = (&paint, select.line_style) {
                     let visible: BTreeMap<EntityId, bool> = sides
+                        .rows
                         .iter()
-                        .map(|(id, s)| (*id, s.style.as_ref().is_none_or(|c| c.visible)))
+                        .map(|(id, s)| (*id, sides.visible(s)))
                         .collect();
                     let order = paint_order_stream(
                         &open.source_ids,
@@ -4439,7 +3990,6 @@ impl<'a> PvecConversion<'a> {
                     ..Default::default()
                 };
                 match derive_regions(&walls, &labels, &[], config) {
-                    // A plan past a limit converts without regions, and the report says which limit.
                     Err(e) => report.refused = Some(e.reason_code().to_owned()),
                     Ok(derived) => {
                         report.rooms = derived.report.rooms;
@@ -4462,9 +4012,6 @@ impl<'a> PvecConversion<'a> {
             open.components(streams, &cancel).map_err(write_error)?;
             Ok((open, summary, found))
         };
-        // The report is written from the sealed value straight into its partial file, so the whole
-        // of it never exists as one string. A failure while writing it reaches the caller as
-        // `Publish(Io)`, the publisher's own error, not as `Report`.
         let write_report = |sealed: &(ConversionReport, FidelityReport, u64),
                             out: &mut dyn std::io::Write| {
             sealed.0.write_json(out).map_err(std::io::Error::other)
@@ -4474,16 +4021,13 @@ impl<'a> PvecConversion<'a> {
             StreamedPublishError::Publish(PublishError::Cancelled) => PvecConvertError::Cancelled,
             StreamedPublishError::Publish(other) => PvecConvertError::Publish(other),
         };
-        // A paper sheet with nothing to stroke (only text, say) still has a paper to show: a
-        // thumbnail of it is blank (#1629), and the PDF plot wants the empty page (#1636). Either way
-        // no artifact is written.
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_blank = thumbnail_width.is_some();
         #[cfg(not(feature = "pvec-raster-thumbnail"))]
         let thumbnail_blank = false;
         let blank_paper = (thumbnail_blank || self.empty_sheet_ok) && area.is_some();
         let published = match &spill {
-            None => match open(geometries, None, &mut on_chunk) {
+            None => match open(geometries, None, None, &mut on_chunk) {
                 Err(PvecConvertError::Write(WriteError::NoGeometry)) if blank_paper => {
                     seal(None, &[], None, None).map(|(report, fidelity)| (report, fidelity, 0))
                 }
@@ -4496,7 +4040,13 @@ impl<'a> PvecConversion<'a> {
                     })
                 }
                 opened => opened.and_then(|(open, summary, found)| {
-                    let artifact = open.finish().map_err(write_error)?;
+                    let artifact = if identity.is_some() {
+                        let (artifact, map) = open.finish_keyed().map_err(write_error)?;
+                        *id_map.borrow_mut() = Some(map);
+                        artifact
+                    } else {
+                        open.finish().map_err(write_error)?
+                    };
                     publish_streamed_with(
                         dest,
                         &cancel,
@@ -4526,20 +4076,29 @@ impl<'a> PvecConversion<'a> {
                 &cancel,
                 &mut |_| {},
                 |out| {
-                    let (open, summary, found) = match open(geometries, Some(spill), &mut on_chunk)
-                    {
-                        Err(PvecConvertError::Write(WriteError::AllRefused(refused))) => {
-                            let (report, fidelity) = seal(None, &refused, None, None)?;
-                            return Err(PvecConvertError::NothingStorable {
-                                report: Box::new(report),
-                                fidelity: Box::new(fidelity),
-                            });
-                        }
-                        opened => opened?,
-                    };
+                    let (open, summary, found) =
+                        match open(geometries, streamed, Some(spill), &mut on_chunk) {
+                            Err(PvecConvertError::Write(WriteError::AllRefused(refused))) => {
+                                let (report, fidelity) = seal(None, &refused, None, None)?;
+                                return Err(PvecConvertError::NothingStorable {
+                                    report: Box::new(report),
+                                    fidelity: Box::new(fidelity),
+                                });
+                            }
+                            opened => opened?,
+                        };
+                    let mut spilled_map = Vec::new();
                     let artifact = open
-                        .seal_into(&cancel, &mut on_chunk, out)
+                        .seal_into(
+                            &cancel,
+                            &mut on_chunk,
+                            out,
+                            identity.is_some().then_some(&mut spilled_map),
+                        )
                         .map_err(write_error)?;
+                    if identity.is_some() {
+                        *id_map.borrow_mut() = Some(spilled_map);
+                    }
                     tell(EngineEvent::ConversionSpoolSpilled {
                         bytes: artifact.length,
                     });
@@ -4559,8 +4118,6 @@ impl<'a> PvecConversion<'a> {
         if written > 0 || !blank_paper {
             tell(EngineEvent::ConversionPublished);
         }
-        // A paper frame fills the picture; a frame that is only the kept geometry's extent (model
-        // space, or a layout without plot settings) gets 2 percent of its longer side all round.
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail = thumbnail_width
             .map(|width| {
@@ -4594,36 +4151,39 @@ impl<'a> PvecConversion<'a> {
             text_faces: text_faces.into_inner(),
             hatch_backgrounds: hatch_backgrounds.into_inner(),
             links: written_links.into_inner(),
-            notes: geodata_notes,
+            notes: {
+                let mut notes = geodata_notes;
+                if weak_keys > 0 {
+                    notes.push(format!("identity: {weak_keys} keys are weak (no handle)"));
+                }
+                notes
+            },
+            id_map: id_map.into_inner(),
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
         })
     }
 }
 
-/// A hyperlink that is kept, before the writer has said which entities it kept (#1750).
 struct PendingLink {
     uri: String,
     description: String,
     entities: Vec<EntityId>,
 }
 
-/// A hyperlink on the artifact's entities (#1750): the address a click on any of them follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntityLink {
-    /// The address: `http`, `https` or `mailto`, at most 2048 bytes.
     pub uri: String,
-    /// The description the drawing gave it, at most 1024 bytes, possibly empty.
     pub description: String,
-    /// The artifact's entities, by index, that the linked drawing entity was written as.
     pub entities: Vec<u32>,
 }
 
-/// What `classify` hands on: one record and one row per entity, and the counts that check them.
 struct Classified {
+    keys: Vec<(EntityId, EntityKey)>,
     geometries: Vec<(EntityId, Normalized2DGeometry)>,
-    /// The classification of each entity in `geometries`, for one the writer then refuses.
-    stored: Vec<(EntityId, Classification)>,
+    opened: Option<Result<OpenArtifact, WriteError>>,
+    stored: Vec<(EntityId, u32)>,
+    classes: Vec<Classification>,
     rows: ReportBuilder,
     tally: Tally,
     encountered: u64,
@@ -4631,42 +4191,26 @@ struct Classified {
     xrefs: XrefSummary,
     diagnostics: Vec<Diagnostic>,
     peak_queue_depth: u32,
-    /// What the component streams need of each written entity; empty when they are off.
-    sides: Vec<(EntityId, Side)>,
-    /// The hyperlinks that are kept, with the ids of the entities each was written as (#1750).
+    sides: SideTable,
     links: Vec<PendingLink>,
-    /// The straight wall leaves and the text anchors the regions step reads; empty when it is off.
     walls: Vec<WallEdge>,
-    /// `geometry` when the walls are every straight line because no rule matched, else `layers`.
     wall_source: &'static str,
     labels: Vec<RoomLabel>,
-    /// The texts and hatches carried in streams, and the count of each class by outcome (#1609).
     texts: Vec<(EntityId, TextBody)>,
     fills: Vec<(Vec<EntityId>, FillBody)>,
     annotation_counts: BTreeMap<String, u64>,
-    /// The IMAGEs placed as rasters, written after the geometry (#1667).
     rasters: Vec<crate::raster_pvec::pyramid::RasterPyramid>,
-    /// Where each id written, and each raster, comes in the draw order; a sheet only (#1747).
     paint: Option<PaintRanks>,
-    /// The paper sheet, for a paper layout under the print profile.
     sheet: Option<Sheet>,
-    /// The calibration the drawing's GEODATA gives a model-space conversion (#1785).
     geodata: Option<Calibration>,
-    /// What the conversion says of the drawing as a whole, for the output's notes (#1785).
     notes: Vec<String>,
 }
 
-/// Where each thing written comes in the drawing's draw order (#1747): a rank per entity id and one
-/// per raster, the smaller drawn first.
 struct PaintRanks {
     ids: Vec<u32>,
     rasters: Vec<u32>,
 }
 
-/// The plot scale as the calibration record (P-9, #1562): `n` paper units to `d` drawing units,
-/// the paper unit being `sheet_unit`. The sheet's linework is drawn at it (#1665), so a coordinate
-/// is a unit of paper in the sheet unit, which is what the record has always taken it to be. A
-/// caller's calibration wins. The summary says what became of it.
 fn plot_scale_record(
     [n, d]: [f64; 2],
     paper_unit: SourceUnit,
@@ -4678,19 +4222,11 @@ fn plot_scale_record(
 ) -> Option<Calibration> {
     let sized = |v: f64| v.is_finite() && v > 0.0;
     let mut written = None;
-    // P-9: the plot scale is the calibration record, and since #1665 also the
-    // scale the sheet is drawn at. A caller's calibration wins.
     if caller_calibration {
         summary.notes.push("caller-calibration".into());
     } else if !(sized(n) && sized(d)) {
         summary.notes.push("scale-zero".into());
     } else {
-        // Both sides integral after scaling by one power of ten up to 10^6
-        // reduce exactly; anything else is rounded at 10^6 and the record
-        // carries the rounding as its uncertainty. A side is integral at `k`
-        // when its rounded multiple divided back by `k` is the stored value:
-        // a decimal such as 2.01 is no binary fraction, so `2.01 * 100` is not
-        // 201 in f64, but `201 / 100` is the f64 nearest 2.01, which is it.
         let integral = |v: f64| (1.0..9.0e15).contains(&v).then_some(v as u64);
         let at = |v: f64, k: f64| {
             let r = (v * k).round();
@@ -4710,8 +4246,6 @@ fn plot_scale_record(
             Some((u32::try_from(a / x).ok()?, u32::try_from(b / x).ok()?))
         });
         let paper = metres_per_unit(paper_unit).ok();
-        // The coordinates are in the sheet's unit and the scale's paper side in `paper_unit`, so
-        // a coordinate unit is this many paper units.
         let along = if paper_unit == sheet_unit {
             Some(1.0)
         } else {
@@ -4719,10 +4253,6 @@ fn plot_scale_record(
                 .zip(metres_per_unit(sheet_unit).ok())
                 .map(|(p, s)| s / p)
         };
-        // The scale is paper units to drawing units, so a paper unit is
-        // `den / num` drawing units, each the size of the drawing's own unit.
-        // Inches of model space on a millimetre sheet are not millimetres
-        // (#1610). A drawing that names no length unit stands in the sheet's.
         let drawing = unit
             .filter(|u| u.is_physical())
             .and_then(|u| metres_per_unit(u).ok())
@@ -4777,73 +4307,171 @@ fn plot_scale_record(
     written
 }
 
-/// A paper sheet as `classify` worked it out (#1562): the report's section, the frame to clip to
-/// and to hand the writer, the unit the plot settings put the sheet in, the calibration the plot
-/// scale gives and whether widths print.
 struct Sheet {
     summary: SheetSummary,
-    /// `[min x, min y, max x, max y]` in the sheet unit, `None` when the frame is the extents.
     frame: Option<[f64; 4]>,
     unit: Option<SourceUnit>,
     calibration: Option<Calibration>,
     drop_widths: bool,
-    /// What the frame is placed from, for the extents pass (#1628). `None` when it is the extents.
     place: Option<Place>,
-    /// The layout plots upside-down (rotation 2 or 3): the content turns 180 degrees about the
-    /// frame's centre (#1632).
     flip: bool,
-    /// Units of paper, in the sheet unit, that one paper-space drawing unit prints as: the plot
-    /// scale, applied to the sheet's own linework, its windows and its extents (#1665). 1 when
-    /// the frame is the extents.
     per_unit: f64,
 }
 
-/// A paper sheet's placement in the sheet unit: what the frame is worked out from once the
-/// extents of what the sheet draws are known (#1628).
 #[derive(Clone, Copy)]
 struct Place {
-    /// Unprintable margins, left, bottom, right, top.
     margin: [f64; 4],
-    /// The paper, after the layout's rotation and the chosen orientation.
     size: [f64; 2],
-    /// The margin plus the shift, summed in millimetres and converted once, so that a sheet with
-    /// no override frames exactly as it did before the plot settings (#1584).
     corner: [f64; 2],
 }
 
-/// What the component streams read off one written entity: where it came from and its line style.
+#[derive(Default)]
+struct SideTable {
+    rows: Vec<(EntityId, SlimSide)>,
+    names: Vec<String>,
+    named: HashMap<String, u32>,
+    styles: Vec<LineStyleComponent>,
+}
+
+struct SlimSide {
+    handle: u64,
+    insert: u64,
+    viewport: u64,
+    paint: u32,
+    layer: u32,
+    style: u32,
+    flags: u8,
+}
+
+const NO_STYLE: u32 = u32::MAX;
+const HAS_HANDLE: u8 = 1;
+const HAS_INSERT: u8 = 2;
+const HAS_VIEWPORT: u8 = 4;
+const HAS_PAINT: u8 = 8;
+const COLOUR_IGNORED: u8 = 16;
+const BAD_STYLE: u8 = 32;
+
+impl SlimSide {
+    fn has(&self, flag: u8) -> Option<()> {
+        (self.flags & flag != 0).then_some(())
+    }
+
+    fn handle(&self) -> Option<u64> {
+        self.has(HAS_HANDLE).map(|()| self.handle)
+    }
+
+    fn insert(&self) -> Option<u64> {
+        self.has(HAS_INSERT).map(|()| self.insert)
+    }
+
+    fn viewport(&self) -> Option<u64> {
+        self.has(HAS_VIEWPORT).map(|()| self.viewport)
+    }
+
+    fn paint(&self) -> Option<u32> {
+        self.has(HAS_PAINT).map(|()| self.paint)
+    }
+}
+
+impl SideTable {
+    fn push(&mut self, id: EntityId, side: Side) {
+        let layer = match self.named.get(side.stub.layer.as_str()) {
+            Some(&i) => i,
+            None => {
+                let i = u32::try_from(self.names.len()).unwrap_or(u32::MAX);
+                self.names.push(side.stub.layer.clone());
+                self.named.insert(side.stub.layer.clone(), i);
+                i
+            }
+        };
+        let style = match &side.style {
+            None => NO_STYLE,
+            Some(s) => {
+                let at = self.styles.iter().position(|k| {
+                    k.width == s.width
+                        && k.dash == s.dash
+                        && k.visible == s.visible
+                        && k.name == s.name
+                });
+                let at = at.unwrap_or_else(|| {
+                    self.styles.push(s.clone());
+                    self.styles.len() - 1
+                });
+                u32::try_from(at).unwrap_or(NO_STYLE)
+            }
+        };
+        let handle = side.stub.handle.map(|h| h.get());
+        let insert = side
+            .stub
+            .block_path
+            .steps()
+            .first()
+            .map(|s| s.insert_handle.get());
+        let viewport = side.viewport.map(|h| h.get());
+        let flag = |on: bool, flag: u8| if on { flag } else { 0 };
+        self.rows.push((
+            id,
+            SlimSide {
+                handle: handle.unwrap_or(0),
+                insert: insert.unwrap_or(0),
+                viewport: viewport.unwrap_or(0),
+                paint: side.paint.unwrap_or(0),
+                layer,
+                style,
+                flags: flag(handle.is_some(), HAS_HANDLE)
+                    | flag(insert.is_some(), HAS_INSERT)
+                    | flag(viewport.is_some(), HAS_VIEWPORT)
+                    | flag(side.paint.is_some(), HAS_PAINT)
+                    | flag(side.colour_ignored, COLOUR_IGNORED)
+                    | flag(side.bad_style, BAD_STYLE),
+            },
+        ));
+    }
+
+    fn stub(&self, s: &SlimSide) -> ProvenanceStub {
+        ProvenanceStub {
+            handle: s.handle().map(crate::cad::ItemHandle::new),
+            class_name: String::new(),
+            block_path: s
+                .insert()
+                .map_or_else(crate::pvec::InstancePath::root, |h| {
+                    crate::pvec::InstancePath::root()
+                        .child(String::new(), crate::cad::ItemHandle::new(h))
+                }),
+            layer: self.names[s.layer as usize].clone(),
+        }
+    }
+
+    fn style_of(&self, id: EntityId, s: &SlimSide) -> Option<LineStyleComponent> {
+        self.styles.get(s.style as usize).map(|k| {
+            let mut k = k.clone();
+            k.entity = id;
+            k
+        })
+    }
+
+    fn visible(&self, s: &SlimSide) -> bool {
+        self.styles.get(s.style as usize).is_none_or(|k| k.visible)
+    }
+}
+
 struct Side {
     stub: ProvenanceStub,
     style: Option<LineStyleComponent>,
-    /// The colour word, `0xRRGGBBAA`, when the drawing settles it (#1638).
     paint: Option<u32>,
-    /// The paint stream is on and the colour could not be resolved (#1638).
     colour_ignored: bool,
-    /// The line style stream is on and the DWG facts could not make a component of this entity.
     bad_style: bool,
-    /// The viewport a model entity was drawn through on a sheet (#1563).
     viewport: Option<crate::cad::ItemHandle>,
 }
 
-/// AutoCAD's own paper view: number 1, showing paper space 1:1 centred on itself
-/// (`sample_AC1018`). The reader numbers viewports, so the number alone is not enough: the gold
-/// probes give 1 to a window onto the model (#1563). A sheet's conversion and the layout set's
-/// sheet test both decide it here (#1583).
 fn paper_view(v: &ViewportEntity) -> bool {
     v.id == 1 && v.center == v.view_center && v.height == v.view_height
 }
 
-/// What a viewport of a sheet comes to, decided from its record alone (#1563, #1626): the
-/// conversion and the manifest's listing both ask this, so the reason a viewport is refused is
-/// the same one before and after the conversion.
 enum ViewportClass {
-    /// The sheet's own paper view.
     Paper,
-    /// Contributes nothing to a print: `off` or `hide-plot` (P-3).
     Dropped(&'static str),
-    /// A view the print cannot map, and why.
     Refused(&'static str),
-    /// Model space shows through it, cut by this polygon when it is clipped to one (#1565).
     Drawn(Option<Vec<[f64; 2]>>),
 }
 
@@ -4860,11 +4488,6 @@ fn viewport_class(v: &ViewportEntity) -> ViewportClass {
     } else if v.hide_plot {
         ViewportClass::Dropped("hide-plot")
     } else if !{
-        // Plan view up to float noise (#1660): a DWG stores the camera minus the target, so a plan
-        // view comes back as (5.8e-11, 0, 251705.56) or the like, about one ulp off. x and y over z
-        // is the lean to first order and needs no square root, and an exact (0, 0, z) passes as before.
-        // NaN fails every compare, and so does an infinite lean (inf over inf is NaN), so both stay
-        // refused, while an infinite z alone still reads as plan.
         const LEAN: f64 = 1e-9;
         let [x, y, z] = v.view_direction;
         z > 0.0 && x.abs() / z <= LEAN && y.abs() / z <= LEAN
@@ -4875,17 +4498,12 @@ fn viewport_class(v: &ViewportEntity) -> ViewportClass {
     } else if !(finite && v.view_height > 0.0 && v.height > 0.0 && v.width > 0.0) {
         ViewportClass::Refused("view-height")
     } else if !{
-        // Under 1e-9 rad from a whole turn is float noise (#1660). AutoCAD keeps the twist in
-        // [0, 2 pi), so noise below zero is stored just under a full turn. NaN is refused.
         const NOISE: f64 = 1e-9;
         let t = v.twist.rem_euclid(std::f64::consts::TAU);
         t.min(std::f64::consts::TAU - t) <= NOISE
     } {
-        // The twist sign is not measured against AutoCAD yet (the ADR's open item).
         ViewportClass::Refused("twist")
     } else {
-        // A rectangle, or a polygon with straight edges (#1565), whose vertices are in paper
-        // units and cut what the viewport shows. A bulged edge or a curved boundary is not cut yet.
         match &v.clip {
             ViewportClip::Rectangle(_) => ViewportClass::Drawn(None),
             ViewportClip::Polygon(vs) if vs.iter().any(|q| q.bulge != 0.0) => {
@@ -4907,16 +4525,10 @@ fn viewport_class(v: &ViewportEntity) -> ViewportClass {
     }
 }
 
-/// What the print profile makes of one viewport of a sheet (#1563).
 enum Window {
-    /// The sheet's own paper view, not a window onto the model.
     Paper,
-    /// Contributes nothing to a print: `off` or `hide-plot` (P-3).
     Dropped(&'static str),
-    /// A view this slice cannot map, refused with 508, and why.
     Refused(&'static str),
-    /// Model space shows through it: the similarity onto the sheet, its rectangle there (for a
-    /// polygon clip, the polygon's box), and the polygon when it is clipped to one (#1565).
     Drawn {
         map: [f64; 6],
         rect: [f64; 4],
@@ -4924,10 +4536,6 @@ enum Window {
     },
 }
 
-/// The box an MTEXT blanks behind its text (#1743), as a fill: the text block's rectangle grown by
-/// `scale` about its centre, turned with the text. The width is the text's reference width, or the
-/// widest line by the same estimate the text is laid out with; a line is as high as the text and the
-/// lines stand five thirds of a height apart. `colour` is the fill, or the paper's white.
 fn text_mask(text: &Annotation, scale: f64, colour: Option<u32>) -> Option<Annotation> {
     let Annotation::Text {
         position,
@@ -4994,7 +4602,6 @@ fn text_mask(text: &Annotation, scale: f64, colour: Option<u32>) -> Option<Annot
     })
 }
 
-/// The ACAD_SORTENTS tables a conversion has asked the provider for, one per block, asked once.
 struct SortTables(BTreeMap<String, BTreeMap<crate::cad::ItemHandle, u64>>);
 
 impl SortTables {
@@ -5002,8 +4609,6 @@ impl SortTables {
         Self(BTreeMap::new())
     }
 
-    /// The place `handle` has in the block `scope` names: its sort handle, else its own handle,
-    /// then its own handle to break a tie.
     fn rank<P: DwgProvider>(
         &mut self,
         provider: &P,
@@ -5026,36 +4631,35 @@ impl SortTables {
     }
 }
 
-/// One entity's outcome on its way from the classifier to the consumer.
 struct Outcome {
     id: EntityId,
+    key: Option<EntityKey>,
     handle: Option<u64>,
-    /// The viewport it was drawn through, for the report's row (#1563).
     viewport: Option<u64>,
     done: Done,
     diagnostic: Option<Diagnostic>,
     side: Option<Side>,
 }
 
-/// What the consumer built from the outcomes.
 struct Consumed {
     tally: Tally,
     rows: ReportBuilder,
     geometries: Vec<(EntityId, Normalized2DGeometry)>,
-    stored: Vec<(EntityId, Classification)>,
+    opened: Option<Result<OpenArtifact, WriteError>>,
+    stored: Vec<(EntityId, u32)>,
+    classes: Vec<Classification>,
     diagnostics: Vec<Diagnostic>,
-    sides: Vec<(EntityId, Side)>,
+    sides: SideTable,
+    keys: Vec<(EntityId, EntityKey)>,
     peak: u32,
 }
 
-/// Drains the queue: tallies, rows, records and diagnostics, and the observer's events in order.
-/// The depth is sampled after each receive from the sends that completed, so it can read one low
-/// and never one high.
 fn consume(
     rx: impl IntoIterator<Item = Outcome>,
     sent: &AtomicU64,
     observer: Option<&dyn EngineObserver>,
     counting: bool,
+    stream: Option<(&WriteConfig, &SpillConfig, &CancelToken)>,
 ) -> Consumed {
     let mut out = Consumed {
         tally: Tally::new(),
@@ -5065,21 +4669,25 @@ fn consume(
             ReportBuilder::new()
         },
         geometries: Vec::new(),
+        opened: None,
         stored: Vec::new(),
+        classes: Vec::new(),
         diagnostics: Vec::new(),
-        sides: Vec::new(),
+        sides: SideTable::default(),
+        keys: Vec::new(),
         peak: 0,
     };
     let mut received = 0u64;
-    for Outcome {
-        id,
-        handle,
-        viewport,
-        done,
-        diagnostic,
-        side,
-    } in rx
-    {
+    let mut take = |outcome: Outcome| -> (EntityId, Normalized2DGeometry) {
+        let Outcome {
+            id,
+            key,
+            handle,
+            viewport,
+            done,
+            diagnostic,
+            side,
+        } = outcome;
         received += 1;
         let depth = sent.load(Ordering::Acquire).saturating_sub(received);
         out.peak = out.peak.max(u32::try_from(depth).unwrap_or(u32::MAX));
@@ -5103,30 +4711,72 @@ fn consume(
         row.viewport = viewport;
         out.rows.push(row);
         if let Some(side) = side {
-            out.sides.push((id, side));
+            out.sides.push(id, side);
+        }
+        if let Some(key) = key {
+            out.keys.push((id, key));
         }
         if done.geometry.geometry().is_some() {
-            out.stored.push((id, done.classification));
+            let class = match out.classes.iter().position(|c| *c == done.classification) {
+                Some(at) => at,
+                None => {
+                    out.classes.push(done.classification);
+                    out.classes.len() - 1
+                }
+            };
+            out.stored
+                .push((id, u32::try_from(class).unwrap_or(u32::MAX)));
         }
-        out.geometries.push((id, done.geometry));
         if received.is_multiple_of(BATCH as u64)
             && let Some(o) = observer
         {
             o.on_event(EngineEvent::ConversionBatchNormalized { entities: received });
         }
-    }
+        (id, done.geometry)
+    };
+    let mut rx = rx.into_iter();
+    let mut geometries = Vec::new();
+    let opened = match stream {
+        Some((config, spill, cancel)) => {
+            let mut chunk = 0u64;
+            let mut on_chunk = |entities: u64, bytes: u64| {
+                chunk += 1;
+                if let Some(o) = observer {
+                    o.on_event(EngineEvent::ConversionChunkWritten {
+                        chunk,
+                        entities,
+                        bytes,
+                    });
+                }
+            };
+            let opened = open_streamed(
+                config,
+                rx.by_ref().map(|o| Ok::<_, NormalizeError>(take(o))),
+                spill,
+                cancel,
+                &mut on_chunk,
+            );
+            rx.for_each(drop);
+            Some(opened)
+        }
+        None => {
+            for outcome in rx {
+                geometries.push(take(outcome));
+            }
+            None
+        }
+    };
+    out.geometries = geometries;
+    out.opened = opened;
     out
 }
 
-/// The capability gate: which capabilities pass, whether only exact entities do, and what happens
-/// to the rest. The three vary together per profile.
+#[derive(Debug)]
 struct Gate {
     name: &'static str,
     allowed: BTreeSet<CapabilityId>,
     exact_only: bool,
     policy: CapabilityPolicy,
-    /// A LINE whose ends are at different heights is drawn as the segment it covers in plan, not
-    /// refused as 3D. Not part of a profile: a plot asks for it.
     project_plan: bool,
 }
 
@@ -5151,32 +4801,21 @@ impl Gate {
     }
 }
 
-/// What the conversion met: a drawn leaf, a leaf the profile excluded, an INSERT that was not
-/// expanded, or a leaf of a block out of the plan's plane with no image in the plan (#1609).
 enum Item<'a> {
     Leaf(&'a FlatEntity),
-    /// Leaf `1` of a model pass, put back together when it is classified (#1726).
     Model(&'a ModelPass, usize),
     Excluded(&'a ExcludedEntity),
     Skipped(&'a SkippedInsert),
     Unplaced(&'a UnplacedLeaf),
 }
 
-/// One entity's outcome: its class, its record (with geometry when it has any) and the warnings.
 struct Done {
     classification: Classification,
     geometry: Normalized2DGeometry,
     warnings: Vec<String>,
-    /// A solid stub at an end of a polyline side whose pattern is centred (#1699): its style carries no
-    /// dash array.
     solid: bool,
 }
 
-/// The lines a LEADER, MULTILEADER or TOLERANCE leaf draws (#1671), each as a leaf of its own with
-/// the entity's provenance, style and placement, so the layer rules, the view pass and any viewport
-/// it is seen through treat them as they do the entity. A MULTILEADER's or TOLERANCE's own leaf
-/// stays for its text; a LEADER has nothing else to say, so the keys of the LEADER leaves whose
-/// lines are drawn come back too, and those leaves are left out.
 fn line_leaves<P: DwgProvider>(
     provider: &P,
     leaves: &[FlatEntity],
@@ -5196,8 +4835,6 @@ fn line_leaves<P: DwgProvider>(
         if class == "LEADER" && !drawn.is_empty() {
             replaced.insert(flat_key(f));
         }
-        // No entity draws more than this many lines: a frame of rows and cells or a leader's
-        // lines and arrowheads are a few dozen at most.
         const MAX_LINES_PER_ENTITY: usize = 4096;
         lines.extend(
             drawn
@@ -5215,9 +4852,6 @@ fn line_leaves<P: DwgProvider>(
     (lines, replaced)
 }
 
-/// The strokes the PDF underlays among `leaves` draw (#1742), each as a leaf of its own with the entity's
-/// provenance, style and placement, and the notes for the ones that draw nothing: a DWF or DGN, a file
-/// or page that is not there, a file that cannot be read. An underlay that is switched off says nothing.
 fn underlay_leaves<P: DwgProvider>(
     provider: &P,
     leaves: &[FlatEntity],
@@ -5233,7 +4867,6 @@ fn underlay_leaves<P: DwgProvider>(
             notes.push(note);
         }
     };
-    // What the underlays of the drawing may take together (#1742).
     const MAX_UNDERLAYS: usize = 64;
     const MAX_UNDERLAY_BYTES: u64 = 1 << 30;
     let (mut read, mut total) = (0usize, 0u64);
@@ -5241,7 +4874,6 @@ fn underlay_leaves<P: DwgProvider>(
         if !matches!(f.entity.geometry, RawGeometry::Unmapped { .. }) {
             continue;
         }
-        // A point cloud or a coordination model is an extended entity whose class the provider names.
         if f.entity.provenance.class_name == "EXTENDED_ENTITY" {
             if let Some((kind, file)) = f
                 .entity
@@ -5259,8 +4891,6 @@ fn underlay_leaves<P: DwgProvider>(
             }
             continue;
         }
-        // IMAGEFRAME 1: the picture's outline (its clip boundary when it has one) is stroked in the
-        // entity's own style, 2 shows it on screen only and 0 hides it (#1794).
         if f.entity.provenance.class_name == "IMAGE"
             && let Some(frame) = f
                 .entity
@@ -5283,7 +4913,6 @@ fn underlay_leaves<P: DwgProvider>(
                 }
                 many => many.iter().map(|v| [v[0] + 0.5, v[1] + 0.5]).collect(),
             };
-            // Pixel (x, y) from the top left lands at insert + x * u + (height - y) * v.
             let vertices: Vec<RawVertex> = corners
                 .iter()
                 .map(|c| {
@@ -5347,9 +4976,6 @@ fn underlay_leaves<P: DwgProvider>(
                     if drawn.layers {
                         say(format!("underlay-layers-not-applied {name}"));
                     }
-                    // A fill, a run of text or a picture is a leaf the provider is not asked about,
-                    // with a handle of its own: it is carried through the fill, text and picture
-                    // routes in the shade the page's colour comes to (#1806).
                     let mut carrier = |out: &mut Underlays, class: &str, [r, g, b]: [u8; 3]| {
                         let mut provenance = f.entity.provenance.clone();
                         provenance.handle = Some(crate::cad::ItemHandle::new(next_handle));
@@ -5500,35 +5126,20 @@ fn underlay_leaves<P: DwgProvider>(
     out
 }
 
-/// The first handle of the leaves an underlay's page adds on a sheet and in the model pass: apart from
-/// each other and from the text elements of linetypes (#1751), so a lookup by handle is never ambiguous.
 const SHEET_UNDERLAY_HANDLES: u64 = 1 << 61;
 const MODEL_UNDERLAY_HANDLES: u64 = (1 << 61) | (1 << 60);
-/// The class of the leaf that carries one picture of an underlay's page.
 const UNDERLAY_IMAGE: &str = "PDFUNDERLAY_IMAGE";
 
-/// What the PDF underlays of a flatten draw (#1742, #1806).
 #[derive(Default)]
 struct Underlays {
-    /// The strokes and a carrier leaf for each fill, run of text and picture, those of one underlay
-    /// in the order its page paints them.
     lines: Vec<FlatEntity>,
-    /// The underlay each carrier belongs to, by their handles: a carrier takes that entity's place
-    /// in the draw order.
     places: BTreeMap<crate::cad::ItemHandle, crate::cad::ItemHandle>,
-    /// What the underlays say.
     notes: Vec<String>,
-    /// What each fill and text carrier draws, by its handle.
     annotations: BTreeMap<u64, Annotation>,
-    /// The picture each picture carrier places.
     pictures: BTreeMap<LeafKey, ole_preview::OleDrawn>,
-    /// Each carrier's key, the key of its underlay and the colour it is drawn in.
     carriers: Vec<(LeafKey, LeafKey, SourceColour)>,
 }
 
-/// A leaf's geometry in the least room that gives back the same [`RawGeometry`], bit for bit: a line,
-/// an arc or a circle in the drawing's plane and a polyline in it are held as their numbers alone,
-/// anything else as the value it is.
 enum Shape {
     Line([f64; 6]),
     Arc {
@@ -5549,14 +5160,10 @@ enum Shape {
     Other(Box<RawGeometry>),
 }
 
-/// The normal that says a curve lies in the drawing's plane, compared by bits so that taking it back
-/// out gives the very value that went in.
 const UP: [u64; 3] = [0, 0, 0x3FF0_0000_0000_0000];
 
-/// What the allocator adds to each block it hands out, as far as the budget is concerned.
 const BLOCK_OVERHEAD: u64 = 16;
 
-/// The bytes a geometry holds on the heap, counted the way the budget's guard counts them.
 fn geometry_heap(g: &RawGeometry) -> u64 {
     let n = |len: usize, each: usize| (len as u64).saturating_mul(each as u64) + BLOCK_OVERHEAD;
     match g {
@@ -5655,7 +5262,6 @@ impl Shape {
         }
     }
 
-    /// What this holds beyond the [`Leaf`] it sits in.
     fn heap(&self) -> u64 {
         match self {
             Self::Poly { vertices, .. } => {
@@ -5668,8 +5274,6 @@ impl Shape {
     }
 }
 
-/// One leaf of the model pass. What many leaves share (the instance path, the map, the style, the
-/// class and layer names) is held once in the pass and named here by index.
 struct Leaf {
     shape: Shape,
     handle: Option<crate::cad::ItemHandle>,
@@ -5679,11 +5283,9 @@ struct Leaf {
     class: u32,
     layer: u32,
     edge_on: bool,
-    /// Drawn when a viewport shows it.
     eligible: bool,
 }
 
-/// What the view pass decided for one leaf, by its handle, block path and class.
 struct Row {
     has_handle: bool,
     handle: u64,
@@ -5699,17 +5301,70 @@ impl Row {
     }
 }
 
-/// The view pass's decisions, kept as a sorted table of small rows in place of its entities.
 struct Decisions {
     rows: Vec<Row>,
-    /// Class and layer names, by index.
     names: Vec<String>,
     named: HashMap<String, u32>,
-    /// The block paths of the rows, as text, by index.
     walks: HashMap<String, u32>,
 }
 
+const NOT_KEPT: u32 = u32::MAX;
+
 impl Decisions {
+    fn of_view(included: &[ViewedEntity]) -> Self {
+        let mut decisions = Self {
+            rows: Vec::with_capacity(included.len()),
+            names: Vec::new(),
+            named: HashMap::new(),
+            walks: HashMap::new(),
+        };
+        for e in included {
+            let p = &e.entity.provenance;
+            let walk = p.block_path.to_string();
+            let next = u32::try_from(decisions.walks.len()).unwrap_or(u32::MAX);
+            let path = *decisions.walks.entry(walk).or_insert(next);
+            let (class, layer) = (
+                decisions.name(&p.class_name),
+                decisions.name(&e.effective_layer),
+            );
+            decisions.rows.push(Row {
+                has_handle: p.handle.is_some(),
+                handle: p.handle.map_or(0, |h| h.get()),
+                path,
+                class,
+                layer,
+                paint: e.paint,
+            });
+        }
+        decisions.rows.sort_by_key(Row::key);
+        decisions.rows.shrink_to_fit();
+        decisions
+    }
+
+    fn push(&mut self, key: &LeafKey, layer: u32, paint: LeafPaint) {
+        let next = u32::try_from(self.walks.len()).unwrap_or(u32::MAX);
+        let path = *self.walks.entry(key.1.clone()).or_insert(next);
+        let class = self.name(&key.2);
+        self.rows.push(Row {
+            has_handle: key.0.is_some(),
+            handle: key.0.unwrap_or(0),
+            path,
+            class,
+            layer,
+            paint,
+        });
+    }
+
+    fn kept(&self, key: &LeafKey) -> bool {
+        self.row(key).is_some_and(|r| r.layer != NOT_KEPT)
+    }
+
+    fn layer_name(&self, key: &LeafKey) -> Option<&str> {
+        self.row(key)
+            .filter(|r| r.layer != NOT_KEPT)
+            .map(|r| self.names[r.layer as usize].as_str())
+    }
+
     fn name(&mut self, s: &str) -> u32 {
         if let Some(&i) = self.named.get(s) {
             return i;
@@ -5720,8 +5375,6 @@ impl Decisions {
         i
     }
 
-    /// The row of the leaf with this handle, block path and class. When the view pass met the same key
-    /// twice, the later row.
     fn row(&self, key: &LeafKey) -> Option<&Row> {
         let want = (
             key.0.is_some(),
@@ -5768,7 +5421,6 @@ fn f32_ceil(x: f64) -> f32 {
     if f64::from(f) < x { f.next_up() } else { f }
 }
 
-/// ceiling left once the opened drawing is paid for.
 fn as_budget(e: PvecConvertError, carried: u64, ceiling: u64, layout: &str) -> PvecConvertError {
     let observed = match &e {
         PvecConvertError::View(ViewProfileError::Limit(LimitError::Exceeded {
@@ -5792,9 +5444,6 @@ fn as_budget(e: PvecConvertError, carried: u64, ceiling: u64, layout: &str) -> P
 }
 
 impl ModelPass {
-    /// Walks model space under `key`'s rules. `carried` is what the plot already holds (the opened
-    /// drawing): the walks are bounded by what is left of the allocation ceiling, and one that passes it
-    /// is refused as the budget's own refusal naming `layout`.
     #[allow(clippy::too_many_arguments)]
     fn build<P: DwgProvider>(
         provider: &P,
@@ -5814,34 +5463,9 @@ impl ModelPass {
         let view = key
             .apply(provider)
             .map_err(|e| refused(PvecConvertError::View(e)))?;
-        let mut decisions = Decisions {
-            rows: Vec::with_capacity(view.included.len()),
-            names: Vec::new(),
-            named: HashMap::new(),
-            walks: HashMap::new(),
-        };
-        for e in &view.included {
-            let p = &e.entity.provenance;
-            let walk = p.block_path.to_string();
-            let next = u32::try_from(decisions.walks.len()).unwrap_or(u32::MAX);
-            let path = *decisions.walks.entry(walk).or_insert(next);
-            let (class, layer) = (
-                decisions.name(&p.class_name),
-                decisions.name(&e.effective_layer),
-            );
-            decisions.rows.push(Row {
-                has_handle: p.handle.is_some(),
-                handle: p.handle.map_or(0, |h| h.get()),
-                path,
-                class,
-                layer,
-                paint: e.paint,
-            });
-        }
+        let mut decisions = Decisions::of_view(&view.included);
         let excluded = view.excluded;
         drop(view.included);
-        decisions.rows.sort_by_key(Row::key);
-        decisions.rows.shrink_to_fit();
 
         let mut bounds = FlattenBounds::from_profile(view_profile);
         bounds.limits.max_allocation_bytes = key.limits.max_allocation_bytes;
@@ -5981,7 +5605,6 @@ impl ModelPass {
                     matrices.push(matrix);
                     at(matrices.len() - 1)
                 });
-            // Few styles are different, so the last few are looked at first.
             let style = match styles
                 .iter()
                 .rposition(|s| same_style(s, &style))
@@ -6023,11 +5646,12 @@ impl ModelPass {
                     size_of::<crate::pvec::InstancePath>() as u64
                         + p.steps()
                             .iter()
-                            .map(|s| stub(&s.block_name) + size_of::<crate::pvec::InstancePath>() as u64)
+                            .map(|s| {
+                                stub(&s.block_name) + size_of::<crate::pvec::InstancePath>() as u64
+                            })
                             .sum::<u64>()
                 })
                 .sum::<u64>()
-            // Names are held twice (the list and the map that finds them), the walks once.
             + decisions.names.iter().map(|s| 2 * stub(s)).sum::<u64>()
             + decisions.walks.keys().map(|s| stub(s) + 8).sum::<u64>()
             + excluded
@@ -6073,23 +5697,19 @@ impl ModelPass {
         })
     }
 
-    /// How many leaves the pass holds, the flattened ones and then the lines drawn for annotations.
     fn len(&self) -> usize {
         self.leaves.len()
     }
 
-    /// Whether a viewport that shows leaf `i` draws it.
     fn eligible(&self, i: usize) -> bool {
         self.leaves[i].eligible
     }
 
-    /// Leaf `i`'s box in model coordinates, when a cheap one is known.
     fn bounds(&self, i: usize) -> Option<[f64; 4]> {
         let b = self.boxes[i].map(f64::from);
         b.iter().all(|v| v.is_finite()).then_some(b)
     }
 
-    /// The instance path of leaf `i`.
     fn path_of(&self, i: usize) -> &crate::pvec::InstancePath {
         &self.paths[self.leaves[i].path as usize]
     }
@@ -6098,30 +5718,24 @@ impl ModelPass {
         self.leaves[i].handle
     }
 
-    /// Every block path a leaf of the pass is reached through, each once, in the order the first leaf
-    /// reaching it comes.
     fn paths(&self) -> &[crate::pvec::InstancePath] {
         &self.paths
     }
 
-    /// The effective layer the view pass gave the leaf with this key, when it kept it.
     fn layer_of(&self, key: &LeafKey) -> Option<&str> {
         self.decisions
             .row(key)
             .map(|r| self.decisions.names[r.layer as usize].as_str())
     }
 
-    /// The colour the view pass gave the leaf with this key, when it kept it.
     fn paint_of(&self, key: &LeafKey) -> Option<&LeafPaint> {
         self.decisions.row(key).map(|r| &r.paint)
     }
 
-    /// Whether the view pass kept the leaf with this key.
     fn keeps(&self, key: &LeafKey) -> bool {
         self.decisions.row(key).is_some()
     }
 
-    /// Leaf `i`, put back together.
     fn leaf(&self, i: usize) -> FlatEntity {
         let l = &self.leaves[i];
         let names = &self.decisions.names;
@@ -6142,18 +5756,12 @@ impl ModelPass {
     }
 }
 
-/// Whether two styles are the same, facet by facet.
 fn same_style(a: &EntityStyle, b: &EntityStyle) -> bool {
     a.colour == b.colour && a.lineweight == b.lineweight && a.linetype == b.linetype
 }
 
-/// What an opened drawing is charged per byte of its file, before it is opened (#1726). A DWG of 28.5 MiB
-/// held 24 times that once opened and peaked at 30 times while opening.
 const OPENED_BYTES_PER_SOURCE_BYTE: u64 = 30;
 
-/// A box that holds the whole leaf in model coordinates, or `None` where one is not cheap (text,
-/// hatches, INSERTs, curves in a plane other than the drawing's, a rational spline with a weight
-/// that is not positive): such a leaf is always kept.
 fn leaf_box(f: &FlatEntity) -> Option<[f64; 4]> {
     if f.edge_on() {
         return None;
@@ -6189,8 +5797,6 @@ fn leaf_box(f: &FlatEntity) -> Option<[f64; 4]> {
             ..
         } if up(normal) && !vertices.is_empty() => {
             let b = of(&mut vertices.iter().map(|v| [v.x, v.y]));
-            // An arc stays within its sagitta of the chord up to a half circle, and within twice
-            // its radius of the chord's ends past it.
             let n = vertices.len();
             let mut grow = 0.0f64;
             for i in 0..if *closed { n } else { n - 1 } {
@@ -6254,19 +5860,11 @@ fn leaf_box(f: &FlatEntity) -> Option<[f64; 4]> {
     b.iter().all(|v| v.is_finite()).then_some(b)
 }
 
-/// A viewport's rectangle on the sheet grown by what a stroke can reach past a leaf's box. Both the
-/// rectangle and the box are on the sheet (the box has been taken through the viewport's map), so
-/// the model's scale is already out of the comparison and the margin is paper units alone: a
-/// twentieth of the window plus 25. A stroke is at most a few millimetres wide and a layout's paper
-/// unit is a millimetre, an inch or a pixel, so 25 of any of them is several times the widest stroke
-/// (`issue_1713_a_stroke_past_the_window_is_kept_at_any_model_scale` plots at two scales).
 fn grown(rect: [f64; 4]) -> [f64; 4] {
     let m = 0.05 * (rect[2] - rect[0]).max(rect[3] - rect[1]) + 25.0;
     [rect[0] - m, rect[1] - m, rect[2] + m, rect[3] + m]
 }
 
-/// Whether the model box `b`, taken to the sheet by `map`, meets `rect`. A box or a window that is
-/// not a number is kept.
 fn meets(b: [f64; 4], map: &[f64; 6], rect: [f64; 4]) -> bool {
     let [p, q, r, s, u, v] = *map;
     let at = |x: f64, y: f64| [p * x + q * y + u, r * x + s * y + v];
@@ -6281,10 +5879,6 @@ fn meets(b: [f64; 4], map: &[f64; 6], rect: [f64; 4]) -> bool {
     !(hi(0) < rect[0] || lo(0) > rect[2] || hi(1) < rect[1] || lo(1) > rect[3])
 }
 
-/// The leaves an OLE2FRAME's preview draws as lines (#1705), each with the entity's provenance, style
-/// and placement like a leader's, and what is left of each frame's preview (cells, text, a raster and
-/// the notes of its row) by the frame's leaf key. A frame past 256 draws nothing
-/// and says so.
 fn ole_leaves<P: DwgProvider>(
     provider: &P,
     leaves: &[FlatEntity],
@@ -6304,7 +5898,6 @@ fn ole_leaves<P: DwgProvider>(
         else {
             continue;
         };
-        // A frame past this many says why it draws nothing.
         const MAX_FRAMES: usize = 256;
         let mut made = if drawn.len() < MAX_FRAMES {
             ole_preview::draw(frame)
@@ -6346,26 +5939,15 @@ fn ole_leaves<P: DwgProvider>(
     (lines, drawn)
 }
 
-/// What the graphics saved with the custom objects of a flatten draw (#1749).
 struct ProxyLeaves {
-    /// The strokes, as leaves with the object's provenance, each in its own colour and weight.
     lines: Vec<FlatEntity>,
-    /// What is left of each object (its regions, its text and its notes) by the object's leaf key.
     rest: BTreeMap<LeafKey, ole_preview::OleDrawn>,
-    /// The classes of the objects among them, so the leaf of each finds what is left of it.
     classes: BTreeSet<String>,
-    /// The classes whose strokes carry a colour of their own.
     coloured: BTreeSet<String>,
-    /// Objects drawn from their graphics, by class.
     drawn: BTreeMap<String, u64>,
 }
 
-/// The leaves the saved graphics of a custom object draw (#1749): for each leaf the provider has no
-/// geometry for, the strokes its graphics make go out as polylines with the object's provenance and
-/// its own style under the colour and weight the graphics set. An object past 256 thousand strokes
-/// in all draws nothing more and says so; each object is also held to the graphics caps.
 fn proxy_leaves<P: DwgProvider>(provider: &P, leaves: &[FlatEntity]) -> ProxyLeaves {
-    // The most strokes the objects of one flatten draw between them.
     const MAX_STROKES: usize = 1 << 18;
     let mut out = ProxyLeaves {
         lines: Vec::new(),
@@ -6426,16 +6008,10 @@ fn proxy_leaves<P: DwgProvider>(provider: &P, leaves: &[FlatEntity]) -> ProxyLea
     out
 }
 
-/// A leaf's handle, block path and class, which says which view pass decision is its own.
 type LeafKey = (Option<u64>, String, String);
 
-/// [`leaf_key`] of a flattened leaf, so the view pass and the flatten pass meet on the same key.
 fn flat_key(f: &FlatEntity) -> LeafKey {
     leaf_key_of(&f.entity.provenance)
-}
-
-fn leaf_key(v: &ViewedEntity) -> (Option<u64>, String, String) {
-    leaf_key_of(&v.entity.provenance)
 }
 
 fn leaf_key_of(p: &ProvenanceStub) -> (Option<u64>, String, String) {
@@ -6446,9 +6022,6 @@ fn leaf_key_of(p: &ProvenanceStub) -> (Option<u64>, String, String) {
     )
 }
 
-/// The colour word of a resolved colour: its RGB with an opaque alpha. ACI 7 is white on a dark
-/// screen and black on paper, and a plot prints it black, so that is how it is written. An index
-/// with no RGB behind it has no word.
 fn paint_word(c: SourceColour) -> Option<u32> {
     let (r, g, b) = match c {
         SourceColour::Aci(7) => (0, 0, 0),
@@ -6459,8 +6032,6 @@ fn paint_word(c: SourceColour) -> Option<u32> {
     Some(u32::from_be_bytes([r, g, b, 255]))
 }
 
-/// A stand-in `RawEntity` for something that has no geometry of its own, so it can be ordered and
-/// numbered with the rest.
 fn stub(
     handle: Option<u64>,
     class_name: &str,
@@ -6493,8 +6064,6 @@ fn without_geometry(classification: Classification, warnings: Vec<String>) -> Do
     }
 }
 
-/// `viewport` is the window a model leaf is drawn through on a sheet (#1563), whose map is already
-/// composed onto the leaf's.
 fn classify_item(
     item: &Item<'_>,
     raw: &RawEntity,
@@ -6534,7 +6103,6 @@ fn classify_leaf(
     viewport: Option<crate::cad::ItemHandle>,
 ) -> Result<Done, PvecConvertError> {
     let class = f.entity.provenance.class_name.as_str();
-    // A plan shows a sloped line as the segment it covers, when the caller asked for that.
     let flattened = match &f.entity.geometry {
         RawGeometry::Line { start, end } if gate.project_plan && start[2] != end[2] => {
             Some(RawEntity {
@@ -6547,9 +6115,6 @@ fn classify_leaf(
         }
         _ => None,
     };
-    // A plotter draws a polyline through its points and skips a side with no length, so for a plot
-    // the repeats go in one pass and the rest is drawn (#1706). The stored geometry stays strict:
-    // only a plan's conversion repairs.
     let subject = flattened.as_ref().unwrap_or(&f.entity);
     let mut skipped = 0usize;
     let basic = match dwg_basic::extract(subject) {
@@ -6568,8 +6133,6 @@ fn classify_leaf(
             else {
                 return refused(BasicError::CoincidentVertices { index });
             };
-            // PVec's own rule says which two points are one point. A vertex that repeats the one
-            // before it replaces it, so the side that starts at the survivor keeps its own bulge.
             let same = |a: &RawVertex, b: &RawVertex| match (
                 Point2::checked(a.x, a.y),
                 Point2::checked(b.x, b.y),
@@ -6587,7 +6150,6 @@ fn classify_leaf(
                     _ => kept.push(*v),
                 }
             }
-            // A closed polyline whose last point is its first has a closing side of no length.
             if *closed && kept.len() > 2 && same(&kept[kept.len() - 1], &kept[0]) {
                 kept.pop();
                 skipped += 1;
@@ -6611,8 +6173,6 @@ fn classify_leaf(
             ));
         }
     };
-    // A curve seen edge on is drawn as the segment it projects to: what a plan shows, and not the
-    // curve itself (#1609).
     let fidelity = if f.edge_on() {
         FidelityClass::SupportedEquivalent
     } else {
@@ -6641,9 +6201,6 @@ fn classify_leaf(
     Ok(done)
 }
 
-/// Pushes `record` through the map flattening composed for its leaf, and checks it against the
-/// gate. A leaf a layout owns directly has the identity map, unless it is drawn through a viewport
-/// or the sheet plots upside-down.
 fn promote_leaf(
     f: &FlatEntity,
     record: Normalized2DGeometry,
@@ -6651,9 +6208,6 @@ fn promote_leaf(
     viewport: Option<crate::cad::ItemHandle>,
 ) -> Result<Done, PvecConvertError> {
     let class = f.entity.provenance.class_name.as_str();
-    // A leaf a layout owns directly has the identity map. A nested one is pushed through the map
-    // flattening composed for it, as one level named by its innermost INSERT; a model leaf of its
-    // own seen through a viewport, as one level named by the viewport (#1563).
     let path = &f.entity.provenance.block_path;
     let prov = &f.entity.provenance;
     let step = match (path.steps().last(), viewport) {
@@ -6665,8 +6219,6 @@ fn promote_leaf(
         (None, None) if f.matrix() == [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] => {
             return gated(record, prov, gate);
         }
-        // A sheet's own leaf drawn at the plot scale (#1665), and turned about the frame's centre
-        // by a plot upside-down (#1632).
         (None, None) => crate::pvec::InstanceStep {
             block_name: if f.matrix()[0] < 0.0 {
                 "*PLOT_ROTATION"
@@ -6706,22 +6258,14 @@ fn promote_leaf(
     }
 }
 
-/// Whether a source class is one of acadrust's dimension classes (`DIMENSION_LINEAR` and the rest,
-/// `ARC_DIMENSION`, `LARGE_RADIAL_DIMENSION`), which the provider reports as INSERTs of their blocks
-/// (#1658).
 fn is_dimension_class(class: &str) -> bool {
     class.starts_with("DIMENSION_") || matches!(class, "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION")
 }
 
-/// Whether a source class is a 3D body the plot cannot draw: a solid, a region, a body or one of the
-/// surfaces (#1748).
 fn is_solid_class(class: &str) -> bool {
     matches!(class, "3DSOLID" | "BODY" | "REGION") || class.ends_with("SURFACE")
 }
 
-/// A leaf the basic extractor does not take: a SPLINE goes through the exact spline extractor
-/// (#1430), anything else is an unmapped source class. The record's own class is the entity's, so
-/// a one-span spline that became a Bezier is exact and an unwrapped periodic one is equivalent.
 fn classify_spline_leaf(
     f: &FlatEntity,
     gate: &Gate,
@@ -6755,8 +6299,6 @@ fn classify_spline_leaf(
     promote_leaf(f, record, gate, viewport)
 }
 
-/// A record PVec can carry, checked against the gate: its capability must be allowed, and under
-/// an exact-only profile its class must be `SupportedExact`.
 fn gated(
     record: Normalized2DGeometry,
     prov: &ProvenanceStub,
@@ -6771,7 +6313,6 @@ fn gated(
         )
     });
     let equivalent = record.fidelity() == FidelityClass::SupportedEquivalent;
-    // A curve shape the mapping table has no row for has no capability to check.
     if let Some((id, name)) = capability
         && (!gate.allowed.contains(&id) || (gate.exact_only && equivalent))
     {
@@ -6813,8 +6354,6 @@ fn gated(
     })
 }
 
-/// The diagnostic for one entity, or `None` for an entity that became geometry: a supported entity
-/// makes none, so a drawing that converts cleanly allocates nothing here.
 fn entity_diagnostic(
     item: &Item<'_>,
     raw: &RawEntity,
@@ -6861,7 +6400,6 @@ fn diagnostic_event(d: &Diagnostic) -> EngineEvent {
     }
 }
 
-/// Tells the observer why a run failed, then hands the result on.
 fn report_failure<T>(
     observer: Option<&dyn EngineObserver>,
     result: Result<T, PvecConvertError>,
@@ -6873,9 +6411,6 @@ fn report_failure<T>(
 }
 
 impl PvecConvertError {
-    /// The diagnostic for this failure: its code, severity and stage, a stable message id, and the
-    /// entity's handle, class, layer and block path when the failure is about one entity or one
-    /// INSERT chain.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let d = |code, id: &str| Diagnostic::new(code, id, self.to_string());
@@ -6936,8 +6471,6 @@ impl PvecConvertError {
         }
     }
 
-    /// A stable, upper snake code for this failure (#1674), for a caller that has to tell one from
-    /// another without reading the message. The message may change, the code does not.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -6972,12 +6505,25 @@ impl PvecConvertError {
         }
     }
 
-    /// `Cancelled` is `Deadline` when `cancel` fired because its time was up and nobody called
-    /// `cancel()`; every other error is as it was.
     fn settled(self, cancel: &CancelToken) -> Self {
         match self {
             PvecConvertError::Cancelled if cancel.deadline_passed() => PvecConvertError::Deadline,
             other => other,
         }
     }
+}
+
+pub(super) fn read_revision<'s>(
+    source: CadSource<'s>,
+    kind: u16,
+    revision: &mut SourceRevision,
+) -> std::io::Result<std::borrow::Cow<'s, [u8]>> {
+    let bytes = match source {
+        CadSource::Path(p) => std::borrow::Cow::Owned(std::fs::read(p)?),
+        CadSource::Bytes(b) => std::borrow::Cow::Borrowed(b),
+    };
+    revision.source_digest = Sha256::digest(&bytes).into();
+    revision.source_length = bytes.len() as u64;
+    revision.source_kind = kind;
+    Ok(bytes)
 }

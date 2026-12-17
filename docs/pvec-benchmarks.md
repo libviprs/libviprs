@@ -7,6 +7,10 @@ convention of `docs/pmtiles-benchmarks.md`: `#[ignore]`d harness tests run with 
 `tests/fixtures/pvec_bench_corpus.json` (#1429), and the committed baselines live in
 `tests/fixtures/pvec_bench_baseline.json`.
 
+## New rows go to the store
+
+New PVec benchmark rows are not added to the tables below. They go to the benchmark store in libviprs-bench, and `tools/report/build.sh` there builds the report page (`report/index.html`) from it in one command. The rules are in the rulebook, [docs/BENCHMARKS.md](https://github.com/libviprs/libviprs-bench/blob/main/docs/BENCHMARKS.md), under "After a run". The tables here stay as the dated record. Part of libviprs-bench#174.
+
 ## Rules every row follows
 
 - Each figure is the median of three runs, with the min and max printed beside it. A cell that
@@ -316,6 +320,53 @@ The spill strategy still does not move any of this: it peaks at the same 1,323 M
 
 **The original criteria were not met.** The ceilings were 1.5 GiB process peak RSS and 1.0 GiB tracked heap for 1,025,000 entities, and under 10% growth when the entities double. After the stack the tracked peak is 1,323 MiB (over 1.0 GiB), and doubling the entities still doubles it (+100.0%, 1,323 to 2,646 MiB). The peak RSS is 1,706 MiB on arm64 and 1,687 MiB on x64, over 1.5 GiB. Memory is linear in the entities because the provider's opened document (about 424 bytes an entity) and the report rows, which the public `ConversionReport::entities` returns, stay resident, and because the writer needs the whole drawing's bounds before its first push and re-reads every curve PVec refuses, so the geometry has to exist in full before the write. **The bounded-memory claim is withdrawn for the in-memory path.** The strategy decision above stands (libviprs ships the spill, it takes the artifact out of memory) but it does not bound the peak.
 
+### Streamed conversion at 4,000,000 entities (#1831)
+
+The memory row #1831 asks for, taken on mercury (aarch64-linux, Colima VM of 11.65 GiB) at epic-e 9ad1a55a, release build, `large_industrial` at scale 3.9 (3,997,500 entities, 76.9 MB of DWG). `bounded_memory_gen` wrote the drawing and `bounded_memory_child` converted it, one run each in a container limited to 4 cpus and 9 GiB (spill) or 10 GiB (direct), with `memory.events` read afterwards (oom 0 and oom_kill 0 for both). One other build container ran on the host, so the wall times are not benchmark numbers; the tracked peaks are allocation counts and do not depend on it.
+
+| variant | tracked peak | per entity | peak RSS | cgroup memory.peak | wall (s) | artifact (bytes) |
+|---|---|---|---|---|---|---|
+| direct, geometry held | 6,778,158,293 (6.31 GiB) | 1,696 | 8,279,199,744 | 8,286,949,376 | 96.5 | 89,258,208 |
+| spill 64 MiB, indexed (streamed) | 6,129,793,278 (5.71 GiB) | 1,533 | 7,664,398,336 | 8,074,592,256 | 221.4 | 109,880,848 |
+
+The streamed path holds 648,365,015 bytes (0.60 GiB) less than the direct one. The acceptance asks for at least the geometry's share, about 1.7 GiB, so it is **not met**: about 1.5 KB an entity is still resident (the provider's opened document, about 424 B, plus the flattened items, the report rows and the side data). The spill files peaked at 1.07 GB on disk in 47 files. The artifacts differ in size because the spill rows are indexed.
+
+### Where the streamed peak sits, and what I took out (#1902)
+
+I split the streamed path's tracked heap by stage with `tests/pvec_1902_streamed_residency.rs` (`pvec_stages::measure_with`, the spill and indexed leaves of the 4M row), `large_industrial` at scale 0.05 (51,250 entities), release build, mercury aarch64, bytes an entity. Tracked heap is the same on both architectures to 0.01% and linear in the entities, so this table is the shape of the 4M row; the 4M figures are in the table after it.
+
+| stage | held before | peak before | held after | peak after |
+|---|---|---|---|---|
+| open (the provider's document) | 432 | 519 | 432 | 519 |
+| view (cumulative, pass A) | 905 | 906 | 905 | 906 |
+| flatten (cumulative, pass A) | 1,414 | 1,414 | 1,414 | 1,414 |
+| classify (up to the first chunk) | 1,204 | 1,680 | 1,045 | 1,048 |
+| write (to the artifact written) | 801 | 1,597 | 565 | 1,206 |
+| report | 791 | 957 | 674 | 786 |
+
+The view and flatten rows are pass A of the harness (both kept alive on purpose) and are not the conversion. The conversion's own peak is the largest of classify, write and report: 1,680 B an entity before, 1,206 after, against 1,238 B an entity for 4.61 GiB at 3,997,500 entities. The streamed artifact is byte-identical (blake3 6b445883...1e554 before and after).
+
+What held the 1,680 was three things behind the writer. The view outcome's included list (about 470 B an entity) was alive while the model space was flattened, so the two overlapped. The two BTreeMaps keyed by (handle, path, class) strings (`kept` and `paints`, about 250 B an entity) are now the interned, sorted rows the viewport model pass already used (`Decisions`), built straight after the view and before the flatten. The report rows (about 210 B an entity as `EntityRow`) are held interned in `ReportBuilder` and become `EntityRow` only when the report closes, so `ConversionReport::entities` is unchanged. The stored classification per written entity (about 90 B) is an index into the few distinct classifications.
+
+The 4M row, taken after that change on the NAS (x86_64 Docker, rust:1.100.0-bookworm, release build, container fenced at 10 GiB and 4 cpus), `large_industrial` at scale 3.9 (3,997,500 entities), `bounded_memory_gen` then `bounded_memory_child` with `LIBVIPRS_BM_BUDGET=67108864` (spill 64 MiB, indexed), one run, `memory.events` read afterwards (oom 0, oom_kill 0). I took peak and byte figures only and no timing.
+
+| variant | tracked peak | per entity | peak RSS | cgroup memory.peak | artifact (bytes) |
+|---|---|---|---|---|---|
+| spill 64 MiB, indexed (streamed), after | 4,279,875,202 (3.99 GiB) | 1,071 | 4.85 GB | 5.66 GB | 109,880,848 |
+
+That is inside the 4.61 GiB the acceptance asked for (5.71 GiB, 1,533 B an entity, before). The stage table at the same scale, `tests/pvec_1902_streamed_residency.rs` with `LIBVIPRS_1902_SCALE=3.9` (spill and indexed leaves, same container), bytes an entity:
+
+| stage | held | peak |
+|---|---|---|
+| open (the provider's document) | 436 | 530 |
+| view (cumulative, pass A) | 834 | 834 |
+| flatten (cumulative, pass A) | 1,260 | 1,260 |
+| classify (up to the first chunk) | 956 | 960 |
+| write (to the artifact written) | 545 | 1,066 |
+| report | 674 | 766 |
+
+The conversion's own peak is the write stage, 4,262,444,353 B, 1,066 B an entity, which agrees with the child's 1,071 within 0.5%. The classify stage holds 956 B an entity at its end, of which the provider's document is 436 and the other 520 B is what the conversion holds beyond it (I did not split that further). The geometry's share on this path was 440 B an entity before and is not held behind the writer now, so the 4.61 GiB line (1,238 B an entity) is met without restating it: 1,071 B is 0.87 of it. The 4M stage rows are lower than the 0.05 ones for the shared constants the small drawing carries once. The tracked heap is the same on both architectures to 0.01%, so the arm64 figures read the same. The flattened leaves are still held through classify, which is the remaining step of #1902 if the number has to go lower.
+
 ### The criterion, restated
 
 What I hold the conversion to instead, and what the bench now checks (`RSS_CEILING` and `TRACKED_CEILING` in `tests/pvec_bounded_memory_bench.rs`): converting `large_industrial` (1,025,000 entities) peaks at or below **1.4 GiB tracked heap and 1.75 GiB process RSS** (the largest of three runs on a quiet native host), the tracked cost is at most **1,450 bytes per entity**, and the per-entity figures at the 0.5, 1.0 and 2.0 scales agree **within 10%** (no superlinear term). Measured: 1,323 MiB (1.29 GiB) tracked and 1,706 MiB (1.67 GiB) RSS on arm64 and 1,687 MiB (1.65 GiB) on x64, 1,353 bytes an entity, and the three scales differ by 0.03% in tracked bytes an entity (3% in RSS bytes an entity). I did not have to move any of the numbers I set out to write. The RSS margin is thin, 5% on arm64 and 6% on x64.
@@ -501,9 +552,9 @@ The two real drawings in the repository with block reuse (`tests/fixtures/cad`, 
 
 Reading it. The answer depends on the pricing and on the drawing, so I am not calling it. On the real drawings the instanced form is bigger under both pricings (flat-over-instanced 0.10 and 0.79): a placement at 48 bytes is dearer than a flattened leaf at about 1.5 to 1.7 bytes, and these drawings have as many placements as they have leaves to save. On the synthetic `block_heavy` cell the favourable pricing makes the instanced form 10.9 times smaller, over ADR 0017's 3x line, but that cell is deep, regular nesting generated to stress the flattener, and the flattened form of it is already tiny (38,056 bytes), so the saving is 34,565 bytes. Rate assumptions matter here: the 48 bytes is the figure from the issue, not a measured one, because there is no instanced writer to measure, and a compressed matrix would be smaller. By the rule, a real drawing over 3x or a viewport win reopens the ADR, and neither is shown: no real drawing is over 3x, and the viewport model below shows no win on bytes read. So the model supports the amendment side, with the synthetic cell recorded as the case that goes the other way. The amendment itself belongs in libviprs/pvec and is not written here.
 
-### Viewport model (counts, no timing)
+### Viewport model (counts and time)
 
-A viewport reads, for the flattened form, the leaves whose world position falls inside the window. The instanced form reads the placements of the instances those leaves belong to, every prototype leaf those placements name (the dependency reads, which can sit anywhere in the file), and evaluates one affine per touched leaf. The model counts these and prices none of it in time: the per-transform cost is libviprs/pvec#334's, so the time column is the count multiplied by that figure once it is published. The window is placed by each leaf's first point mapped through its composed matrix, and the script is mine (whole extent, four quadrants, a centre window of a quarter of the area), not the recorded one. `block_heavy`, 22,440 leaves:
+A viewport reads, for the flattened form, the leaves whose world position falls inside the window. The instanced form reads the placements of the instances those leaves belong to, every prototype leaf those placements name (the dependency reads, which can sit anywhere in the file), and evaluates one affine per touched leaf. The counts come first and are exact. The time column prices them with four per-read costs taken from the quiet geometry rows of libviprs/pvec#512 (G3.1), run id `20261216T161042Z-b3f8a970d5d6e9d30707c99df0dbdaea27a6c705-db959c6e` (linux-aarch64, MERCURY, pin b3f8a970d5d6, lock 03ab2464c605959b), committed here as `tests/fixtures/g35_quiet_geometry_rows.csv`. The window is placed by each leaf's first point mapped through its composed matrix, and the script is mine (whole extent, four quadrants, a centre window of a quarter of the area), not the recorded one. Counts, `block_heavy`, 22,440 leaves:
 
 | window | flat leaves | placements | prototype leaves | transforms |
 |---|---|---|---|---|
@@ -516,6 +567,68 @@ A viewport reads, for the flattened form, the leaves whose world position falls 
 
 Reading it. Every window reads all 16 prototype leaves, and the instanced form reads about half as many placements as the flattened form reads leaves, at 48 bytes against 1.73, and adds a transform for every leaf the flattened form reads for free. On bytes read, the instanced form has no win in any window of this cell. Whether it has one on time depends on the per-transform cost and is not decided here.
 
-Not done. The time column of the viewport table waits for libviprs/pvec#334's geometry rows and the recorded viewport script. The `repeated-blocks-1e5` entry lives in libviprs/pvec as entities, not as a drawing, so it cannot go through the flattener here; the real-drawing rows above are the two repository fixtures.
+The four costs, in ns (`tests/fixtures/g35_viewport_cost_rows.json` is what `tests/pvec_g16_viewport_time_model.rs` reads):
 
-Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_e33b_instance_model -- --ignored --nocapture table`.
+| cost | ns | taken from |
+|---|---|---|
+| `flat_leaf_read` | 5.46 | `point_at_ns` of a line at identity |
+| `placement_read` | 3.41 | `prototype_point_at_ns` (29.09) minus the reference cubic alone (25.67): what going through a prototype adds |
+| `prototype_leaf_read` | 29.09 | `prototype_point_at_ns` of the P1.3 prototype on the bspline3 curve |
+| `transform` | 24.69 | mean over the ten curves of the `bounds_ns` rise from identity to `rotation-scale` (the dearest transform), clamped at zero |
+
+Assumptions. There is still no instanced writer or reader, so these are proxies from rows that were measured, not a measured instanced read. A placement read is priced as the indirection a prototype adds to one evaluation, not as decoding 48 bytes. A flat leaf is priced as a line, which is what the block_heavy generator draws and a cheap curve (polyline is cheaper still, 3.55 ns against 5.46), so it is the favourable case for the flattened form on the other two drawings, which draw other curves too. The transform cost is the ten-curve mean, which the circle, ellipse, trimmed, composite and bezier rises drive. A line's own rise from identity to `rotation-scale` is 5.04 ns, so a drawing of lines only should be priced with that, and the second table below does. The leaves are drawn the same way by both forms, so tessellation is left out of both columns. Priced at the dearest curve (bezier, 71.9 ns) instead of the mean, the whole window of `block_heavy` would take about 1,650 us instanced instead of 592.8, which only widens the gap.
+
+Time, in us (the counts in the first four columns):
+
+| window | flat leaves | placements | prototype leaves | transforms | flat us | instanced us | instanced over flat |
+|---|---|---|---|---|---|---|---|
+| whole | 22440 | 11220 | 16 | 22440 | 122.6 | 592.8 | 4.84 |
+| lower left | 6724 | 3386 | 16 | 6724 | 36.7 | 178.0 | 4.85 |
+| lower right | 5545 | 2791 | 16 | 5545 | 30.3 | 146.9 | 4.85 |
+| upper left | 5369 | 2708 | 16 | 5369 | 29.3 | 142.3 | 4.85 |
+| upper right | 4802 | 2419 | 16 | 4802 | 26.2 | 127.3 | 4.85 |
+| centre | 7541 | 3826 | 16 | 7541 | 41.2 | 199.7 | 4.85 |
+| g13_many_inserts, whole | 30000 | 10000 | 3 | 30000 | 163.8 | 775.0 | 4.73 |
+| sample_AC1018, whole | 318 | 28 | 304 | 318 | 1.7 | 16.8 | 9.67 |
+
+The same windows priced per curve kind, in us. "At line rate" prices the transform at a line's own 5.04 ns and a prototype leaf as a line plus the indirection (what a drawing of lines only would cost). "At curve mean" keeps the 24.69 ns transform and still prices the prototype leaf as a line plus the indirection, so flat and instanced leaves are priced the same way. The first table prices the prototype leaf as the measured bspline3 read instead.
+
+| window | instanced us at line rate | over flat | instanced us at curve mean | over flat |
+|---|---|---|---|---|
+| whole | 151.6 | 1.24 | 592.5 | 4.83 |
+| lower left | 45.6 | 1.24 | 177.7 | 4.84 |
+| lower right | 37.6 | 1.24 | 146.6 | 4.84 |
+| upper left | 36.5 | 1.24 | 142.0 | 4.84 |
+| upper right | 32.6 | 1.24 | 127.0 | 4.84 |
+| centre | 51.2 | 1.24 | 199.4 | 4.84 |
+| g13_many_inserts, whole | 185.5 | 1.13 | 774.9 | 4.73 |
+| sample_AC1018, whole | 4.4 | 2.53 | 10.6 | 6.13 |
+
+Reading it. `block_heavy` draws only lines, so its honest figure is the line-rate one: the instanced form is slower by 1.2 to 4.9 times on `block_heavy`, 1.24 at the line's own transform and 4.8 to 4.9 if the transform is charged at the mean of the ten curves, which this drawing never uses. `g13_many_inserts` is 1.1 to 4.7 times on the same two prices (1.13 holds if its leaves are lines). It is 6.1 to 9.7 times on `sample_AC1018`: 6.1 when its prototype leaves and its flat leaves are priced the same way, 9.7 with the measured bspline3 prototype read, on a drawing of only 318 leaves where the 304 prototype reads weigh most. (Its 2.5 at line rate is a floor that assumes every leaf is a line, which this drawing does not draw.) On `block_heavy` and `g13_many_inserts` the transform is the larger part of the instanced cost whatever it is priced at (74 to 96 percent). On `sample_AC1018` it is 36 percent of the instanced cost at line rate and 47 percent with the bspline3 prototype read, so the prototype reads weigh most there. The order never changes: No window won on time at any of the prices. `sample_AC1018` shows 28 placements where the byte table shows 27 instances: the count here is distinct block paths, not insert entities. On bytes the instanced form had no win in any window of this cell, and on time it has none either. This re-reads ADR 0017 with the time column in: the second amendment stands (under 3x on stored bytes for every measured real drawing, no viewport win), and nothing reopens it. The re-check of its figures against these rows is in libviprs/pvec (#1914 links it).
+
+Not in this table. The recorded viewport script is still mine, and the `repeated-blocks-1e5` entry lives in libviprs/pvec as entities, not as a drawing, so it cannot go through the flattener here. What a conversion writes is unchanged.
+
+Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_e33b_instance_model -- --ignored --nocapture table` prints the byte table and the viewport counts, and `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_g35_viewport_time_column -- --ignored --nocapture table` prints both time tables.
+
+### Fixed-point u8 convolution row (#1913)
+
+The timed part of #1901: `Raster::conv` with `Precision::Integer` against `Raster::try_conv_u8_fixed`, 4096x4096 Rgb8, median of 9 after one warm-up, timed with `examples/conv_fixed_row.rs` on the fixed path as rewritten by #1909. Both kernels, one queue turn, two runs back to back.
+
+| kernel | integer ms | fixed ms | integer / fixed |
+|---|---|---|---|
+| gauss_s1.4 | 1177.3 | 1121.5 | 1.05 |
+| box5 | 710.2 | 651.8 | 1.09 |
+
+The row above compares the two paths as they stood in #1913. #1901 routed `Raster::conv` with `Precision::Integer` on u8 through the fixed path and removed `try_conv_u8_fixed`, so `examples/conv_fixed_row.rs` now times `conv` alone (`conv_ms`) and the archived run keeps the comparison.
+
+A ratio above 1.00 means the fixed path is faster. It is faster on both kernels, by 5% on gauss_s1.4 and 9% on box5. The row from 8a166c6b had the fixed path about 1.5x slower, so the rewrite turned that over. The second run agreed with the first to under 0.3% on every cell (gauss_s1.4 1179.8 and 1123.9 ms, box5 710.1 and 653.4 ms, run id `20261217T042839Z-6948dc121805de1bf8e8efc7d716c42d7ef1a2e9-423a77d6`).
+
+- Host: `MERCURY aarch64`
+- Container limits: `4 cpus, 8g`
+- Commit: `6948dc121805de1bf8e8efc7d716c42d7ef1a2e9`
+- Run id: `20261217T042802Z-6948dc121805de1bf8e8efc7d716c42d7ef1a2e9-423a77d6`
+- Queue job: `libviprs-g34-conv-fixed`
+- Load before the run: `0.02`
+- Foreign containers: `none`
+
+The run is in the benchmark store as suite `libviprs.conv-fixed` (libviprs-bench archive, same run id) and `tests/fixtures/bench_g34_conv_fixed_run.json` is that archived document. The `load.before` field of the archived document (0.45) was sampled when the document was written, not before the run, so it is not the quiet reading. The quiet reading, 0.02, is the one in the job log, and no other container ran on the host during either run. arm64 only, no x86_64 row. The decision this feeds (route `conv` through the fixed path and drop the public method, or revert #1882) stays in #1901.

@@ -1,17 +1,9 @@
-//! The generators and the resolver behind the conversion benchmark corpus (N8.1, #1064).
-//!
-//! `tests/fixtures/pvec_bench_corpus.json` names six cells. The vendored `pvec-gold-fixtures`
-//! revision has no drawing at the scale the cells ask for (the largest fixture is a few hundred
-//! entities, and none has twenty viewports), so a cell that needs scale names a *synthetic
-//! stand-in*: a drawing written by [`generate`] from the parameters in the manifest, with a
-//! fixed seed, through acadrust's `DwgWriter`. The manifest says `synthetic`, so nobody mistakes
-//! one for a field drawing. Nothing here runs a converter or needs one, and nothing writes outside
-//! the directory a caller hands in.
-//!
-//! The suites `#[path]`-include this file, like `pvec_gold.rs`.
-
-#![allow(dead_code)] // each suite uses its own part
+#![allow(dead_code)]
 #![cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
+
+#[allow(clippy::duplicate_mod)]
+#[path = "bench_run.rs"]
+pub mod bench_run;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,7 +15,6 @@ use acadrust::{CadDocument, DwgWriter, EntityType};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-/// The six cells, in the order the manifest and the reports use.
 pub const CELLS: [&str; 6] = [
     "simple",
     "block_heavy",
@@ -33,22 +24,18 @@ pub const CELLS: [&str; 6] = [
     "malformed",
 ];
 
-/// The manifest, relative to the crate root.
 pub const MANIFEST: &str = "tests/fixtures/pvec_bench_corpus.json";
 
-/// The crate root.
 pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The parsed manifest.
 pub fn manifest() -> Value {
     let text = std::fs::read_to_string(root().join(MANIFEST))
         .unwrap_or_else(|e| panic!("the benchmark corpus manifest {MANIFEST} is missing: {e}"));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{MANIFEST} is not JSON: {e}"))
 }
 
-/// The lowercase hex sha256 of `bytes`.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -56,7 +43,6 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// SplitMix64: a fixed, dependency-free stream, so a generated drawing is the same on every host.
 pub struct Rng(u64);
 
 impl Rng {
@@ -70,11 +56,9 @@ impl Rng {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     }
-    /// A float in `[0, 1)`.
     pub fn unit(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
     }
-    /// A float in `[lo, hi)`.
     pub fn range(&mut self, lo: f64, hi: f64) -> f64 {
         lo + (hi - lo) * self.unit()
     }
@@ -112,7 +96,6 @@ fn insert(name: &str, x: f64, y: f64, angle: f64) -> EntityType {
     EntityType::Insert(i)
 }
 
-/// A block definition `name`, and a handle to put entities into it with [`put`].
 fn define_block(doc: &mut CadDocument, name: &str) -> acadrust::types::Handle {
     let mut rec = BlockRecord::new(name);
     rec.handle = doc.allocate_handle();
@@ -121,13 +104,11 @@ fn define_block(doc: &mut CadDocument, name: &str) -> acadrust::types::Handle {
     h
 }
 
-/// Puts `e` into the block whose record handle is `owner`.
 fn put(doc: &mut CadDocument, owner: acadrust::types::Handle, mut e: EntityType) {
     e.common_mut().owner_handle = owner;
     doc.add_entity(e).expect("entity");
 }
 
-/// Adds the two layers a visibility mix hides entities on: one turned off, one frozen.
 fn add_hidden_layers(doc: &mut CadDocument, percent: u64) {
     if percent == 0 {
         return;
@@ -142,8 +123,6 @@ fn add_hidden_layers(doc: &mut CadDocument, percent: u64) {
     doc.layers.add(frozen).expect("layer");
 }
 
-/// Puts leaf number `n` on a hidden layer when a fixed hash of `n` falls under `percent`, so the
-/// share is about `percent` over any run of a few hundred leaves. Off and frozen alternate.
 fn maybe_hide(e: &mut EntityType, n: u64, percent: u64) {
     if percent > 0 && (n.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33) % 100 < percent {
         e.common_mut().layer = if n.is_multiple_of(2) {
@@ -155,7 +134,6 @@ fn maybe_hide(e: &mut EntityType, n: u64, percent: u64) {
     }
 }
 
-/// `simple`: flat model space, lines, arcs and circles. Parameter: `entities`.
 fn simple(p: &Value) -> CadDocument {
     let mut doc = CadDocument::new();
     let mut rng = Rng::new(0x51_4D_50_4C);
@@ -174,9 +152,6 @@ fn simple(p: &Value) -> CadDocument {
     doc
 }
 
-/// `block_heavy`: `depth` nested block definitions, each holding two lines and `fanout` INSERTs of
-/// the next level, instanced `roots` times from model space. One root places
-/// `fanout^0 + ... + fanout^(depth-1)` instances.
 fn block_heavy(p: &Value) -> CadDocument {
     let (depth, fanout, roots) = (param(p, "depth"), param(p, "fanout"), param(p, "roots"));
     let mut doc = CadDocument::new();
@@ -186,9 +161,6 @@ fn block_heavy(p: &Value) -> CadDocument {
     let owners: Vec<_> = (0..depth)
         .map(|d| define_block(&mut doc, &format!("B{d}")))
         .collect();
-    // A block's leaves are drawn once per instance of the block, and the deepest blocks have the
-    // most instances, so a hash would give a lumpy share. Hide leaves deepest first, whole levels
-    // while they fit, until the hidden weight (instances drawn) reaches the share asked for.
     let weight = |d: u64| fanout.pow(d as u32);
     let total: u64 = (0..depth).map(|d| 2 * weight(d)).sum();
     let mut left = total * hidden / 100;
@@ -235,7 +207,6 @@ fn block_heavy(p: &Value) -> CadDocument {
     doc
 }
 
-/// `spline_heavy`: `splines` clamped B-splines of degree 2 to 5 with 6 to 21 control points.
 fn spline_heavy(p: &Value) -> CadDocument {
     let mut doc = CadDocument::new();
     let mut rng = Rng::new(0x53_50_4C);
@@ -251,8 +222,6 @@ fn spline_heavy(p: &Value) -> CadDocument {
     doc
 }
 
-/// `paper_space`: `model_lines` lines in model space and one layout, "Sheet A", with `viewports`
-/// viewports in a grid.
 fn paper_space(p: &Value) -> CadDocument {
     let mut doc = CadDocument::new();
     let mut rng = Rng::new(0x50_41_50);
@@ -284,9 +253,6 @@ fn paper_space(p: &Value) -> CadDocument {
     doc
 }
 
-/// `large_industrial`: a plant. A grid of `equipment` INSERTs of four block types (each holding
-/// `parts` entities), with pipe runs (lines and polylines), valves (circles) and bends (arcs)
-/// between them, until model space holds `entities` records.
 fn large_industrial(p: &Value) -> CadDocument {
     let (total, parts) = (param(p, "entities"), param(p, "parts"));
     let mut doc = CadDocument::new();
@@ -337,11 +303,6 @@ fn large_industrial(p: &Value) -> CadDocument {
     doc
 }
 
-/// One drawing for a synthetic cell, written to DWG bytes.
-///
-/// # Panics
-///
-/// On a cell name that is not synthetic, or a parameter the generator needs and the manifest lacks.
 pub fn generate(generator: &str, params: &Value) -> Vec<u8> {
     let doc = match generator {
         "simple" => simple(params),
@@ -354,7 +315,6 @@ pub fn generate(generator: &str, params: &Value) -> Vec<u8> {
     DwgWriter::write_to_vec(&doc).expect("the drawing writes")
 }
 
-/// A recursion bomb: `levels` block definitions, each inserting the next, instanced once.
 fn nested_chain(levels: u64) -> CadDocument {
     let mut doc = CadDocument::new();
     let owners: Vec<_> = (0..levels)
@@ -372,7 +332,6 @@ fn nested_chain(levels: u64) -> CadDocument {
     doc
 }
 
-/// A spline with `points` control points and the knot vector that goes with them.
 fn big_spline(points: u64) -> CadDocument {
     let mut doc = CadDocument::new();
     let pts = (0..points)
@@ -383,10 +342,6 @@ fn big_spline(points: u64) -> CadDocument {
     doc
 }
 
-/// One input of the `malformed` cell: the drawing's bytes.
-///
-/// `kind` is one of `block_recursion`, `entity_count`, `control_points`, `knots`, `name_length`
-/// or `truncated`. The limit it must trip is the manifest's business, not the generator's.
 pub fn generate_malformed(kind: &str, params: &Value) -> Vec<u8> {
     let doc = match kind {
         "block_recursion" => nested_chain(param(params, "levels")),
@@ -410,19 +365,13 @@ pub fn generate_malformed(kind: &str, params: &Value) -> Vec<u8> {
     DwgWriter::write_to_vec(&doc).expect("the drawing writes")
 }
 
-/// What a drawing holds, counted by converting it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Counts {
-    /// Entities the conversion met: drawn leaves, excluded leaves and unexpanded INSERTs.
     pub encountered: u64,
-    /// Entities written into the artifact.
     pub written: u64,
-    /// Artifact bytes.
     pub artifact_bytes: u64,
 }
 
-/// Converts `bytes` into `dir` and counts. The one command behind every `entities` figure in the
-/// manifest.
 pub fn count(bytes: &[u8], dir: &Path) -> Result<Counts, libviprs::pvec_convert::PvecConvertError> {
     let dest = dir.join("cell.pvec");
     let out =
@@ -436,7 +385,6 @@ pub fn count(bytes: &[u8], dir: &Path) -> Result<Counts, libviprs::pvec_convert:
     })
 }
 
-/// Cell name to its manifest entry.
 pub fn cells(m: &Value) -> BTreeMap<String, Value> {
     m["cells"]
         .as_object()
@@ -444,18 +392,13 @@ pub fn cells(m: &Value) -> BTreeMap<String, Value> {
         .unwrap_or_default()
 }
 
-/// How much of the manifest [`problems`] re-derives from the generators.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Regen {
-    /// Read the manifest only.
     No,
-    /// Regenerate every cell but `large_industrial`, which takes minutes in a debug build.
     Small,
-    /// Regenerate everything.
     All,
 }
 
-/// The evidence classes a cell may carry: EPIC O's four, and the stand-in label.
 pub const EVIDENCE: [&str; 5] = [
     "KNOWN_TRUTH_EXACT",
     "DUAL_ORACLE_EQUIVALENT",
@@ -464,7 +407,6 @@ pub const EVIDENCE: [&str; 5] = [
     "SYNTHETIC_STAND_IN",
 ];
 
-/// The N3.6 limits the `malformed` cell must trip, by the name of their `SourceLimits` field.
 pub const MALFORMED_LIMITS: [&str; 5] = [
     "max_block_depth",
     "max_entities",
@@ -473,7 +415,6 @@ pub const MALFORMED_LIMITS: [&str; 5] = [
     "max_name_bytes",
 ];
 
-/// The `SourceLimits` a malformed input is run under: the defaults with the manifest's overrides.
 pub fn limits_for(input: &Value) -> libviprs::pvec::SourceLimits {
     let mut l = libviprs::pvec::SourceLimits::default();
     if let Some(o) = input["limits"].as_object() {
@@ -494,7 +435,6 @@ pub fn limits_for(input: &Value) -> libviprs::pvec::SourceLimits {
     l
 }
 
-/// Which limit refused a conversion, by field name, or `open` when the provider could not read it.
 pub fn refused_by(e: &libviprs::pvec_convert::PvecConvertError) -> String {
     use libviprs::pvec::flatten::FlattenError;
     use libviprs::pvec::limits::LimitError;
@@ -503,7 +443,6 @@ pub fn refused_by(e: &libviprs::pvec_convert::PvecConvertError) -> String {
     match e {
         E::Flatten(FlattenError::Limit { limit, .. }) => limit.name().to_string(),
         E::Flatten(FlattenError::BlockRecursionLimit { .. }) => "max_block_depth".to_string(),
-        // The view profile meters the walk since #1439, so a count limit can trip there first.
         E::View(ViewProfileError::Limit(LimitError::Exceeded { limit, .. })) => {
             limit.name().to_string()
         }
@@ -512,7 +451,6 @@ pub fn refused_by(e: &libviprs::pvec_convert::PvecConvertError) -> String {
     }
 }
 
-/// Every way `m` fails to be a good benchmark corpus manifest. Empty means it is one.
 pub fn problems(m: &Value, regen: Regen) -> Vec<String> {
     let mut out = Vec::new();
     let pin: Value = serde_json::from_str(
@@ -525,6 +463,20 @@ pub fn problems(m: &Value, regen: Regen) -> Vec<String> {
         out.push(format!(
             "the manifest names corpus revision {revision:?}, the vendored pin is {:?}",
             pin["corpus_revision"]
+        ));
+    }
+    let cargo = std::fs::read_to_string(root().join("Cargo.toml")).expect("Cargo.toml");
+    let pinned = cargo
+        .lines()
+        .find(|l| l.starts_with("acadrust = "))
+        .and_then(|l| l.split("rev = \"").nth(1))
+        .and_then(|s| s.split('"').next())
+        .unwrap_or("");
+    let blessed = m["acadrust_rev"].as_str().unwrap_or("");
+    if blessed != pinned {
+        out.push(format!(
+            "the manifest was blessed at acadrust {blessed:?}, Cargo.toml pins {pinned:?}, rerun the measure command: {}",
+            m["measure_command"].as_str().unwrap_or("")
         ));
     }
     let cells = cells(m);
@@ -630,9 +582,6 @@ fn malformed(c: &Value, regen: Regen, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
-// ---------------------------------------------------------------------------------- measuring
-
-/// Three runs of one figure: the median, with the extremes printed beside it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stat {
     pub median: f64,
@@ -641,11 +590,6 @@ pub struct Stat {
 }
 
 impl Stat {
-    /// The statistics of `samples`.
-    ///
-    /// # Panics
-    ///
-    /// On no samples: a column nobody measured is a hole, never a zero.
     pub fn of(samples: &[f64]) -> Self {
         assert!(!samples.is_empty(), "a statistic of no samples");
         let mut v = samples.to_vec();
@@ -657,19 +601,15 @@ impl Stat {
         }
     }
 
-    /// How far apart the extremes are, as a fraction of the median.
     pub fn spread(&self) -> f64 {
         (self.max - self.min) / self.median
     }
 
-    /// A row whose spread is over 20% is marked unstable and never gates.
     pub fn unstable(&self) -> bool {
         self.spread() > 0.20
     }
 }
 
-/// The poll, counting from 1, at which the one-minute load had been under `ncpu` for three polls
-/// running, or `None` when it never was.
 pub fn quiet_after(loads: impl IntoIterator<Item = f64>, ncpu: usize) -> Option<usize> {
     let mut run = 0;
     for (n, load) in loads.into_iter().enumerate() {
@@ -681,7 +621,6 @@ pub fn quiet_after(loads: impl IntoIterator<Item = f64>, ncpu: usize) -> Option<
     None
 }
 
-/// The columns of `row` that are missing or null. A benchmark row with any is refused, not printed.
 pub fn blank_columns(row: &Value, columns: &[&str]) -> Vec<String> {
     columns
         .iter()
@@ -690,9 +629,6 @@ pub fn blank_columns(row: &Value, columns: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// How `cur` compares with the baseline row `base` for a provider cell: more than 10% loss of
-/// entities per second, or more than 15% growth in tracked allocation peak, is a regression. An
-/// unstable row on either side never gates.
 pub fn provider_regressions(base: &Value, cur: &Value) -> Vec<String> {
     let flag = |r: &Value| r["unstable"].as_bool().unwrap_or(false);
     if flag(base) || flag(cur) {
@@ -718,10 +654,6 @@ pub fn provider_regressions(base: &Value, cur: &Value) -> Vec<String> {
     out
 }
 
-// ------------------------------------------------------------------------------- the host
-
-/// Logical cpus of the host. A container reads the host's `/proc`, so this is the machine's count
-/// and not a cgroup quota.
 pub fn host_cpus() -> usize {
     std::fs::read_to_string("/proc/cpuinfo")
         .map(|t| t.lines().filter(|l| l.starts_with("processor")).count())
@@ -730,7 +662,6 @@ pub fn host_cpus() -> usize {
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
-/// The one-minute load average, read from `/proc/loadavg`, which a container shares with its host.
 pub fn host_load() -> Option<f64> {
     std::fs::read_to_string("/proc/loadavg")
         .ok()?
@@ -740,8 +671,6 @@ pub fn host_load() -> Option<f64> {
         .ok()
 }
 
-/// Waits until the one-minute load has been under the cpu count for three polls, `every` apart,
-/// for at most `polls` polls. Returns the load at the last poll, or says why it gave up.
 pub fn require_quiet(polls: usize, every: std::time::Duration) -> Result<f64, String> {
     let ncpu = host_cpus();
     let mut seen = Vec::new();
@@ -760,8 +689,6 @@ pub fn require_quiet(polls: usize, every: std::time::Duration) -> Result<f64, St
     ))
 }
 
-/// Where a row ran: architecture, OS and the host's name from `LIBVIPRS_BENCH_HOST`, which a run
-/// must set (an x86_64 row comes from a native x64 host, never a local emulation).
 pub fn platform() -> Result<String, String> {
     let host = std::env::var("LIBVIPRS_BENCH_HOST")
         .ok()
@@ -774,13 +701,10 @@ pub fn platform() -> Result<String, String> {
     ))
 }
 
-/// Resets the kernel's peak-RSS mark to the current RSS, so one cell's peak is its own. `false`
-/// where the kernel refuses; the row then says its RSS is the process's running high-water mark.
 pub fn reset_peak_rss() -> bool {
     std::fs::write("/proc/self/clear_refs", "5").is_ok()
 }
 
-/// Process peak resident set, from `VmHWM`.
 pub fn peak_rss() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let kib: u64 = status
@@ -793,10 +717,8 @@ pub fn peak_rss() -> Option<u64> {
     Some(kib * 1024)
 }
 
-/// The baseline file, relative to the crate root.
 pub const BASELINE: &str = "tests/fixtures/pvec_bench_baseline.json";
 
-/// The committed baseline rows, `{}` when none is committed yet.
 pub fn baseline_rows() -> Value {
     std::fs::read_to_string(root().join(BASELINE))
         .ok()
@@ -804,9 +726,6 @@ pub fn baseline_rows() -> Value {
         .map_or_else(|| Value::Object(Default::default()), |v| v["rows"].clone())
 }
 
-/// How `cur` compares with the baseline row `base` for a normalization cell: any single stage
-/// that grew by more than 10% in nanoseconds per entity is a regression. The rows carry
-/// `stage_ns` (stage name to nanoseconds per entity). An unstable row on either side never gates.
 pub fn stage_regressions(base: &Value, cur: &Value) -> Vec<String> {
     let flag = |r: &Value| r["unstable"].as_bool().unwrap_or(false);
     if flag(base) || flag(cur) {
@@ -829,17 +748,10 @@ pub fn stage_regressions(base: &Value, cur: &Value) -> Vec<String> {
     out
 }
 
-/// The stages' share of a pass: the sum of the stage times against the pass total, as a fraction
-/// of the total that no stage accounts for (it can be negative if the timers overlap). Printed,
-/// never spread over the stages.
 pub fn unattributed(stage_secs: &[f64], total_secs: f64) -> f64 {
     (total_secs - stage_secs.iter().sum::<f64>()) / total_secs
 }
 
-/// How `cur` compares with the baseline row `base` for a generation cell: more than 10% growth in
-/// wall time or more than 5% growth in artifact bytes, or an artifact more than 2 percentage
-/// points larger against its source drawing, is a regression. An unstable wall time never gates;
-/// the byte figures are deterministic and always do.
 pub fn generation_regressions(base: &Value, cur: &Value) -> Vec<String> {
     let mut out = Vec::new();
     let unstable = |r: &Value| r["unstable"].as_bool().unwrap_or(false);
@@ -881,8 +793,6 @@ pub fn generation_regressions(base: &Value, cur: &Value) -> Vec<String> {
     out
 }
 
-/// More than 10% growth in process peak RSS or in wall time against the baseline at an unchanged
-/// fixture, even below the ceiling. An unstable row on either side never gates the wall time.
 pub fn memory_regressions(base: &Value, cur: &Value) -> Vec<String> {
     let mut out = Vec::new();
     let (b, c) = (
@@ -911,4 +821,111 @@ pub fn memory_regressions(base: &Value, cur: &Value) -> Vec<String> {
         ));
     }
     out
+}
+
+pub fn archive_json_rows(driver: &str, rows: &[Value]) -> Option<PathBuf> {
+    let (time, peak, bytes, count) = (
+        [
+            "wall_secs",
+            "plain_wall_secs",
+            "indexed_wall_secs",
+            "tier0_wall_secs",
+            "pass_secs",
+            "ns_per_entity",
+            "entities_per_s",
+        ],
+        [
+            "tracked_peak",
+            "peak_rss_bytes",
+            "open_only_held",
+            "open_only_tracked_peak",
+        ],
+        ["artifact_bytes", "allocated_bytes", "bytes_spilled"],
+        [
+            "entities",
+            "leaves",
+            "kept",
+            "promoted",
+            "block_frames",
+            "spill_count",
+            "peak_queue_depth",
+        ],
+    );
+    let identity = [
+        "bench",
+        "cell",
+        "strategy",
+        "scale",
+        "capacity",
+        "class",
+        "mix",
+        "spill_budget",
+    ];
+    let mut out = Vec::new();
+    for row in rows.iter().filter(|r| r.get("status").is_none()) {
+        let cell = Value::Object(
+            identity
+                .iter()
+                .filter_map(|k| {
+                    Some((k.to_string(), row.get(*k).filter(|v| !v.is_null())?.clone()))
+                })
+                .collect(),
+        );
+        for key in time {
+            let Some(stat) = row.get(key).filter(|s| s["median"].is_number()) else {
+                continue;
+            };
+            let samples: Vec<f64> = ["min", "median", "max"]
+                .iter()
+                .filter_map(|k| stat[*k].as_f64())
+                .collect();
+            let unit = match key {
+                "ns_per_entity" => "ns/entity",
+                "entities_per_s" => "entities/s",
+                _ => "s",
+            };
+            out.push(bench_run::sampled_row(
+                key,
+                "time",
+                unit,
+                &samples,
+                cell.clone(),
+            ));
+        }
+        for (keys, kind, unit) in [
+            (&peak[..], "peak", "bytes"),
+            (&bytes[..], "bytes", "bytes"),
+            (&count[..], "count", "count"),
+        ] {
+            for key in keys {
+                if let Some(value) = row.get(*key).and_then(Value::as_f64) {
+                    out.push(bench_run::row(key, kind, unit, value, cell.clone()));
+                }
+            }
+        }
+    }
+    archive_rows(driver, 1, 3, out)
+}
+
+pub fn archive_rows(driver: &str, warmups: u32, runs: u32, rows: Vec<Value>) -> Option<PathBuf> {
+    let fixtures = cells(&manifest())
+        .into_iter()
+        .filter_map(|(name, cell)| {
+            let sha = cell["sha256"].as_str()?.to_string();
+            Some((
+                format!("libviprs.pvec-convert/{name}"),
+                format!("sha256:{sha}"),
+            ))
+        })
+        .collect();
+    bench_run::Run::begin(
+        "libviprs.pvec-convert",
+        "pvec-bench",
+        driver,
+        fixtures,
+        warmups,
+        runs,
+    )
+    .write(rows)
+    .expect("the bench-run document is written")
 }

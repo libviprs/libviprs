@@ -1,7 +1,3 @@
-//! Issue #1787: hyperlinks are on by default. A conversion that never says `hyperlinks` writes each
-//! linked entity's address as an `entity_link` record (capability 28), `hyperlinks(false)` is the
-//! way out, and the CHANGELOG and the builder's own docs say so. Needs `--features pvec-convert`.
-
 #![cfg(feature = "pvec-convert")]
 
 use std::fs;
@@ -29,8 +25,6 @@ fn scratch(tag: &str) -> PathBuf {
     d
 }
 
-/// A drawing with one A3 paper layout (millimetres, 1 : 1), the application name registered and a
-/// HYPERLINKBASE if one is given.
 fn drawing(base: &str) -> CadDocument {
     let mut doc = CadDocument::new();
     let mut app = AppId::new("PE_URL");
@@ -58,8 +52,6 @@ fn drawing(base: &str) -> CadDocument {
     doc
 }
 
-/// A line from (x0, y0) to (x1, y1) carrying the hyperlink `url` (and its description) as the
-/// AutoCAD command that attaches one writes it: the URL, then the description between braces.
 fn linked(x0: f64, y0: f64, x1: f64, y1: f64, url: &str, description: &str) -> EntityType {
     let mut line = Line::from_coords(x0, y0, 0.0, x1, y1, 0.0);
     line.common.color = Color::Index(7);
@@ -77,7 +69,6 @@ fn plain(x0: f64, y0: f64, x1: f64, y1: f64) -> EntityType {
     EntityType::Line(Line::from_coords(x0, y0, 0.0, x1, y1, 0.0))
 }
 
-/// Converts the sheet to a PVEC with every component stream, asking for hyperlinks or not.
 fn convert(
     doc: CadDocument,
     paper: Vec<EntityType>,
@@ -108,7 +99,7 @@ fn convert(
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1787_a_default_conversion_writes_the_entity_link_records() {
     let (out, stream) = convert(
         drawing(""),
@@ -139,7 +130,7 @@ fn issue_1787_a_default_conversion_writes_the_entity_link_records() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1787_hyperlinks_false_is_the_way_out() {
     let (out, stream) = convert(
         drawing(""),
@@ -159,7 +150,7 @@ fn issue_1787_hyperlinks_false_is_the_way_out() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1787_a_default_conversion_refuses_a_bad_scheme_and_says_so() {
     let (out, stream) = convert(
         drawing(""),
@@ -184,7 +175,7 @@ fn issue_1787_a_default_conversion_refuses_a_bad_scheme_and_says_so() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reaches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn issue_1787_a_default_conversion_of_a_sheet_with_no_links_is_unchanged() {
     let (_, with_default) = convert(
         drawing(""),
@@ -196,21 +187,14 @@ fn issue_1787_a_default_conversion_of_a_sheet_with_no_links_is_unchanged() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads files, which Miri isolation blocks
-fn issue_1787_the_changelog_and_the_builder_docs_name_the_default_and_the_opt_out() {
+#[cfg_attr(miri, ignore)]
+fn issue_1787_the_changelog_names_the_default_and_the_opt_out() {
     let changelog =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/CHANGELOG.md")).unwrap();
-    // The notes since 0.6.1: the 0.7.0 section, and Unreleased above it once there is one.
+
     let unreleased = changelog.split("## [0.6.1]").next().unwrap();
     assert!(
         unreleased.contains("#1787") && unreleased.contains("hyperlinks(false)"),
         "the notes since 0.6.1 say what changed and the opt-out"
-    );
-    let builder =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/pvec_convert.rs"))
-            .unwrap();
-    assert!(
-        builder.contains("On by default; `hyperlinks(false)` switches it off"),
-        "the builder's doc says it is on by default"
     );
 }

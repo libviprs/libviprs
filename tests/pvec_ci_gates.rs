@@ -1,15 +1,5 @@
-//! N2.8 (#1060): the four PVec CI gates are four separate jobs of `.github/workflows/ci.yml`, so
-//! the local gate (`tools/local-ci.py`) runs them by name and a failure says which one it was.
-//!
-//! This file holds the shape of that: each gate is its own job with its own name, runs only its own
-//! suites, publishes its own artifact, and the baselines two of them compare against are checked
-//! in. A suite listed under two gates, or a gate that quietly stopped running one of its suites,
-//! fails here.
-
 const CI_YML: &str = include_str!("../.github/workflows/ci.yml");
 
-/// One gate: its job key, its display name, the test targets it runs and where its artifacts go.
-/// The four fields vary together per gate.
 struct Gate {
     job: &'static str,
     name: &'static str,
@@ -49,7 +39,6 @@ const GATES: &[Gate] = &[
     },
 ];
 
-/// The text of one job: from its key at two spaces to the next key at two spaces.
 fn job_block(job: &str) -> &str {
     let head = format!("\n  {job}:\n");
     let from = CI_YML
@@ -57,7 +46,6 @@ fn job_block(job: &str) -> &str {
         .unwrap_or_else(|| panic!("ci.yml has no job `{job}`"))
         + head.len();
     let rest = &CI_YML[from..];
-    // The next job key: a line indented by exactly two spaces that is not a comment.
     let end = rest
         .match_indices("\n  ")
         .find(|(at, _)| {
@@ -76,7 +64,7 @@ fn n2_8_1060_there_are_four_gates_and_each_is_its_own_named_job() {
     for g in GATES {
         let block = job_block(g.job);
         assert!(
-            block.contains(&format!("    name: {}\n", g.name)),
+            block.contains(&format!("    name: \"{}\"\n", g.name)),
             "{}: the job must be named `{}`",
             g.job,
             g.name
@@ -109,8 +97,6 @@ fn n2_8_1060_each_gate_runs_its_own_suites_and_no_other_gates() {
             }
         }
     }
-    // A suite is listed under one gate only, except the end-to-end path, which the determinism
-    // gate runs filtered to its byte comparison.
     let mut seen = std::collections::BTreeMap::new();
     for g in GATES {
         for s in g.suites {
@@ -172,7 +158,7 @@ fn n2_8_1060_no_gate_starts_a_container_or_needs_a_converter() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads the test sources from disk
+#[cfg_attr(miri, ignore)]
 fn n2_8_1060_only_the_fidelity_gate_reads_the_fixture_expectations() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let read = |s: &str| std::fs::read_to_string(root.join(format!("{s}.rs"))).unwrap();
@@ -182,8 +168,6 @@ fn n2_8_1060_only_the_fidelity_gate_reads_the_fixture_expectations() {
     ];
     for g in GATES.iter().filter(|g| g.out != "fidelity") {
         for s in g.suites {
-            // The end-to-end path compares with the expectations in tests the determinism gate
-            // filters out, so it is the one suite exempt here.
             if *s == "pvec_end_to_end" {
                 continue;
             }
@@ -200,7 +184,7 @@ fn n2_8_1060_only_the_fidelity_gate_reads_the_fixture_expectations() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads the baselines from disk
+#[cfg_attr(miri, ignore)]
 fn n2_8_1060_the_baselines_are_checked_in_sorted_with_one_line_per_accepted_fixture() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let index: serde_json::Value =
@@ -213,7 +197,6 @@ fn n2_8_1060_the_baselines_are_checked_in_sorted_with_one_line_per_accepted_fixt
         .map(|f| f["id"].as_str().unwrap().to_owned())
         .collect();
     assert!(want.len() >= 30, "the corpus slice is not empty");
-    // The DXF twins of #1561 have a row each too, named by their file.
     want.extend(
         std::fs::read_dir(dir.join("pvec-dxf"))
             .unwrap()
@@ -231,7 +214,6 @@ fn n2_8_1060_the_baselines_are_checked_in_sorted_with_one_line_per_accepted_fixt
             "{name}: one sorted line per non-quarantined fixture"
         );
     }
-    // An architecture override holds only rows of fixtures the base has, each one different.
     for entry in std::fs::read_dir(dir.join("pvec-gate")).unwrap().flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();
         let parts: Vec<&str> = file.trim_end_matches(".baseline").split('.').collect();
