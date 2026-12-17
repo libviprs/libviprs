@@ -2165,7 +2165,7 @@ annotated   fs-detected  tests/pvec_1844_left_out.rs::i1844_text_in_a_type3_font
 annotated   fs-detected  tests/pvec_1844_left_out.rs::i1844_text_shown_with_no_font_selected_is_left_out_with_its_note
 annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_matches_vips_oracle_on_impulse_masks
 annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_matches_vips_oracle_on_boxsum
-annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_equals_integer_path_on_every_kernel_and_image
+annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_digest_is_pinned_on_every_kernel_and_image
 annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_falls_back_when_the_sum_could_overflow_i32
 annotated   fs-detected  tests/convolution_1857_fixed_u8.rs::issue_1857_fixed_u8_keeps_the_integer_path_for_other_formats
 annotated   fs-detected  tests/pvec_1844_sh_paint.rs::issue_1844_an_sh_paint_fills_its_clip_with_bands
