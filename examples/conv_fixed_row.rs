@@ -26,7 +26,7 @@ fn median(samples: &[f64]) -> f64 {
 
 pub fn write_document(
     image: &Raster,
-    results: &[(String, Vec<f64>, Vec<f64>)],
+    results: &[(String, Vec<f64>)],
 ) -> Option<std::path::PathBuf> {
     let digest = format!("sha256:{}", bench_run::hex(&Sha256::digest(image.data())));
     let id = format!(
@@ -36,22 +36,16 @@ pub fn write_document(
     );
     let fixtures = vec![(id, digest)];
     let mut rows = Vec::new();
-    for (kernel, integer, fixed) in results {
+    for (kernel, samples) in results {
         let cell = json!({
             "kernel": kernel,
             "width": image.width(),
             "height": image.height(),
             "format": "Rgb8",
         });
-        for (metric, samples) in [("integer_ms", integer), ("fixed_ms", fixed)] {
-            rows.push(bench_run::sampled_row(
-                metric,
-                "time",
-                "ms",
-                samples,
-                cell.clone(),
-            ));
-        }
+        rows.push(bench_run::sampled_row(
+            "conv_ms", "time", "ms", samples, cell,
+        ));
     }
     bench_run::Run::begin(
         "libviprs.conv-fixed",
@@ -89,15 +83,9 @@ fn main() {
             },
         ),
     ] {
-        let integer = samples_ms(|| image.conv(&kernel, Precision::Integer));
-        let fixed = samples_ms(|| image.try_conv_u8_fixed(&kernel).unwrap());
-        println!(
-            "{name} integer_ms={:.1} fixed_ms={:.1} ratio={:.2}",
-            median(&integer),
-            median(&fixed),
-            median(&integer) / median(&fixed)
-        );
-        results.push((name.to_string(), integer, fixed));
+        let samples = samples_ms(|| image.conv(&kernel, Precision::Integer));
+        println!("{name} conv_ms={:.1}", median(&samples));
+        results.push((name.to_string(), samples));
     }
     write_document(&image, &results);
 }

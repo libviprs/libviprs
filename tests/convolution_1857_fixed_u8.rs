@@ -96,7 +96,9 @@ fn issue_1857_fixed_u8_matches_vips_oracle_on_impulse_masks() {
 #[cfg_attr(miri, ignore)]
 fn issue_1857_fixed_u8_matches_vips_oracle_on_boxsum() {
     let image = read_netpbm(&capture_dir().join("fixtures/boxsum1147.pgm"));
-    let out = image.try_conv(&read_mat("blur.mat"), Precision::Integer).unwrap();
+    let out = image
+        .try_conv(&read_mat("blur.mat"), Precision::Integer)
+        .unwrap();
     assert_eq!(sha(&out), oracle_sha("discrim_boxsum1147_blur_integer"));
 }
 

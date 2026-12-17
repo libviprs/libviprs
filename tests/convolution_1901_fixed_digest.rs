@@ -168,7 +168,11 @@ fn issue_1901_fixed_u8_digest_equals_integer_path_over_the_wide_matrix() {
             let mut hasher = Sha256::new();
             for (image_name, image) in &images {
                 let out = image.try_conv(kernel, Precision::Integer).unwrap();
-                assert_eq!(out.format(), image.format(), "{kernel_name} on {image_name}");
+                assert_eq!(
+                    out.format(),
+                    image.format(),
+                    "{kernel_name} on {image_name}"
+                );
                 hasher.update(out.data());
                 hasher.update([out.xoffset() as u8, out.yoffset() as u8]);
             }

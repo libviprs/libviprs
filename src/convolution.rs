@@ -1934,6 +1934,9 @@ impl Raster {
         precision: Precision,
     ) -> Result<Raster, ConvolutionError> {
         let dense = DenseKernel::new(kernel)?;
+        if matches!(precision, Precision::Integer) && is_uchar(self.format()) {
+            return fixed::conv_u8_fixed(self, &dense);
+        }
         conv_raster(self, &dense, precision)
     }
 
