@@ -48,9 +48,15 @@ fn issue_1819_acadrust_comes_from_crates_io_and_not_from_a_git_source() {
     );
     assert!(t.get("rev").is_none(), "acadrust still has a rev: {d}");
     assert!(t.get("branch").is_none(), "acadrust has a branch: {d}");
-    assert!(
-        t.get("version").and_then(Value::as_str).is_some(),
-        "acadrust has no registry version: {d}"
+    assert_eq!(
+        t.get("package").and_then(Value::as_str),
+        Some("libviprs-acadrust"),
+        "acadrust is not taken from our own crate name: {d}"
+    );
+    assert_eq!(
+        t.get("version").and_then(Value::as_str),
+        Some("=0.1.0"),
+        "acadrust is not pinned to the published libviprs-acadrust 0.1.0: {d}"
     );
 }
 
