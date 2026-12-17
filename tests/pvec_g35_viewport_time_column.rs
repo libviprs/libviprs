@@ -290,7 +290,6 @@ fn issue_1914_a_line_only_drawing_is_priced_at_the_line_transform_not_the_curve_
         + r.transforms as f64 * line_transform(&rows);
     let ratio = like / flat_ns;
     assert!((1.20..1.28).contains(&ratio), "{ratio}");
-    assert!(ratio > 1.0);
 }
 
 #[test]
