@@ -24,6 +24,7 @@ unsafe impl GlobalAlloc for Peak {
 static ALLOCATOR: Peak = Peak;
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1901_integer_conv_on_u8_scratch_is_the_fixed_path_row_slots() {
     let (w, h) = (4096u32, 64u32);
     let data: Vec<u8> = (0..w * h).map(|i| (i % 251) as u8).collect();

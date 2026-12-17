@@ -142,23 +142,22 @@ fn images() -> Vec<(String, Raster)> {
     all
 }
 
-const PINNED_KERNEL_DIGESTS: [&str; 11] = [
-    "bb4b8d9cc03cf25a6d90c7107df2adb0cd52072d4d1e7826e886da80c36914b2",
-    "d2ca795375f30840976278a9e43500ebee1b9f6a35582f1369698db76010c8d4",
-    "bedca412d5b70b44fdbd73fb33aa23d1ff2a9dc3b822d615e3fa11dab7e72955",
-    "a3e2876f2e86822a00aed02e7c2d821845420890d3be804b259b69c3d95dc3bb",
-    "d2ca795375f30840976278a9e43500ebee1b9f6a35582f1369698db76010c8d4",
-    "bf97c25216d0e5b056e9651bd8028274a14b85100f2ac2ab2f2c59b7f7ff78f4",
-    "d75e2d2fcdc83208876d704c8aaec81764aa0d8a391ef723ae18a1cf1ff1898b",
-    "c6ea32c57ba2f666b145c0b80c0e4d3d787c98b59648a6c6b1a783bc89d04ddc",
-    "4b8864b76e8529b74f44eda4b60b3674355fcc54ee629a9bce63e39387fc9272",
-    "71b536fbee30aaa4275165bfc388d4a4f23a5e5ed05d199c8ee876221f94d6f8",
-    "4f475eb4411e9f5135f4600154c3c059d606479a80aa6aa25f26a0f27a3a44bb",
-];
-
 #[test]
 #[cfg_attr(miri, ignore)]
-fn issue_1901_fixed_u8_digest_equals_integer_path_over_the_wide_matrix() {
+fn issue_1901_fixed_u8_digest_is_pinned_over_the_wide_matrix() {
+    const PINNED_KERNEL_DIGESTS: [&str; 11] = [
+        "bb4b8d9cc03cf25a6d90c7107df2adb0cd52072d4d1e7826e886da80c36914b2",
+        "d2ca795375f30840976278a9e43500ebee1b9f6a35582f1369698db76010c8d4",
+        "bedca412d5b70b44fdbd73fb33aa23d1ff2a9dc3b822d615e3fa11dab7e72955",
+        "a3e2876f2e86822a00aed02e7c2d821845420890d3be804b259b69c3d95dc3bb",
+        "d2ca795375f30840976278a9e43500ebee1b9f6a35582f1369698db76010c8d4",
+        "bf97c25216d0e5b056e9651bd8028274a14b85100f2ac2ab2f2c59b7f7ff78f4",
+        "d75e2d2fcdc83208876d704c8aaec81764aa0d8a391ef723ae18a1cf1ff1898b",
+        "c6ea32c57ba2f666b145c0b80c0e4d3d787c98b59648a6c6b1a783bc89d04ddc",
+        "4b8864b76e8529b74f44eda4b60b3674355fcc54ee629a9bce63e39387fc9272",
+        "71b536fbee30aaa4275165bfc388d4a4f23a5e5ed05d199c8ee876221f94d6f8",
+        "4f475eb4411e9f5135f4600154c3c059d606479a80aa6aa25f26a0f27a3a44bb",
+    ];
     let images = images();
     let all = kernels();
     assert_eq!(all.len(), PINNED_KERNEL_DIGESTS.len());

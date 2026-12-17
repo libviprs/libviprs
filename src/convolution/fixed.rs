@@ -1,8 +1,8 @@
 use super::{
     ConvolutionError, DenseKernel, Precision, compact_taps, conv_raster, intize, mask_origin,
-    rasters_from,
+    plane, rasters_from,
 };
-use crate::raster::{Raster, alloc_op_output};
+use crate::raster::{Raster, alloc_op_output, try_plane_len_filled};
 
 pub(super) fn conv_u8_fixed(
     image: &Raster,
@@ -52,7 +52,13 @@ pub(super) fn conv_u8_fixed(
 
     let pad = ax * channels;
     let padded_len = stride + 2 * pad + TILE;
-    let mut slots = vec![vec![0u8; padded_len]; dense.h];
+    let mut slots = try_plane_len_filled(
+        plane::ROW_WINDOW,
+        image.width(),
+        image.height(),
+        dense.h * padded_len,
+        0u8,
+    )?;
     let mut slot_source = vec![usize::MAX; dense.h];
     let mut plan: Vec<(usize, usize, i32)> = Vec::with_capacity(taps.len());
 
@@ -67,7 +73,7 @@ pub(super) fn conv_u8_fixed(
             if slot_source[slot] != source {
                 slot_source[slot] = source;
                 let line = &data[source * stride..(source + 1) * stride];
-                let buffer = &mut slots[slot];
+                let buffer = &mut slots[slot * padded_len..(slot + 1) * padded_len];
                 for cell in buffer[..pad].chunks_exact_mut(channels) {
                     cell.copy_from_slice(&line[..channels]);
                 }
@@ -85,7 +91,8 @@ pub(super) fn conv_u8_fixed(
             let mut acc = [0i32; TILE];
             for &(slot, shift_x, c) in &plan {
                 let begin = shift_x + start;
-                let src: &[u8; TILE] = slots[slot][begin..begin + TILE].try_into().unwrap();
+                let at = slot * padded_len + begin;
+                let src: &[u8; TILE] = slots[at..at + TILE].try_into().unwrap();
                 for (a, &s) in acc.iter_mut().zip(src) {
                     *a += c * i32::from(s);
                 }

@@ -2207,4 +2207,5 @@ annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_the_b
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_the_fixture_names_every_op_with_a_positive_cost
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_the_quadrants_flat_time_adds_up_to_the_whole_window
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_the_whole_window_is_priced_from_the_cost_rows_by_hand
-annotated   not-detected tests/convolution_1901_fixed_digest.rs::issue_1901_fixed_u8_digest_equals_integer_path_over_the_wide_matrix
+annotated   not-detected tests/convolution_1901_fixed_digest.rs::issue_1901_fixed_u8_digest_is_pinned_over_the_wide_matrix
+annotated   not-detected tests/convolution_1901_routed_peak.rs::issue_1901_integer_conv_on_u8_scratch_is_the_fixed_path_row_slots
