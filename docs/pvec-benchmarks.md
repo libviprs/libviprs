@@ -552,9 +552,9 @@ The two real drawings in the repository with block reuse (`tests/fixtures/cad`, 
 
 Reading it. The answer depends on the pricing and on the drawing, so I am not calling it. On the real drawings the instanced form is bigger under both pricings (flat-over-instanced 0.10 and 0.79): a placement at 48 bytes is dearer than a flattened leaf at about 1.5 to 1.7 bytes, and these drawings have as many placements as they have leaves to save. On the synthetic `block_heavy` cell the favourable pricing makes the instanced form 10.9 times smaller, over ADR 0017's 3x line, but that cell is deep, regular nesting generated to stress the flattener, and the flattened form of it is already tiny (38,056 bytes), so the saving is 34,565 bytes. Rate assumptions matter here: the 48 bytes is the figure from the issue, not a measured one, because there is no instanced writer to measure, and a compressed matrix would be smaller. By the rule, a real drawing over 3x or a viewport win reopens the ADR, and neither is shown: no real drawing is over 3x, and the viewport model below shows no win on bytes read. So the model supports the amendment side, with the synthetic cell recorded as the case that goes the other way. The amendment itself belongs in libviprs/pvec and is not written here.
 
-### Viewport model (counts, no timing)
+### Viewport model (counts and time)
 
-A viewport reads, for the flattened form, the leaves whose world position falls inside the window. The instanced form reads the placements of the instances those leaves belong to, every prototype leaf those placements name (the dependency reads, which can sit anywhere in the file), and evaluates one affine per touched leaf. The model counts these and prices none of it in time: the per-transform cost is libviprs/pvec#334's, so the time column is the count multiplied by that figure once it is published. The window is placed by each leaf's first point mapped through its composed matrix, and the script is mine (whole extent, four quadrants, a centre window of a quarter of the area), not the recorded one. `block_heavy`, 22,440 leaves:
+A viewport reads, for the flattened form, the leaves whose world position falls inside the window. The instanced form reads the placements of the instances those leaves belong to, every prototype leaf those placements name (the dependency reads, which can sit anywhere in the file), and evaluates one affine per touched leaf. The counts come first and are exact. The time column prices them with four per-read costs taken from the quiet geometry rows of libviprs/pvec#512 (G3.1), run id `20261216T161042Z-b3f8a970d5d6e9d30707c99df0dbdaea27a6c705-db959c6e` (linux-aarch64, MERCURY, pin b3f8a970d5d6, lock 03ab2464c605959b), committed here as `tests/fixtures/g35_quiet_geometry_rows.csv`. The window is placed by each leaf's first point mapped through its composed matrix, and the script is mine (whole extent, four quadrants, a centre window of a quarter of the area), not the recorded one. Counts, `block_heavy`, 22,440 leaves:
 
 | window | flat leaves | placements | prototype leaves | transforms |
 |---|---|---|---|---|
@@ -567,9 +567,35 @@ A viewport reads, for the flattened form, the leaves whose world position falls 
 
 Reading it. Every window reads all 16 prototype leaves, and the instanced form reads about half as many placements as the flattened form reads leaves, at 48 bytes against 1.73, and adds a transform for every leaf the flattened form reads for free. On bytes read, the instanced form has no win in any window of this cell. Whether it has one on time depends on the per-transform cost and is not decided here.
 
-Not done. The time column of the viewport table waits for libviprs/pvec#334's geometry rows and the recorded viewport script. The `repeated-blocks-1e5` entry lives in libviprs/pvec as entities, not as a drawing, so it cannot go through the flattener here; the real-drawing rows above are the two repository fixtures.
+The four costs, in ns (`tests/fixtures/g35_viewport_cost_rows.json` is what `tests/pvec_g16_viewport_time_model.rs` reads):
 
-Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_e33b_instance_model -- --ignored --nocapture table`.
+| cost | ns | taken from |
+|---|---|---|
+| `flat_leaf_read` | 5.46 | `point_at_ns` of a line at identity |
+| `placement_read` | 3.41 | `prototype_point_at_ns` (29.09) minus the reference cubic alone (25.67): what going through a prototype adds |
+| `prototype_leaf_read` | 29.09 | `prototype_point_at_ns` of the P1.3 prototype on the bspline3 curve |
+| `transform` | 24.69 | mean over the ten curves of the `bounds_ns` rise from identity to `rotation-scale` (the dearest transform), clamped at zero |
+
+Assumptions. There is still no instanced writer or reader, so these are proxies from rows that were measured, not a measured instanced read. A placement read is priced as the indirection a prototype adds to one evaluation, not as decoding 48 bytes. A flat leaf is priced as a line, which is what the block_heavy generator draws and the cheapest curve, so it is the favourable case for the flattened form on the other two drawings. The leaves are drawn the same way by both forms, so tessellation is left out of both columns. Priced at the dearest curve (bezier, 71.9 ns) instead of the mean, the whole window of `block_heavy` would take about 1,650 us instanced instead of 592.8, which only widens the gap.
+
+Time, in us (the counts in the first four columns):
+
+| window | flat leaves | placements | prototype leaves | transforms | flat us | instanced us | instanced over flat |
+|---|---|---|---|---|---|---|---|
+| whole | 22440 | 11220 | 16 | 22440 | 122.6 | 592.8 | 4.84 |
+| lower left | 6724 | 3386 | 16 | 6724 | 36.7 | 178.0 | 4.85 |
+| lower right | 5545 | 2791 | 16 | 5545 | 30.3 | 146.9 | 4.85 |
+| upper left | 5369 | 2708 | 16 | 5369 | 29.3 | 142.3 | 4.85 |
+| upper right | 4802 | 2419 | 16 | 4802 | 26.2 | 127.3 | 4.85 |
+| centre | 7541 | 3826 | 16 | 7541 | 41.2 | 199.7 | 4.85 |
+| g13_many_inserts, whole | 30000 | 10000 | 3 | 30000 | 163.8 | 775.0 | 4.73 |
+| sample_AC1018, whole | 318 | 28 | 304 | 318 | 1.7 | 16.8 | 9.67 |
+
+Reading it. The instanced form is slower in every window, by 4.7 to 4.9 times on `block_heavy` and on `g13_many_inserts`, and by 9.7 times on `sample_AC1018`, where the drawing is only 318 leaves and the 304 prototype reads outweigh them. The transform is 24.69 of the 26.4 ns an instanced leaf costs over the whole window of `block_heavy`, so it is what decides the order, and the order does not change if it is priced at the mean or the dearest. `sample_AC1018` shows 28 placements where the byte table shows 27 instances: the count here is distinct block paths, not insert entities. On bytes the instanced form had no win in any window of this cell, and on time it has none either. This re-reads ADR 0017 with the time column in: the second amendment stands (under 3x on stored bytes for every measured real drawing, no viewport win), and nothing reopens it. The re-check of its figures against these rows is in libviprs/pvec (#1914 links it).
+
+Not in this table. The recorded viewport script is still mine, and the `repeated-blocks-1e5` entry lives in libviprs/pvec as entities, not as a drawing, so it cannot go through the flattener here. What a conversion writes is unchanged.
+
+Reproduce: `cargo test --features 'pvec-convert dwg-acadrust' --test pvec_g35_viewport_time_column -- --ignored --nocapture table`.
 
 ### Fixed-point u8 convolution row (#1913)
 
