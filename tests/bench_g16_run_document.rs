@@ -415,8 +415,8 @@ fn the_conv_fixed_row_example_writes_a_document_for_its_two_kernels() {
         libviprs::Raster::new(4, 4, libviprs::PixelFormat::Rgb8, vec![7u8; 48]).expect("raster");
     let nine: Vec<f64> = (1..=9).map(f64::from).collect();
     let results = vec![
-        ("gauss_s1.4".to_string(), nine.clone(), nine.clone()),
-        ("box5".to_string(), nine.clone(), nine),
+        ("gauss_s1.4".to_string(), nine.clone()),
+        ("box5".to_string(), nine),
     ];
     let written = with_bench_env(Some(&dir), || {
         conv_fixed_row::write_document(&image, &results)
@@ -430,14 +430,12 @@ fn the_conv_fixed_row_example_writes_a_document_for_its_two_kernels() {
     assert_eq!(doc["protocol"]["runs"], 9);
     let rows = doc["rows"].as_array().expect("rows");
     for kernel in ["gauss_s1.4", "box5"] {
-        for metric in ["integer_ms", "fixed_ms"] {
-            let row = rows
-                .iter()
-                .find(|r| r["metric"] == metric && r["cell"]["kernel"] == kernel)
-                .unwrap_or_else(|| panic!("{kernel} {metric} missing"));
-            assert_eq!(row["value"], 5.0);
-            assert_eq!(row["samples"].as_array().expect("samples").len(), 9);
-        }
+        let row = rows
+            .iter()
+            .find(|r| r["metric"] == "conv_ms" && r["cell"]["kernel"] == kernel)
+            .unwrap_or_else(|| panic!("{kernel} conv_ms missing"));
+        assert_eq!(row["value"], 5.0);
+        assert_eq!(row["samples"].as_array().expect("samples").len(), 9);
     }
     assert_eq!(doc["fixtures"].as_array().expect("fixtures").len(), 1);
     assert_eq!(doc["fixtures"][0]["id"], "libviprs.conv-fixed/rgb8-4x4-lcg");

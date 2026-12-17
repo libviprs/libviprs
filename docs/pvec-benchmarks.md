@@ -580,6 +580,8 @@ The timed part of #1901: `Raster::conv` with `Precision::Integer` against `Raste
 | gauss_s1.4 | 1177.3 | 1121.5 | 1.05 |
 | box5 | 710.2 | 651.8 | 1.09 |
 
+The row above compares the two paths as they stood in #1913. #1901 routed `Raster::conv` with `Precision::Integer` on u8 through the fixed path and removed `try_conv_u8_fixed`, so `examples/conv_fixed_row.rs` now times `conv` alone (`conv_ms`) and the archived run keeps the comparison.
+
 A ratio above 1.00 means the fixed path is faster. It is faster on both kernels, by 5% on gauss_s1.4 and 9% on box5. The row from 8a166c6b had the fixed path about 1.5x slower, so the rewrite turned that over. The second run agreed with the first to under 0.3% on every cell (gauss_s1.4 1179.8 and 1123.9 ms, box5 710.1 and 653.4 ms, run id `20261217T042839Z-6948dc121805de1bf8e8efc7d716c42d7ef1a2e9-423a77d6`).
 
 - Host: `MERCURY aarch64`
