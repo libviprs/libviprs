@@ -61,9 +61,9 @@ fn allocated(path: &Path) -> u64 {
     std::fs::metadata(path).unwrap().blocks() * 512
 }
 
-fn rep_archives(cell: &Cell) -> Vec<(String, u64, u64)> {
+fn archive_bytes_are_identical_across_reps(cell: &Cell) {
     let dir = tempfile::tempdir().unwrap();
-    (0..REPS)
+    let reps: Vec<(String, u64)> = (0..REPS)
         .map(|rep| {
             let out = dir.path().join(format!("rep-{rep}.pmtiles"));
             write_cell(cell, &out);
@@ -71,17 +71,9 @@ fn rep_archives(cell: &Cell) -> Vec<(String, u64, u64)> {
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect::<String>();
-            (
-                digest,
-                std::fs::metadata(&out).unwrap().len(),
-                allocated(&out),
-            )
+            (digest, std::fs::metadata(&out).unwrap().len())
         })
-        .collect()
-}
-
-fn archive_bytes_are_identical_across_reps(cell: &Cell) {
-    let reps = rep_archives(cell);
+        .collect();
     assert!(
         reps.windows(2).all(|w| w[0].0 == w[1].0),
         "{}: the archive bytes differ between reps",
@@ -186,5 +178,3 @@ fn issue_1944_4096x6256_at_46_allocation_of_a_finished_file_is_stable() {
 fn issue_1944_8192x8192_at_64_allocation_of_a_finished_file_is_stable() {
     allocation_is_deterministic_for_one_file(&CELLS[2]);
 }
-
-[exited with code 0]
