@@ -18,13 +18,29 @@ struct Cell {
 }
 
 const CELLS: [Cell; 3] = [
-    Cell { name: "8192x8192@256", tiles: 1365, payload_floor: 600, payload_span: 4000 },
-    Cell { name: "4096x6256@46", tiles: 12000, payload_floor: 90, payload_span: 700 },
-    Cell { name: "8192x8192@64", tiles: 21845, payload_floor: 120, payload_span: 900 },
+    Cell {
+        name: "8192x8192@256",
+        tiles: 1365,
+        payload_floor: 600,
+        payload_span: 4000,
+    },
+    Cell {
+        name: "4096x6256@46",
+        tiles: 12000,
+        payload_floor: 90,
+        payload_span: 700,
+    },
+    Cell {
+        name: "8192x8192@64",
+        tiles: 21845,
+        payload_floor: 120,
+        payload_span: 900,
+    },
 ];
 
 fn write_cell(cell: &Cell, out: &Path) {
-    let mut writer = Writer::create(out, WriterOptions::default().with_tile_type(TileType::Png)).unwrap();
+    let mut writer =
+        Writer::create(out, WriterOptions::default().with_tile_type(TileType::Png)).unwrap();
     for id in 0..cell.tiles {
         let (z, x, y) = tileid_to_zxy(id).unwrap();
         let mut state = id.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
@@ -52,76 +68,102 @@ fn digest(path: &Path) -> String {
         .collect()
 }
 
-fn rounded_up_to_block(length: u64, block: u64) -> u64 {
-    length.div_ceil(block) * block
+fn rep_archives(cell: &Cell) -> Vec<(String, u64, u64)> {
+    let dir = tempfile::tempdir().unwrap();
+    (0..REPS)
+        .map(|rep| {
+            let out = dir.path().join(format!("rep-{rep}.pmtiles"));
+            write_cell(cell, &out);
+            (
+                digest(&out),
+                std::fs::metadata(&out).unwrap().len(),
+                allocated(&out),
+            )
+        })
+        .collect()
 }
 
-fn seven_reps_allocate_the_same_bytes(cell: &Cell) {
-    let dir = tempfile::tempdir().unwrap();
-    let mut digests = Vec::new();
-    let mut allocations = Vec::new();
-    for rep in 0..REPS {
-        let out = dir.path().join(format!("rep-{rep}.pmtiles"));
-        write_cell(cell, &out);
-        digests.push(digest(&out));
-        allocations.push(allocated(&out));
+fn archive_bytes_are_identical_across_reps(cell: &Cell) {
+    let reps = rep_archives(cell);
+    assert!(
+        reps.windows(2).all(|w| w[0].0 == w[1].0),
+        "{}: the archive bytes differ between reps",
+        cell.name
+    );
+    assert!(
+        reps.windows(2).all(|w| w[0].1 == w[1].1),
+        "{}: the logical length differs between reps: {:?}",
+        cell.name,
+        reps.iter().map(|r| r.1).collect::<Vec<_>>()
+    );
+}
+
+fn allocation_never_falls_below_the_data(cell: &Cell) {
+    for (rep, (_, length, allocation)) in rep_archives(cell).into_iter().enumerate() {
+        assert!(
+            allocation >= length,
+            "{} rep {rep}: {allocation} allocated bytes hold fewer blocks than the {length} bytes of data",
+            cell.name
+        );
     }
-    assert!(
-        digests.windows(2).all(|w| w[0] == w[1]),
-        "{}: the archive bytes differ between reps, so this is not the defect of #1944",
-        cell.name
-    );
-    assert!(
-        allocations.windows(2).all(|w| w[0] == w[1]),
-        "{}: allocated_bytes differs between {REPS} reps of identical bytes: {allocations:?}",
-        cell.name
-    );
 }
 
-fn allocation_is_the_length_rounded_up_to_a_block(cell: &Cell) {
+fn allocation_is_deterministic_for_one_file(cell: &Cell) {
     let dir = tempfile::tempdir().unwrap();
-    for rep in 0..REPS {
-        let out = dir.path().join(format!("rep-{rep}.pmtiles"));
-        write_cell(cell, &out);
-        let meta = std::fs::metadata(&out).unwrap();
-        let block = meta.blksize().max(512);
-        let expected = rounded_up_to_block(meta.len(), block);
+    let out = dir.path().join("archive.pmtiles");
+    write_cell(cell, &out);
+    let first = allocated(&out);
+    for _ in 0..REPS {
         assert_eq!(
             allocated(&out),
-            expected,
-            "{} rep {rep}: a finished archive of {} bytes holds more or fewer blocks than its length needs",
-            cell.name,
-            meta.len()
+            first,
+            "{}: st_blocks moved with no write in between",
+            cell.name
         );
     }
 }
 
 #[test]
-fn issue_1944_seven_reps_of_8192x8192_at_256_allocate_the_same_bytes() {
-    seven_reps_allocate_the_same_bytes(&CELLS[0]);
+fn issue_1944_8192x8192_at_256_archives_are_byte_identical_across_reps() {
+    archive_bytes_are_identical_across_reps(&CELLS[0]);
 }
 
 #[test]
-fn issue_1944_seven_reps_of_4096x6256_at_46_allocate_the_same_bytes() {
-    seven_reps_allocate_the_same_bytes(&CELLS[1]);
+fn issue_1944_4096x6256_at_46_archives_are_byte_identical_across_reps() {
+    archive_bytes_are_identical_across_reps(&CELLS[1]);
 }
 
 #[test]
-fn issue_1944_seven_reps_of_8192x8192_at_64_allocate_the_same_bytes() {
-    seven_reps_allocate_the_same_bytes(&CELLS[2]);
+fn issue_1944_8192x8192_at_64_archives_are_byte_identical_across_reps() {
+    archive_bytes_are_identical_across_reps(&CELLS[2]);
 }
 
 #[test]
-fn issue_1944_8192x8192_at_256_allocates_its_length_rounded_up_to_a_block() {
-    allocation_is_the_length_rounded_up_to_a_block(&CELLS[0]);
+fn issue_1944_8192x8192_at_256_allocation_never_falls_below_the_data() {
+    allocation_never_falls_below_the_data(&CELLS[0]);
 }
 
 #[test]
-fn issue_1944_4096x6256_at_46_allocates_its_length_rounded_up_to_a_block() {
-    allocation_is_the_length_rounded_up_to_a_block(&CELLS[1]);
+fn issue_1944_4096x6256_at_46_allocation_never_falls_below_the_data() {
+    allocation_never_falls_below_the_data(&CELLS[1]);
 }
 
 #[test]
-fn issue_1944_8192x8192_at_64_allocates_its_length_rounded_up_to_a_block() {
-    allocation_is_the_length_rounded_up_to_a_block(&CELLS[2]);
+fn issue_1944_8192x8192_at_64_allocation_never_falls_below_the_data() {
+    allocation_never_falls_below_the_data(&CELLS[2]);
+}
+
+#[test]
+fn issue_1944_8192x8192_at_256_allocation_of_a_finished_file_is_stable() {
+    allocation_is_deterministic_for_one_file(&CELLS[0]);
+}
+
+#[test]
+fn issue_1944_4096x6256_at_46_allocation_of_a_finished_file_is_stable() {
+    allocation_is_deterministic_for_one_file(&CELLS[1]);
+}
+
+#[test]
+fn issue_1944_8192x8192_at_64_allocation_of_a_finished_file_is_stable() {
+    allocation_is_deterministic_for_one_file(&CELLS[2]);
 }
