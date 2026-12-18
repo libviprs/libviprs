@@ -409,14 +409,48 @@ fn a_tiny_pmtiles_cell_writes_a_document_with_every_field_165_requires() {
 
 #[test]
 #[cfg_attr(miri, ignore)]
+fn issue_1943_the_conv_fixed_row_example_times_the_fixed_and_the_integer_path() {
+    let data: Vec<u8> = (0..16 * 16 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let image = libviprs::Raster::new(16, 16, libviprs::PixelFormat::Rgb8, data).expect("raster");
+    let kernel = libviprs::Kernel {
+        data: vec![vec![1.0; 5]; 5],
+        scale: 25.0,
+    };
+    let timed = conv_fixed_row::time_both(&image, &kernel, 4);
+    let labels: Vec<&str> = timed.iter().map(|(label, _)| *label).collect();
+    assert_eq!(labels, ["fixed_ms", "integer_ms"]);
+    for (label, samples) in &timed {
+        assert_eq!(samples.len(), 4, "{label}");
+        assert!(samples.iter().all(|ms| *ms > 0.0), "{label}");
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1943_the_integer_path_the_example_times_gives_the_bytes_conv_gives() {
+    let data: Vec<u8> = (0..16 * 16 * 3).map(|i| (i * 13 % 247) as u8).collect();
+    let image = libviprs::Raster::new(16, 16, libviprs::PixelFormat::Rgb8, data).expect("raster");
+    let kernel = libviprs::Kernel {
+        data: vec![vec![1.0; 5]; 5],
+        scale: 25.0,
+    };
+    let routed = image.conv(&kernel, libviprs::Precision::Integer);
+    let unrouted = image
+        .try_conv_integer_unrouted(&kernel)
+        .expect("integer path");
+    assert_eq!(routed.data(), unrouted.data());
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
 fn the_conv_fixed_row_example_writes_a_document_for_its_two_kernels() {
     let dir = scratch("conv-doc");
     let image =
         libviprs::Raster::new(4, 4, libviprs::PixelFormat::Rgb8, vec![7u8; 48]).expect("raster");
     let nine: Vec<f64> = (1..=9).map(f64::from).collect();
     let results = vec![
-        ("gauss_s1.4".to_string(), nine.clone()),
-        ("box5".to_string(), nine),
+        ("gauss_s1.4".to_string(), nine.clone(), nine.clone()),
+        ("box5".to_string(), nine.clone(), nine),
     ];
     let written = with_bench_env(Some(&dir), || {
         conv_fixed_row::write_document(&image, &results)
@@ -430,12 +464,14 @@ fn the_conv_fixed_row_example_writes_a_document_for_its_two_kernels() {
     assert_eq!(doc["protocol"]["runs"], 9);
     let rows = doc["rows"].as_array().expect("rows");
     for kernel in ["gauss_s1.4", "box5"] {
-        let row = rows
-            .iter()
-            .find(|r| r["metric"] == "conv_ms" && r["cell"]["kernel"] == kernel)
-            .unwrap_or_else(|| panic!("{kernel} conv_ms missing"));
-        assert_eq!(row["value"], 5.0);
-        assert_eq!(row["samples"].as_array().expect("samples").len(), 9);
+        for metric in ["conv_ms", "integer_ms"] {
+            let row = rows
+                .iter()
+                .find(|r| r["metric"] == metric && r["cell"]["kernel"] == kernel)
+                .unwrap_or_else(|| panic!("{kernel} {metric} missing"));
+            assert_eq!(row["value"], 5.0);
+            assert_eq!(row["samples"].as_array().expect("samples").len(), 9);
+        }
     }
     assert_eq!(doc["fixtures"].as_array().expect("fixtures").len(), 1);
     assert_eq!(doc["fixtures"][0]["id"], "libviprs.conv-fixed/rgb8-4x4-lcg");
