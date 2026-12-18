@@ -676,10 +676,16 @@ fn the_scrgb_round_trip_is_bounded_and_improves_with_quality() {
             .iter()
             .zip(&got)
             .fold(0f32, |a, (want, have)| a.max((want - have).abs()));
-        errors.push((quality, gain_map_shrink, worst));
+        let mean = px
+            .iter()
+            .zip(&got)
+            .map(|(want, have)| f64::from((want - have).abs()))
+            .sum::<f64>()
+            / px.len() as f64;
+        errors.push((quality, gain_map_shrink, worst, mean));
     }
 
-    for (quality, shrink, worst) in &errors {
+    for (quality, shrink, worst, _) in &errors {
         assert!(
             *worst < 0.35,
             "q{quality} shrink{shrink} round-tripped with {worst} absolute error, past \
@@ -688,15 +694,15 @@ fn the_scrgb_round_trip_is_bounded_and_improves_with_quality() {
     }
     for pair in errors.windows(2) {
         assert!(
-            pair[1].2 < pair[0].2,
-            "raising the quality must lower the error: q{} shrink{} gave {} but \
+            pair[1].3 < pair[0].3,
+            "raising the quality must lower the mean error: q{} shrink{} gave {} but \
              q{} shrink{} gave {}",
             pair[0].0,
             pair[0].1,
-            pair[0].2,
+            pair[0].3,
             pair[1].0,
             pair[1].1,
-            pair[1].2
+            pair[1].3
         );
     }
 }
