@@ -61,21 +61,18 @@ fn allocated(path: &Path) -> u64 {
     std::fs::metadata(path).unwrap().blocks() * 512
 }
 
-fn digest(path: &Path) -> String {
-    Sha256::digest(std::fs::read(path).unwrap())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 fn rep_archives(cell: &Cell) -> Vec<(String, u64, u64)> {
     let dir = tempfile::tempdir().unwrap();
     (0..REPS)
         .map(|rep| {
             let out = dir.path().join(format!("rep-{rep}.pmtiles"));
             write_cell(cell, &out);
+            let digest = Sha256::digest(std::fs::read(&out).unwrap())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>();
             (
-                digest(&out),
+                digest,
                 std::fs::metadata(&out).unwrap().len(),
                 allocated(&out),
             )
@@ -98,11 +95,24 @@ fn archive_bytes_are_identical_across_reps(cell: &Cell) {
     );
 }
 
-fn allocation_never_falls_below_the_data(cell: &Cell) {
-    for (rep, (_, length, allocation)) in rep_archives(cell).into_iter().enumerate() {
+fn allocation_is_bounded_by_the_data(cell: &Cell) {
+    let dir = tempfile::tempdir().unwrap();
+    for rep in 0..REPS {
+        let out = dir.path().join(format!("rep-{rep}.pmtiles"));
+        write_cell(cell, &out);
+        let meta = std::fs::metadata(&out).unwrap();
+        let block = meta.blksize().max(512);
+        let length = meta.len();
+        let ceiling = length.div_ceil(block) * block + 4 * block;
+        let allocation = allocated(&out);
         assert!(
             allocation >= length,
             "{} rep {rep}: {allocation} allocated bytes hold fewer blocks than the {length} bytes of data",
+            cell.name
+        );
+        assert!(
+            allocation <= ceiling,
+            "{} rep {rep}: {allocation} allocated bytes exceed the {length} bytes of data by more than four blocks of metadata",
             cell.name
         );
     }
@@ -124,46 +134,57 @@ fn allocation_is_deterministic_for_one_file(cell: &Cell) {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1944_8192x8192_at_256_archives_are_byte_identical_across_reps() {
     archive_bytes_are_identical_across_reps(&CELLS[0]);
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1944_4096x6256_at_46_archives_are_byte_identical_across_reps() {
     archive_bytes_are_identical_across_reps(&CELLS[1]);
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1944_8192x8192_at_64_archives_are_byte_identical_across_reps() {
     archive_bytes_are_identical_across_reps(&CELLS[2]);
 }
 
 #[test]
-fn issue_1944_8192x8192_at_256_allocation_never_falls_below_the_data() {
-    allocation_never_falls_below_the_data(&CELLS[0]);
+#[cfg_attr(miri, ignore)]
+fn issue_1944_8192x8192_at_256_allocation_is_bounded_by_the_data() {
+    allocation_is_bounded_by_the_data(&CELLS[0]);
 }
 
 #[test]
-fn issue_1944_4096x6256_at_46_allocation_never_falls_below_the_data() {
-    allocation_never_falls_below_the_data(&CELLS[1]);
+#[cfg_attr(miri, ignore)]
+fn issue_1944_4096x6256_at_46_allocation_is_bounded_by_the_data() {
+    allocation_is_bounded_by_the_data(&CELLS[1]);
 }
 
 #[test]
-fn issue_1944_8192x8192_at_64_allocation_never_falls_below_the_data() {
-    allocation_never_falls_below_the_data(&CELLS[2]);
+#[cfg_attr(miri, ignore)]
+fn issue_1944_8192x8192_at_64_allocation_is_bounded_by_the_data() {
+    allocation_is_bounded_by_the_data(&CELLS[2]);
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1944_8192x8192_at_256_allocation_of_a_finished_file_is_stable() {
     allocation_is_deterministic_for_one_file(&CELLS[0]);
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1944_4096x6256_at_46_allocation_of_a_finished_file_is_stable() {
     allocation_is_deterministic_for_one_file(&CELLS[1]);
 }
 
 #[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1944_8192x8192_at_64_allocation_of_a_finished_file_is_stable() {
     allocation_is_deterministic_for_one_file(&CELLS[2]);
 }
+
+[exited with code 0]
