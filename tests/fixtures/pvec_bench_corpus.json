@@ -1,6 +1,6 @@
 {
  "corpus_revision": "r3-open",
- "acadrust_rev": "6952c28dfc34996ac4d16adbfd56f80799005d24",
+ "acadrust_version": "0.1.0",
  "generators": "tests/common/pvec_bench.rs",
  "measure_command": "cargo test --release --features pvec-convert --test pvec_1429_bench_corpus -- --ignored --nocapture measure_cells",
  "cells": {
