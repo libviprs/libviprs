@@ -339,6 +339,15 @@ annotated   fs-detected  tests/pdfium_page_size_exact.rs::rotation_swaps_the_axe
 annotated   fs-detected  tests/pdfium_source_audit.rs::audit_gate_accepts_this_crate
 annotated   fs-detected  tests/pdfium_source_audit.rs::audit_gate_rejects_a_consumer_still_pinning_the_fork
 annotated   fs-detected  tests/pdfium_source_audit.rs::patchless_downstream_consumer_resolves_the_same_crate_we_do
+annotated   fs-detected  tests/pmtiles_1944_allocated_bytes_repeatable.rs::issue_1944_4096x6256_at_46_allocation_is_bounded_by_the_data
+annotated   fs-detected  tests/pmtiles_1944_allocated_bytes_repeatable.rs::issue_1944_4096x6256_at_46_allocation_of_a_finished_file_is_stable
+annotated   fs-detected  tests/pmtiles_1944_allocated_bytes_repeatable.rs::issue_1944_4096x6256_at_46_archives_are_byte_identical_across_reps
+annotated   fs-detected  tests/pmtiles_1944_allocated_bytes_repeatable.rs::issue_1944_8192x8192_at_256_allocation_is_bounded_by_the_data
+annotated   fs-detected  tests/pmtiles_1944_allocated_bytes_repeatable.rs::issue_1944_8192x8192_at_256_allocation_of_a_finished_file_is_stable
+annotated   fs-detected  tests/pmtiles_1944_allocated_bytes_repeatable.rs::issue_1944_8192x8192_at_256_archives_are_byte_identical_across_reps
+annotated   fs-detected  tests/pmtiles_1944_allocated_bytes_repeatable.rs::issue_1944_8192x8192_at_64_allocation_is_bounded_by_the_data
+annotated   fs-detected  tests/pmtiles_1944_allocated_bytes_repeatable.rs::issue_1944_8192x8192_at_64_allocation_of_a_finished_file_is_stable
+annotated   fs-detected  tests/pmtiles_1944_allocated_bytes_repeatable.rs::issue_1944_8192x8192_at_64_archives_are_byte_identical_across_reps
 annotated   fs-detected  tests/pmtiles_benchmarks.rs::a_repository_with_a_commit_is_read_back
 annotated   fs-detected  tests/pmtiles_benchmarks.rs::a_repository_with_no_commits_publishes_holes_rather_than_half_an_attestation
 annotated   fs-detected  tests/pmtiles_benchmarks.rs::an_unmeasurable_pyramid_publishes_no_entry_count
