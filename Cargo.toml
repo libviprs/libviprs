@@ -324,14 +324,14 @@ pdfium-render = { version = "0.9.4", default-features = false, features = [
 ] }
 proptest = "1"
 acadsharp-rs = { git = "https://github.com/libviprs/acadsharp-rs", rev = "f23f37bd453e02e660ef655faa381c45509d8ac1", version = "0.1.0" }
-acadrust = { git = "https://github.com/libviprs/acadrust", rev = "6952c28dfc34996ac4d16adbfd56f80799005d24", version = "0.6.9" }
-pvec-numeric = { git = "https://github.com/libviprs/pvec", rev = "911ac257a2a88c099e0916c8df7fdba36038e09f" }
-pvec-geometry = { git = "https://github.com/libviprs/pvec", rev = "911ac257a2a88c099e0916c8df7fdba36038e09f" }
-pvec-entity = { git = "https://github.com/libviprs/pvec", rev = "911ac257a2a88c099e0916c8df7fdba36038e09f" }
-pvec-capabilities = { git = "https://github.com/libviprs/pvec", rev = "911ac257a2a88c099e0916c8df7fdba36038e09f" }
-pvec-facade = { package = "pvec-facade", git = "https://github.com/libviprs/pvec", rev = "911ac257a2a88c099e0916c8df7fdba36038e09f", features = ["unstable-stream"] }
-pvec-container = { git = "https://github.com/libviprs/pvec", rev = "911ac257a2a88c099e0916c8df7fdba36038e09f" }
-pvec-components = { git = "https://github.com/libviprs/pvec", rev = "911ac257a2a88c099e0916c8df7fdba36038e09f" }
+acadrust = { package = "libviprs-acadrust", version = "=0.1.0" }
+pvec-numeric = { version = "=0.2.0" }
+pvec-geometry = { version = "=0.2.0" }
+pvec-entity = { version = "=0.2.0" }
+pvec-capabilities = { version = "=0.2.0" }
+pvec-facade = { package = "pvec-facade", version = "=0.2.0", features = ["unstable-stream"] }
+pvec-container = { version = "=0.2.0" }
+pvec-components = { version = "=0.2.0" }
 # `phasecor`). Chosen over an FFTW binding to keep the crate pure Rust; its
 # mixed-radix planner (with Bluestein fallback) handles every image size, not
 # just powers of two, matching what libvips gets from FFTW.
@@ -816,10 +816,10 @@ required-features = ["pvec-write"]
 [dev-dependencies]
 # The paint driver's `SUPPORTED` list and `features_used`, which `tests/pvec_302_scene_gate.rs` holds the writer to
 # (libviprs/pvec#302). pvec-scene is not on crates.io, so it stays a git dependency at the commit the
-# 0.1.0 crates were published from, with no `version`: `cargo publish` strips a dev-dependency
+# 0.2.0 crates were published from, with no `version`: `cargo publish` strips a dev-dependency
 # without one, so the published crate never asks crates.io for it (#1819). The [patch] at the end of
 # this file points its PVec dependencies at the registry crates, so one copy of each builds.
-pvec-scene = { git = "https://github.com/libviprs/pvec", rev = "911ac257a2a88c099e0916c8df7fdba36038e09f" }
+pvec-scene = { git = "https://github.com/libviprs/pvec", rev = "6a292ee1cddc4680f542907bb56b9f9294aeb754" }
 # Runs the fuzz targets' bodies on their seed corpus in the ordinary suite (tests/pvec_1437_fuzz_seeds.rs).
 arbitrary = { workspace = true }
 loom = { workspace = true }
@@ -912,3 +912,8 @@ required-features = ["pvec-convert"]
 [[test]]
 name = "pvec_1633_invisible_flag"
 required-features = ["pvec-convert"]
+
+[patch."https://github.com/libviprs/pvec"]
+pvec-capabilities = { version = "=0.2.0" }
+pvec-components = { version = "=0.2.0" }
+pvec-entity = { version = "=0.2.0" }

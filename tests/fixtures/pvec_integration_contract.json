@@ -2,7 +2,7 @@
  "schema": 1,
  "pins": {
   "pvec": {
-   "version": "0.1.0",
+   "version": "0.2.0",
    "container_writes": "1.0",
    "capabilities_written": [
     5,
@@ -46,7 +46,7 @@
   },
   "provider": {
    "name": "acadrust",
-   "crate_rev": "6952c28dfc34996ac4d16adbfd56f80799005d24",
+   "crate_version": "0.1.0",
    "minimum": "AC1014",
    "dwg_versions": [
     "AC1014",

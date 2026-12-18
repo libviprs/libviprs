@@ -19,7 +19,7 @@ fn clause(doc: &str, id: &str) -> String {
     rest[..end].to_string()
 }
 
-const PIN: &str = "8eca036";
+const PIN: &str = "6a292ee";
 
 const NP_HEADINGS: [&str; 20] = [
     "finite and normal values",
