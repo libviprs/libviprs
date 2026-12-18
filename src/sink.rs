@@ -1493,7 +1493,6 @@ fn hash_tile_raw(bytes: &[u8], algo: crate::manifest::ChecksumAlgo) -> [u8; 32] 
     }
 }
 
-/// Same refusal as `encode.rs`, whose doc carries the measured oracle (issue #952).
 pub(crate) fn color_type_for_format(
     fmt: crate::pixel::PixelFormat,
 ) -> Result<image::ColorType, SinkError> {

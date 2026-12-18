@@ -1,5 +1,6 @@
 {
  "corpus_revision": "r3-open",
+ "acadrust_version": "0.1.0",
  "generators": "tests/common/pvec_bench.rs",
  "measure_command": "cargo test --release --features pvec-convert --test pvec_1429_bench_corpus -- --ignored --nocapture measure_cells",
  "cells": {
@@ -13,8 +14,8 @@
    "provider": "acadrust",
    "evidence_class": "SYNTHETIC_STAND_IN",
    "corpus_revision": "r3-open",
-   "bytes": 67292,
-   "sha256": "cc7bb4d811f649d7a8bc36e46c726ed194c01c843fbf628feed8d7d2e0dc2f16",
+   "bytes": 67186,
+   "sha256": "7da75e309fa538a31ae8ca7754c45fc8df412fa404e8c53ce243a2d63fdac3e2",
    "entities": {
     "encountered": 1000,
     "written": 1000,
@@ -33,8 +34,8 @@
    "provider": "acadrust",
    "evidence_class": "SYNTHETIC_STAND_IN",
    "corpus_revision": "r3-open",
-   "bytes": 23540,
-   "sha256": "64005075c34901cf2ff873074c69fb7750e7f2828c73f44170c17576f2f7f5a3",
+   "bytes": 23402,
+   "sha256": "64c7fabb919fd9e7c793d6d3bab38b976ba86582dd7ca97b2d783587e8a80be9",
    "entities": {
     "encountered": 22440,
     "written": 22440,
@@ -51,8 +52,8 @@
    "provider": "acadrust",
    "evidence_class": "SYNTHETIC_STAND_IN",
    "corpus_revision": "r3-open",
-   "bytes": 2190106,
-   "sha256": "ff1acf7257a64ca7c2f59108d366f2b6310ef3546812fd7a02fa035a1630ee88",
+   "bytes": 2190098,
+   "sha256": "cd8f961c481041d17583b996907645d9f07f706b7946e66968118a1f3086861a",
    "entities": {
     "encountered": 10000,
     "written": 10000,
@@ -70,8 +71,8 @@
    "provider": "acadrust",
    "evidence_class": "SYNTHETIC_STAND_IN",
    "corpus_revision": "r3-open",
-   "bytes": 111692,
-   "sha256": "067eba8fdd34920af9666cf0c2a218fe68a5cc5aefe48dbe3e199d747787f5a8",
+   "bytes": 111618,
+   "sha256": "4122864067d7592cd5fc4dd9eb0d674fe559d6092b10f0fe4f62c7d124d4c303",
    "entities": {
     "encountered": 2000,
     "written": 2000,
@@ -89,12 +90,12 @@
    "provider": "acadrust",
    "evidence_class": "SYNTHETIC_STAND_IN",
    "corpus_revision": "r3-open",
-   "bytes": 19821986,
-   "sha256": "a86535713c20febe883d748b5cb3480a24bf9601b92c7d6ddc93662ea9aee134",
+   "bytes": 19853674,
+   "sha256": "68b0e8c0674a07fd41e13ac1f2b33b510fdf71fdd1d4062538e7386b58cd20a4",
    "entities": {
     "encountered": 1025000,
     "written": 1025000,
-    "artifact_bytes": 22172760
+    "artifact_bytes": 22225400
    }
   },
   "malformed": {
@@ -113,7 +114,7 @@
      },
      "limit": "max_block_depth",
      "limits": {},
-     "sha256": "4ee88088948eaf381901637ce500009cef6e9f94e6139e45737a59f408a2a362"
+     "sha256": "c62c89cec637b6303adc49831f259bd65484ed553308764ab1f1479ceb26039c"
     },
     {
      "id": "entities-2000",
@@ -125,7 +126,7 @@
      "limits": {
       "max_entities": 1000
      },
-     "sha256": "3cbd33b5bfdbfa2efe9b7ef432840992dd05d698d6e22c0fc837f303f3715e80"
+     "sha256": "194846f139e42b09213cc5d0e6c9464e670a8c975631e51566e884c8f47013d2"
     },
     {
      "id": "control-points-2000",
@@ -137,7 +138,7 @@
      "limits": {
       "max_spline_control_points": 1024
      },
-     "sha256": "60ada257953d74f87124f480f31b7aa67b0dd85bf7a8f58096159af471d67208"
+     "sha256": "f494726d6a281600d5179f53eb1434e32ffb978b6bf514798e2689f0517b2940"
     },
     {
      "id": "knots-1000",
@@ -150,7 +151,7 @@
       "max_spline_control_points": 4096,
       "max_spline_knots": 512
      },
-     "sha256": "86fa4d9bd252f40a768f227e7191932ee27e8568a87eb4d9b77514cd39e586b6"
+     "sha256": "fb6cda34fbabbc0eddb1c6120d0305f24ba9e6430633fa0ddd6140e9cb1b363c"
     },
     {
      "id": "name-200",
@@ -162,7 +163,7 @@
      "limits": {
       "max_name_bytes": 64
      },
-     "sha256": "f5d51b43e93f33d814334cd80f71de0e3d6af552d177f6f8c9091505860517d6"
+     "sha256": "c7ea2176324fb4307a53a3ace602ef2106d4090ce5ddb4ed4ca6a23f2c68a3fe"
     },
     {
      "id": "truncated-half",
@@ -173,7 +174,7 @@
      },
      "limit": "open",
      "limits": {},
-     "sha256": "4c794308209402063b89261f553073db04572beada294ef6cb1bd5794aa9527b"
+     "sha256": "28c09921705cf50be70c145dc74c29e0ebd6d499281921c725ad65c9e0c2d559"
     }
    ]
   }

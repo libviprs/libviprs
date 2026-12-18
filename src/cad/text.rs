@@ -151,18 +151,6 @@ fn stack(arg: &str) -> String {
     arg.to_owned()
 }
 
-/// Decodes the transport escapes the native reader hands through, so the string
-/// a [`Text`] carries is the one a person reads.
-///
-/// `\U+XXXX` (MIF) becomes the character, and `%%c`, `%%d` and `%%p` become
-/// the diameter, degree and plus-minus signs. Anything else that looks like an
-/// escape is left alone for [`Text::new`] to refuse, which reports it: a gap
-/// that is visible beats a guess. `\\U+XXXX` is a literal backslash followed by
-/// `U+XXXX` and is not touched, which is the same rule `undecoded_escape`
-/// applies.
-///
-/// Public since the ACadSharp provider moved out to the `libviprs-dwg-acadsharp` crate (#1826): a
-/// provider outside this crate decodes its text with it too.
 pub fn decode_escapes(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());

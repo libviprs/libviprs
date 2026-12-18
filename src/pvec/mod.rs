@@ -1,32 +1,3 @@
-//! The analytic path's side of the DWG boundary (Epic N).
-//!
-//! `cad` is the tessellating path: a [`CadDecoder`](crate::cad::CadDecoder) pushes
-//! primitives at a tiler, and the tiler flattens curves against a zoom-dependent
-//! budget. This module is the other consumer. Normalization wants entities as the
-//! drawing stores them (a circle is a centre and a radius, a spline keeps its
-//! knots), plus the facts a rule engine needs (layer state, block names, which
-//! INSERT chain a leaf was reached through), and it wants to ask for them through
-//! a seam a different reader can sit behind.
-//!
-//! What is here is that seam and nothing that computes with it:
-//!
-//! ```text
-//! DwgProvider::open / probe          one drawing, header sniffed or fully read
-//!   layouts()  layers()              LayoutState, LayerState
-//!   entities(EntityScope)  ->  EntityCursor  ->  RawEntity, one deterministic pass
-//!   caps()                           ProviderCaps: what this provider can and cannot report
-//! ```
-//!
-//! [`provider`] holds the traits and the boundary types. No ACadSharp, .NET, FFI
-//! or `lopdf` type appears in any signature there, and `tests/pvec_provider_boundary.rs`
-//! enumerates the public items and fails on a foreign path. The first provider,
-//! `AcadrustProvider` in `dwg_acadrust`, is behind the `dwg-acadrust`
-//! feature and the module compiles without it.
-//!
-//! `cad::CadDecoder` and `cad::Origin` are untouched: the tile path keeps the
-//! decoder it has, and this module only reuses two of its plain value types
-//! ([`CadSource`](crate::cad::CadSource) and [`ItemHandle`](crate::cad::ItemHandle)).
-
 #[cfg(feature = "pvec-convert")]
 pub(crate) mod annotation;
 #[cfg(feature = "pvec-normalized")]
@@ -60,6 +31,7 @@ pub mod fill_policy;
 #[cfg(feature = "pvec-normalized")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pvec-normalized")))]
 pub mod flatten;
+pub mod identity;
 pub mod limits;
 #[cfg(feature = "pvec-normalized")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pvec-normalized")))]

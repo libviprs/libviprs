@@ -1,6 +1,3 @@
-//! Issue #1332 (RL2.1): the report counts every outcome, and the images on the page are exactly
-//! the images written plus the images refused.
-
 #[path = "common/pdf_images.rs"]
 mod fixture;
 
@@ -97,14 +94,18 @@ fn the_counts_per_outcome_add_up_to_the_images_on_the_page() {
     assert_eq!(r.images, 6);
     assert_eq!(r.written, 4);
     assert_eq!(r.images, r.written + r.refused_total());
-    // With `jp2k` the three-byte JPX stream is tried and refused (#1364), without it never tried.
     let jpx_reason = if cfg!(feature = "jp2k") {
         "decode-failed"
     } else {
         "filter-not-enabled:JPXDecode"
     };
     assert_eq!(r.refused.get(jpx_reason), Some(&1));
-    assert_eq!(r.refused.get("filter-not-enabled:JBIG2Decode"), Some(&1));
+    let jbig2_reason = if cfg!(feature = "jbig2") {
+        "decode-failed"
+    } else {
+        "filter-not-enabled:JBIG2Decode"
+    };
+    assert_eq!(r.refused.get(jbig2_reason), Some(&1));
     assert_eq!(r.colour_approximated, 1);
     assert_eq!(r.bit_depth_reduced, 1);
     assert_eq!(r.re_encoded_lossy, 1);
@@ -113,7 +114,6 @@ fn the_counts_per_outcome_add_up_to_the_images_on_the_page() {
         "every written image sits between the two paths"
     );
     assert_eq!(b.written.len() + b.refused.len(), p.images.len());
-    // Written and refused together cover each index once, in content order.
     let mut idx: Vec<usize> = b
         .written
         .iter()
@@ -139,10 +139,8 @@ fn every_refusal_keeps_its_source_chain() {
     );
     let e = &b.refused[0].error;
     assert!(e.to_string().contains("JBIG2Decode"));
-    // A refusal that wraps another error exposes it; a leaf has no source and says so.
-    assert!(e.source().is_none());
+    assert_eq!(e.source().is_some(), cfg!(feature = "jbig2"));
 
-    // A tile edge PVec does not accept is the pyramid's refusal, with its error as the source.
     let mut o = PdfImageOptions::default();
     o.tile_edge = 300;
     let b = bake_page_images(

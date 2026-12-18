@@ -1,20 +1,4 @@
-//! The conversion's tracked heap, split by stage (N8.4a, #1515, slice of #1481).
-//!
-//! Needs the counting allocator from `pvec_alloc.rs` installed as the global one. Two passes, both
-//! through public calls only, so `src/` carries nothing for this:
-//!
-//! * pass A opens the provider, applies the view profile and flattens the model space by hand, keeping
-//!   each result alive, so `open`, `view` and `flatten` are cumulative: what is held after each;
-//! * pass B runs `PvecConversion::convert` with an observer that reads the allocator at the events it
-//!   already emits, which gives `classify` (up to the first write event: flatten, view, records and
-//!   rows all alive), `write` (up to `ConversionArtifactWritten`) and `report` (rows, report JSON and
-//!   publish, up to `ConversionPublished`).
-//!
-//! Every figure is bytes above the heap the pass started from. `held` is the live heap when the
-//! stage ended and `peak` the most it reached during the stage, so a stage that frees what it
-//! consumed shows a `held` under its `peak`.
-
-#![allow(dead_code)] // each suite uses its own part
+#![allow(dead_code)]
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -32,13 +16,10 @@ use serde_json::{Map, Value, json};
 
 use super::pvec_alloc;
 
-/// Stage names in the order they are reported.
 pub const STAGES: [&str; 6] = ["open", "view", "flatten", "classify", "write", "report"];
 
-/// Cuts the run into stages: each [`cut`](Self::cut) closes the stage that just ended.
 struct Cuts {
     base: u64,
-    /// Where the live heap stood, above `base`, when the stage began.
     from: u64,
     mark: pvec_alloc::Mark,
     out: Map<String, Value>,
@@ -60,8 +41,6 @@ impl Cuts {
         self.mark = pvec_alloc::mark();
         let held = pvec_alloc::live().saturating_sub(self.base);
         self.from = held;
-        // A stage that ends where the last one did and allocated nothing has a peak equal to what it
-        // held; never report a peak under the held figure.
         self.out.insert(
             stage.to_owned(),
             json!({"held": held, "peak": peak.max(held)}),
@@ -69,7 +48,6 @@ impl Cuts {
     }
 }
 
-/// Pass B's observer: the first write event closes `classify`.
 struct Watch {
     cuts: Mutex<Cuts>,
 }
@@ -99,9 +77,16 @@ impl EngineObserver for Watch {
     }
 }
 
-/// What the stages of one conversion of `bytes` hold, as `{stage: {held, peak}}` plus
-/// `tracked_peak` (the largest stage peak) and `entities`.
 pub fn measure(bytes: &[u8], dest: &Path, unit: SourceUnit) -> Value {
+    measure_with(bytes, dest, unit, |conversion| conversion)
+}
+
+pub fn measure_with(
+    bytes: &[u8],
+    dest: &Path,
+    unit: SourceUnit,
+    configure: impl FnOnce(PvecConversion<'_>) -> PvecConversion<'_>,
+) -> Value {
     let mut a = Cuts::new();
     {
         let provider = AcadrustProvider::open(CadSource::Bytes(bytes)).expect("opens");
@@ -130,8 +115,7 @@ pub fn measure(bytes: &[u8], dest: &Path, unit: SourceUnit) -> Value {
     let watch = Arc::new(Watch {
         cuts: Mutex::new(Cuts::new()),
     });
-    let out = PvecConversion::new(CadSource::Bytes(bytes), dest)
-        .unit(unit)
+    let out = configure(PvecConversion::new(CadSource::Bytes(bytes), dest).unit(unit))
         .observer(watch.clone())
         .convert()
         .expect("converts");
@@ -150,10 +134,19 @@ pub fn measure(bytes: &[u8], dest: &Path, unit: SourceUnit) -> Value {
         .map(|v| v["peak"].as_u64().unwrap())
         .max()
         .unwrap();
-    json!({"stages": stages, "tracked_peak": top, "entities": out.report.totals.encountered})
+    let conversion = ["classify", "write", "report"]
+        .iter()
+        .map(|name| stages[*name]["peak"].as_u64().unwrap())
+        .max()
+        .unwrap();
+    json!({
+        "stages": stages,
+        "tracked_peak": top,
+        "conversion_peak": conversion,
+        "entities": out.report.totals.encountered,
+    })
 }
 
-/// What opening `bytes` alone holds and peaks at: the provider's document and nothing after it.
 pub fn open_only(bytes: &[u8]) -> (u64, u64) {
     let base = pvec_alloc::live();
     let m = pvec_alloc::mark();
