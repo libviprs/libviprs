@@ -48,9 +48,9 @@ fn a_missing_cell_turns_it_red() {
 
 #[test]
 #[cfg_attr(miri, ignore)]
-fn a_manifest_blessed_at_another_acadrust_rev_turns_it_red() {
+fn a_manifest_blessed_at_another_acadrust_version_turns_it_red() {
     let mut m = manifest();
-    m["acadrust_rev"] = json!("0".repeat(40));
+    m["acadrust_version"] = json!("0.0.0");
     assert!(
         problems(&m, Regen::No)
             .iter()

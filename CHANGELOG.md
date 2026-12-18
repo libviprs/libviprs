@@ -21,7 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`pvec::flatten::Flattened` has three new public fields, `distinct_blocks`, `prototype_leaves` and `max_depth`** (issue #1832, E3.3). They say how much the flattener expanded: the block definitions opened, the leaf entities of those definitions counted once, and the deepest nesting. `Flattened` is not `#[non_exhaustive]`, so a struct literal of it outside this crate no longer compiles (nothing in the workspace builds one, and the type is only ever returned). What a conversion writes does not change.
 
-- **The PVec crates come from crates.io at 0.1.0** (issue #1825, part of #1819). The nine crates libviprs builds against are published (libviprs/pvec#326) and pinned `=0.1.0`, the facade by its published name `pvec-facade`. Nothing they do changed: 0.1.0 is the code of the revision libviprs pinned before.
+- **The PVec crates come from crates.io at 0.2.0** (issue #1835, part of #1819). The nine crates libviprs builds against are published and pinned `=0.2.0`, the facade by its published name `pvec-facade`. `pvec-scene` stays a git dev-dependency at the v0.2.0 commit, and a `[patch]` sends its PVec dependencies to the registry so one copy of each builds.
+
+- **acadrust comes from crates.io as `libviprs-acadrust` `=0.1.0`** (issue #1819). It is upstream acadrust at `6952c28d` plus one commit, published under our own crate name, so the manifest has no git source for it any more: `acadrust = { package = "libviprs-acadrust", version = "=0.1.0" }`.
 
 - **CI, `tools/Dockerfile.ci` and the README install libpdfium 8212** (the `pdfium-8212` release of libviprs-dep, digests pinned), up from 8085 (issue #1823). The bindings stay on `pdfium_7881`, so `DECLARED_GAP` in `tests/pdfium_abi_and_binary_pins.rs` is now 7881 against 8212. From 8085 to 8212 the public headers change no function, signature or struct and the exported `FPDF_*` set is identical, and `cargo test --features pdfium` passes against the 8212 library on arm64 and x64.
 

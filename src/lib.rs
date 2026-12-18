@@ -42,7 +42,7 @@
 //!   On by default.
 //! - **`pvec-normalized`** — gates `pvec::normalized`, `Normalized2DGeometry`, the thin
 //!   adapter over PVec's public curve model (`pvec-geometry`, with the numeric policy
-//!   under it). Pure Rust; both PVec crates come from crates.io at 0.1.0.
+//!   under it). Pure Rust; both PVec crates come from crates.io at 0.2.0.
 //! - **`pvec-spline`** — gates `pvec::dwg_spline`, exact B-spline extraction from a
 //!   provider's `RawGeometry::Spline`, validated against PVec's numeric policy
 //!   (`pvec-numeric`). Needs no reader. Pure Rust; the PVec crate comes from crates.io.
