@@ -355,44 +355,18 @@ fn manifest() -> String {
 fn dependency_line(manifest: &str, key: &str) -> Option<String> {
     manifest
         .lines()
-        .find(|l| l.trim_start().starts_with(&format!("{key} =")) && l.contains("git"))
+        .find(|l| l.trim_start().starts_with(&format!("{key} =")))
         .map(str::to_string)
 }
 
 #[test]
 #[cfg_attr(miri, ignore)] // reads the repository source tree, which Miri isolation blocks
-fn acadrust_is_a_git_dependency_pinned_by_a_full_revision() {
+fn acadrust_is_libviprs_acadrust_at_an_exact_registry_version() {
     let m = manifest();
-    let line =
-        dependency_line(&m, "acadrust").expect("a `acadrust = { git = ..., rev = ... }` line");
-    assert!(
-        line.contains("https://github.com/libviprs/acadrust"),
-        "{line}"
-    );
-    let rev = line
-        .split("rev = \"")
-        .nth(1)
-        .and_then(|r| r.split('"').next())
-        .unwrap_or_else(|| panic!("no rev in {line}"));
+    let line = dependency_line(&m, "acadrust").expect("an `acadrust = { ... }` line");
     assert_eq!(
-        rev.len(),
-        40,
-        "a rev is the full 40 hex digits, not a prefix: {rev}"
-    );
-    assert!(
-        rev.chars()
-            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
-        "{rev}"
-    );
-    for floating in ["branch", "tag"] {
-        assert!(
-            !line.contains(&format!("{floating} =")),
-            "{floating} floats, a rev does not: {line}"
-        );
-    }
-    assert!(
-        !line.contains("path ="),
-        "a path dependency is not a pin: {line}"
+        line.trim(),
+        "acadrust = { package = \"libviprs-acadrust\", version = \"=0.1.0\" }"
     );
 }
 
@@ -424,17 +398,12 @@ fn acadrust_is_optional_and_the_default_dwg_acadrust_feature_turns_it_on() {
 
 #[test]
 #[cfg_attr(miri, ignore)] // reads the repository source tree, which Miri isolation blocks
-fn the_gate_zero_harness_pins_the_same_revision_as_the_crate() {
-    let m = manifest();
-    let line = dependency_line(&m, "acadrust").expect("acadrust git line");
-    let rev = line
-        .split("rev = \"")
-        .nth(1)
-        .and_then(|r| r.split('"').next())
-        .expect("rev");
+fn the_gate_zero_table_still_names_the_revision_it_ran_against() {
     let harness = read("docs/spikes/acadrust-gate0/results-x64.tsv");
-    assert!(
-        harness.contains(&format!("# acadrust {rev}")),
-        "results-x64.tsv must record the revision it ran against ({rev})"
-    );
+    let header = harness
+        .lines()
+        .find_map(|l| l.strip_prefix("# acadrust "))
+        .expect("results-x64.tsv records the acadrust revision it ran against");
+    assert_eq!(header.len(), 40, "{header}");
+    assert!(header.bytes().all(|b| b.is_ascii_hexdigit()), "{header}");
 }
