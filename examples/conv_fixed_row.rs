@@ -39,7 +39,7 @@ fn median(samples: &[f64]) -> f64 {
 
 pub fn write_document(
     image: &Raster,
-    results: &[(String, Vec<f64>, Vec<f64>)],
+    results: &[(String, [(&'static str, Vec<f64>); 2])],
 ) -> Option<std::path::PathBuf> {
     let digest = format!("sha256:{}", bench_run::hex(&Sha256::digest(image.data())));
     let id = format!(
@@ -49,14 +49,14 @@ pub fn write_document(
     );
     let fixtures = vec![(id, digest)];
     let mut rows = Vec::new();
-    for (kernel, fixed, integer) in results {
+    for (kernel, timed) in results {
         let cell = json!({
             "kernel": kernel,
             "width": image.width(),
             "height": image.height(),
             "format": "Rgb8",
         });
-        for (metric, samples) in [("conv_ms", fixed), ("integer_ms", integer)] {
+        for (metric, samples) in timed {
             rows.push(bench_run::sampled_row(
                 metric,
                 "time",
@@ -102,15 +102,16 @@ fn main() {
             },
         ),
     ] {
-        let [(_, fixed), (_, integer)] = time_both(&image, &kernel, 9);
-        println!("{name} conv_ms={:.1}", median(&fixed));
+        let timed = time_both(&image, &kernel, 9);
+        let [(_, fixed), (_, integer)] = &timed;
+        println!("{name} conv_ms={:.1}", median(fixed));
         println!(
             "{name} integer_ms={:.1} fixed_ms={:.1} ratio={:.2}",
-            median(&integer),
-            median(&fixed),
-            median(&integer) / median(&fixed)
+            median(integer),
+            median(fixed),
+            median(integer) / median(fixed)
         );
-        results.push((name.to_string(), fixed, integer));
+        results.push((name.to_string(), timed));
     }
     write_document(&image, &results);
 }
