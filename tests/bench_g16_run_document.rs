@@ -408,7 +408,6 @@ fn a_tiny_pmtiles_cell_writes_a_document_with_every_field_165_requires() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)]
 fn issue_1943_the_conv_fixed_row_example_times_the_fixed_and_the_integer_path() {
     let data: Vec<u8> = (0..16 * 16 * 3).map(|i| (i * 7 % 251) as u8).collect();
     let image = libviprs::Raster::new(16, 16, libviprs::PixelFormat::Rgb8, data).expect("raster");
@@ -426,7 +425,6 @@ fn issue_1943_the_conv_fixed_row_example_times_the_fixed_and_the_integer_path() 
 }
 
 #[test]
-#[cfg_attr(miri, ignore)]
 fn issue_1943_the_integer_path_the_example_times_gives_the_bytes_conv_gives() {
     let data: Vec<u8> = (0..16 * 16 * 3).map(|i| (i * 13 % 247) as u8).collect();
     let image = libviprs::Raster::new(16, 16, libviprs::PixelFormat::Rgb8, data).expect("raster");

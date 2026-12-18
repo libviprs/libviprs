@@ -1919,6 +1919,11 @@ impl Raster {
         conv_raster(self, &dense, precision)
     }
 
+    #[doc(hidden)]
+    pub fn try_conv_integer_unrouted(&self, kernel: &Kernel) -> Result<Raster, ConvolutionError> {
+        conv_raster(self, &DenseKernel::new(kernel)?, Precision::Integer)
+    }
+
     /// Convolve the image with `kernel` (libvips `vips_conv`).
     ///
     /// Each output pixel is `sum(mask[i] * pixel[i]) / scale`, evaluated

@@ -7,15 +7,28 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::time::Instant;
 
-fn samples_ms(mut run: impl FnMut() -> Raster) -> Vec<f64> {
-    run();
-    (0..9)
-        .map(|_| {
-            let start = Instant::now();
-            std::hint::black_box(run());
-            start.elapsed().as_secs_f64() * 1000.0
-        })
-        .collect()
+pub fn time_both(image: &Raster, kernel: &Kernel, runs: usize) -> [(&'static str, Vec<f64>); 2] {
+    let fixed = || image.conv(kernel, Precision::Integer);
+    let integer = || image.try_conv_integer_unrouted(kernel).unwrap();
+    let elapsed_ms = |run: &dyn Fn() -> Raster| {
+        let start = Instant::now();
+        std::hint::black_box(run());
+        start.elapsed().as_secs_f64() * 1000.0
+    };
+    fixed();
+    integer();
+    let mut fixed_samples = Vec::with_capacity(runs);
+    let mut integer_samples = Vec::with_capacity(runs);
+    for rep in 0..runs {
+        if rep % 2 == 0 {
+            fixed_samples.push(elapsed_ms(&fixed));
+            integer_samples.push(elapsed_ms(&integer));
+        } else {
+            integer_samples.push(elapsed_ms(&integer));
+            fixed_samples.push(elapsed_ms(&fixed));
+        }
+    }
+    [("fixed_ms", fixed_samples), ("integer_ms", integer_samples)]
 }
 
 fn median(samples: &[f64]) -> f64 {
@@ -26,7 +39,7 @@ fn median(samples: &[f64]) -> f64 {
 
 pub fn write_document(
     image: &Raster,
-    results: &[(String, Vec<f64>)],
+    results: &[(String, Vec<f64>, Vec<f64>)],
 ) -> Option<std::path::PathBuf> {
     let digest = format!("sha256:{}", bench_run::hex(&Sha256::digest(image.data())));
     let id = format!(
@@ -36,16 +49,22 @@ pub fn write_document(
     );
     let fixtures = vec![(id, digest)];
     let mut rows = Vec::new();
-    for (kernel, samples) in results {
+    for (kernel, fixed, integer) in results {
         let cell = json!({
             "kernel": kernel,
             "width": image.width(),
             "height": image.height(),
             "format": "Rgb8",
         });
-        rows.push(bench_run::sampled_row(
-            "conv_ms", "time", "ms", samples, cell,
-        ));
+        for (metric, samples) in [("conv_ms", fixed), ("integer_ms", integer)] {
+            rows.push(bench_run::sampled_row(
+                metric,
+                "time",
+                "ms",
+                samples,
+                cell.clone(),
+            ));
+        }
     }
     bench_run::Run::begin(
         "libviprs.conv-fixed",
@@ -83,9 +102,15 @@ fn main() {
             },
         ),
     ] {
-        let samples = samples_ms(|| image.conv(&kernel, Precision::Integer));
-        println!("{name} conv_ms={:.1}", median(&samples));
-        results.push((name.to_string(), samples));
+        let [(_, fixed), (_, integer)] = time_both(&image, &kernel, 9);
+        println!("{name} conv_ms={:.1}", median(&fixed));
+        println!(
+            "{name} integer_ms={:.1} fixed_ms={:.1} ratio={:.2}",
+            median(&integer),
+            median(&fixed),
+            median(&integer) / median(&fixed)
+        );
+        results.push((name.to_string(), fixed, integer));
     }
     write_document(&image, &results);
 }
