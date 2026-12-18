@@ -53,17 +53,6 @@ fn cargo_version(dep: &str) -> String {
         .unwrap_or_else(|| panic!("no pinned version for {dep} in Cargo.toml"))
 }
 
-/// The revision a git dependency in `Cargo.toml` is pinned to.
-fn cargo_rev(dep: &str) -> String {
-    read("Cargo.toml")
-        .lines()
-        .find(|l| l.starts_with(&format!("{dep} = {{")))
-        .and_then(|l| l.split("rev = \"").nth(1))
-        .and_then(|r| r.split('"').next())
-        .unwrap_or_else(|| panic!("no pinned revision for {dep} in Cargo.toml"))
-        .to_string()
-}
-
 /// A conversion of a drawing with the kinds in `cell`, and the artifact it wrote.
 fn artifact(cell: &str, params: Value) -> Vec<u8> {
     let bytes = pvec_bench::generate(cell, &params);
@@ -147,8 +136,8 @@ fn doc_problems(doc: &str, pin: &Value) -> Vec<String> {
     );
     let p = &pin["providers"]["acadrust"];
     must_say(
-        "the provider revision",
-        p["crate_rev"].as_str().unwrap(),
+        "the provider version",
+        p["crate_version"].as_str().unwrap(),
         &mut out,
     );
     let versions = p["dwg_versions"].as_array().unwrap();
@@ -180,10 +169,10 @@ fn pin_problems(pin: &Value) -> Vec<String> {
         ));
     }
     let p = &pin["providers"]["acadrust"];
-    if p["crate_rev"].as_str() != Some(&cargo_rev("acadrust")) {
+    if p["crate_version"].as_str() != Some(&cargo_version("acadrust")) {
         out.push(format!(
-            "the pinned acadrust revision {} is not the one Cargo.toml links",
-            p["crate_rev"]
+            "the pinned acadrust version {} is not the one Cargo.toml links",
+            p["crate_version"]
         ));
     }
     let code: Vec<String> = SUPPORTED_DWG_VERSIONS

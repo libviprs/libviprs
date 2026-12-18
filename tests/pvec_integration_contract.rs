@@ -223,8 +223,8 @@ fn doc_problems(doc: &str, pin: &Value) -> Vec<String> {
     must(
         &mut out,
         doc,
-        "the provider revision",
-        p["provider"]["crate_rev"].as_str().unwrap().to_string(),
+        "the provider version",
+        p["provider"]["crate_version"].as_str().unwrap().to_string(),
     );
     for (path, hash) in pin["frozen_against"].as_object().unwrap() {
         must(

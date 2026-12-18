@@ -469,13 +469,13 @@ pub fn problems(m: &Value, regen: Regen) -> Vec<String> {
     let pinned = cargo
         .lines()
         .find(|l| l.starts_with("acadrust = "))
-        .and_then(|l| l.split("rev = \"").nth(1))
+        .and_then(|l| l.split("version = \"=").nth(1))
         .and_then(|s| s.split('"').next())
         .unwrap_or("");
-    let blessed = m["acadrust_rev"].as_str().unwrap_or("");
+    let blessed = m["acadrust_version"].as_str().unwrap_or("");
     if blessed != pinned {
         out.push(format!(
-            "the manifest was blessed at acadrust {blessed:?}, Cargo.toml pins {pinned:?}, rerun the measure command: {}",
+            "the manifest was blessed at acadrust version {blessed:?}, Cargo.toml pins {pinned:?}, rerun the measure command: {}",
             m["measure_command"].as_str().unwrap_or("")
         ));
     }

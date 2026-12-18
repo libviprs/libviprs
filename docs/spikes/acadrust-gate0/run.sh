@@ -32,9 +32,9 @@ case $NAS in
 esac
 UPSTREAM=${UPSTREAM:-$REPO/../review-acadsharp-upstream}
 IMG=rust:1.99.1-bookworm
-REV=$(sed -n 's/^acadrust = { git = [^,]*, rev = "\([0-9a-f]*\)".*/\1/p' "$REPO/Cargo.toml" | head -1)
+REV=$(sed -n 's/^ *"source_rev": "\([0-9a-f]*\)".*/\1/p' "$REPO/tests/fixtures/pvec_compat.json" | head -1)
 LIBREV=$(git -C "$REPO" rev-parse HEAD)
-[ ${#REV} -eq 40 ] || { echo "no acadrust rev in Cargo.toml" >&2; exit 1; }
+[ ${#REV} -eq 40 ] || { echo "no acadrust source_rev in tests/fixtures/pvec_compat.json" >&2; exit 1; }
 [ "$(git -C "$UPSTREAM" rev-parse HEAD)" = d7dc111023477d8a9fffc2153139459c95b4f345 ] \
   || { echo "$UPSTREAM is not at d7dc111" >&2; exit 1; }
 
