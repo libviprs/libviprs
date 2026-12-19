@@ -723,7 +723,7 @@ node: that case used to report 0x0.
 
 # Migrating from libviprs 0.6 to 0.7.0
 
-0.7.0 was cut once on 2026-11-25 and never tagged or published, so the breaking changes that landed after that cut go out in the same release. The types these sections change (`Annotation`, `PvecConversionOutput`, the PDF page reader's records and `WriteConfig`) are all new since 0.6.1, so code written against the 0.6.1 crate does not hit any of them; the notes are for code that built against `main` by git revision in between. What a 0.6.1 build does pick up is `dwg-acadrust` as a default feature, and `default-features = false` turns it off again.
+0.7.0 was cut once on 2026-11-25 and tagged as v0.7.0 on 2026-12-04, but it was never published to crates.io (the newest release there is 0.6.1), so the breaking changes that landed after that cut go out in the same release. The types these sections change (`Annotation`, `PvecConversionOutput`, the PDF page reader's records and `WriteConfig`) are all new since 0.6.1, so code written against the 0.6.1 crate does not hit any of them; the notes are for code that built against `main` by git revision in between. What a 0.6.1 build does pick up is `dwg-acadrust` as a default feature, and `default-features = false` turns it off again.
 
 ## `Annotation::Fill` gains `pattern_lines`, so struct literals and exhaustive patterns stop compiling
 
@@ -786,6 +786,14 @@ WriteConfig {
 ```
 
 The field is `#[doc(hidden)]`. It is there so the determinism gate can write a fixed version and survive a version bump, and `None` is the only value a caller needs.
+
+# Migrating from libviprs 0.7 to 0.8.0
+
+0.8.0 is the first release on crates.io after 0.6.1, so a caller coming from the registry reads the 0.6 to 0.7.0 notes above as well as these. Everything below landed after the 0.7.0 tag.
+
+## `PdfTextRun`, `PdfImagePlacement`, `PvecConversionOutput` and `PdfConversionOutput` gain fields
+
+`PdfTextRun` and `PdfImagePlacement` gain `text_clipped` (issue #1844), and `PvecConversionOutput` and `PdfConversionOutput` gain `id_map` (issue #1842). None of the four is `#[non_exhaustive]`, so a struct literal of one outside this crate needs the new field (`text_clipped: false`, `id_map: None`), and a pattern that names every field needs it or `..`. The two output types are only ever returned, so most callers only read them.
 
 ## The ACadSharp provider is a crate of its own
 
