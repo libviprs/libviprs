@@ -57,6 +57,21 @@ pub use manifest::{
 #[cfg(feature = "pvec-raster")]
 #[cfg_attr(docsrs, doc(cfg(feature = "pvec-raster")))]
 pub use pdf::{PdfConversion, PdfConversionOutput, PdfConvertError};
+
+#[derive(Debug, Clone, Copy)]
+pub struct IdentityOptions<'a> {
+    pub previous: Option<(&'a Path, &'a Path)>,
+    pub id_map_out: Option<&'a Path>,
+    pub embed: bool,
+}
+
+impl IdentityOptions<'_> {
+    fn load_previous(&self) -> std::io::Result<Option<(Vec<u8>, Vec<u8>)>> {
+        self.previous
+            .map(|(artifact, map)| Ok((std::fs::read(artifact)?, std::fs::read(map)?)))
+            .transpose()
+    }
+}
 #[cfg(feature = "pdfium")]
 pub use pmtiles_plot::{
     PmTilesPlot, PmTilesPlotError, PmTilesPlotOutput, PmTilesSheet, RasterLimits,
@@ -82,7 +97,10 @@ use crate::pvec::flatten::{
     BlockResolver, FlatEntity, FlattenBounds, FlattenError, LineageStore, SkipReason,
     SkippedInsert, UnplacedLeaf,
 };
-use crate::pvec::identity::{EntityKey, SCHEME_DWG_HANDLE, entity_key};
+use crate::pvec::identity::{
+    EntityKey, GEN_HATCH_LOOP, GEN_SEGMENT_SPLIT, GEN_TEXT_CARRIER, GEN_VIEWPORT_PIECE,
+    GEN_WIDTH_OUTLINE, SCHEME_DWG_HANDLE, entity_key,
+};
 use crate::pvec::mapping::{kind_of, row_for};
 use crate::pvec::normalized::NormalizeError;
 use crate::pvec::ordering::key_cmp;
@@ -103,7 +121,7 @@ use crate::pvec::style::{
 use crate::pvec::transform::{ComposedTransform, promote};
 use crate::pvec::writer::{
     CapabilityId, KeyedInput, LeafConfig, OpenArtifact, SpillConfig, WriteConfig, WriteError,
-    metres_per_unit, open_geometry, open_geometry_keyed, open_streamed,
+    identity_summary, metres_per_unit, open_geometry, open_geometry_keyed, open_streamed,
 };
 use crate::pvec::{
     Annotation, AttachmentKind, DwgProvider, EntityId, EntityScope, EntityStyle, ExcludedEntity,
@@ -250,6 +268,8 @@ pub struct PvecConversion<'a> {
     hyperlinks: bool,
     revision: Option<SourceRevision>,
     identity: Option<Option<(Vec<u8>, Vec<u8>)>>,
+    identity_embed: bool,
+    id_map_out: Option<PathBuf>,
     identity_seed: Option<[u8; 32]>,
 }
 
@@ -332,6 +352,8 @@ impl<'a> PvecConversion<'a> {
             hyperlinks: true,
             revision: None,
             identity: None,
+            identity_embed: false,
+            id_map_out: None,
             identity_seed: None,
         }
     }
@@ -343,6 +365,14 @@ impl<'a> PvecConversion<'a> {
         }
         self.identity = Some(previous);
         self
+    }
+
+    pub fn identity_options(mut self, options: IdentityOptions<'_>) -> std::io::Result<Self> {
+        let previous = options.load_previous()?;
+        self = self.identity(previous);
+        self.identity_embed = options.embed;
+        self.id_map_out = options.id_map_out.map(Path::to_path_buf);
+        Ok(self)
     }
 
     #[must_use]
@@ -2259,6 +2289,11 @@ impl<'a> PvecConversion<'a> {
                     _ => (frame, None, "sheet"),
                 };
                 let mut more: Vec<Done> = Vec::new();
+                let mut generator: u16 = if matches!(widths, Some(Widths::Outline(_))) {
+                    GEN_WIDTH_OUTLINE
+                } else {
+                    0
+                };
                 let mut whole = window.is_none();
                 let mut uncut = true;
                 if let (Some(b), Some(bounds), Some(curve), false) = (
@@ -2519,6 +2554,7 @@ impl<'a> PvecConversion<'a> {
                                 done = first;
                             }
                             more = it.collect();
+                            generator |= GEN_VIEWPORT_PIECE;
                         }
                     }
                 }
@@ -2750,6 +2786,7 @@ impl<'a> PvecConversion<'a> {
                     let mut it = restarted.into_iter();
                     done = it.next().expect("a polyline leaves at least one record");
                     more = it.collect();
+                    generator |= GEN_SEGMENT_SPLIT;
                 }
                 let mut pending: Option<Body> = None;
                 let mut mask_here = false;
@@ -2969,6 +3006,11 @@ impl<'a> PvecConversion<'a> {
                             let mut it = pieces.into_iter();
                             done = it.next().expect("a mapped annotation has a carrier");
                             more = it.collect();
+                            generator |= if raw.provenance.class_name == "HATCH" {
+                                GEN_HATCH_LOOP
+                            } else {
+                                GEN_TEXT_CARRIER
+                            };
                         }
                         Ok(None) if made_clipped => {
                             *annotation_counts
@@ -3278,7 +3320,12 @@ impl<'a> PvecConversion<'a> {
                     }
                     let key = keyed
                         .then(|| {
-                            entity_key(window.map(|k| windows[k].0.handle), &raw.provenance, 0, 0)
+                            entity_key(
+                                window.map(|k| windows[k].0.handle),
+                                &raw.provenance,
+                                generator,
+                                0,
+                            )
                         })
                         .filter(|_| done.geometry.geometry().is_some());
                     let outcome = Outcome {
@@ -3626,6 +3673,8 @@ impl<'a> PvecConversion<'a> {
             None
         };
         let identity = self.identity.clone();
+        let identity_embed = self.identity_embed;
+        let id_map_out = self.id_map_out.clone();
         let identity_seed = self.identity_seed;
         let mut revision = self.revision.clone();
         let Self {
@@ -3665,6 +3714,8 @@ impl<'a> PvecConversion<'a> {
             WriteError::Cancelled => PvecConvertError::Cancelled,
             other => PvecConvertError::Write(other),
         };
+        let weak_keys = keys.iter().filter(|(_, k)| k.weak).count();
+        let id_map: std::cell::RefCell<Option<Vec<u8>>> = std::cell::RefCell::new(None);
         let seal = |written: Option<(&BoundsReport, u64, u64)>,
                     refused: &[(EntityId, String)],
                     components: Option<ComponentsSummary>,
@@ -3700,6 +3751,17 @@ impl<'a> PvecConversion<'a> {
             report.components = components;
             report.regions = found;
             report.sheet = sheet.clone();
+            if let (Some(previous), Some(map)) = (&identity, id_map.borrow().as_deref()) {
+                report.identity = Some(
+                    identity_summary(
+                        previous.as_ref().map(|(_, m)| m.as_slice()),
+                        map,
+                        weak_keys as u64,
+                        spill.is_none(),
+                    )
+                    .map_err(PvecConvertError::Write)?,
+                );
+            }
             Ok((report, fidelity))
         };
         let config = WriteConfig {
@@ -3757,8 +3819,6 @@ impl<'a> PvecConversion<'a> {
                 })
                 .collect()
         };
-        let weak_keys = keys.iter().filter(|(_, k)| k.weak).count();
-        let id_map: std::cell::RefCell<Option<Vec<u8>>> = std::cell::RefCell::new(None);
         let seed = identity_seed
             .or_else(|| revision.as_ref().map(|r| r.source_digest))
             .unwrap_or([0u8; 32]);
@@ -3802,6 +3862,7 @@ impl<'a> PvecConversion<'a> {
                                 previous: previous
                                     .as_ref()
                                     .map(|(b, m)| (b.as_slice(), m.as_slice())),
+                                embed: identity_embed,
                             },
                             spill,
                             &cancel,
@@ -4146,6 +4207,11 @@ impl<'a> PvecConversion<'a> {
             })
             .transpose()
             .map_err(PvecConvertError::Thumbnail)?;
+        let id_map = id_map.into_inner();
+        if let (Some(path), Some(map)) = (&id_map_out, &id_map) {
+            std::fs::write(path, map)
+                .map_err(|e| PvecConvertError::Publish(PublishError::Io(e)))?;
+        }
         Ok(PvecConversionOutput {
             artifact: dest.to_path_buf(),
             report,
@@ -4163,7 +4229,7 @@ impl<'a> PvecConversion<'a> {
                 }
                 notes
             },
-            id_map: id_map.into_inner(),
+            id_map,
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
         })
@@ -6220,6 +6286,7 @@ fn promote_leaf(
         (None, Some(v)) => crate::pvec::InstanceStep {
             block_name: "*VIEWPORT".into(),
             insert_handle: v,
+            cell: None,
         },
         (None, None) if f.matrix() == [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] => {
             return gated(record, prov, gate);
@@ -6234,6 +6301,7 @@ fn promote_leaf(
             insert_handle: prov
                 .handle
                 .unwrap_or_else(|| crate::cad::ItemHandle::new(1)),
+            cell: None,
         },
     };
     let composed = match ComposedTransform::identity().push_inner_coefficients(step, f.matrix()) {

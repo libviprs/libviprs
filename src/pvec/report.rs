@@ -249,6 +249,18 @@ pub struct SheetPlotSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IdentitySummary {
+    pub lineage: String,
+    pub ordinal: u32,
+    pub carried: u64,
+    pub changed: u64,
+    pub retired: u64,
+    pub allocated: u64,
+    pub weak: u64,
+    pub successors: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversionReport {
     pub schema_version: u32,
     pub totals: Totals,
@@ -269,6 +281,8 @@ pub struct ConversionReport {
     pub pdf: Option<PdfSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sheet: Option<SheetSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<IdentitySummary>,
     pub entities: Vec<EntityRow>,
 }
 
@@ -473,6 +487,7 @@ impl ReportBuilder {
             regions: None,
             pdf: None,
             sheet: None,
+            identity: None,
             entities,
         })
     }

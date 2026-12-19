@@ -664,7 +664,16 @@ impl GridFrame {
             m[4] += dc * ux + dr * vx;
             m[5] += dc * uy + dr * vy;
         }
-        let path = self.parent_path.child(self.name.clone(), self.handle);
+        let cell = (self.cells > 1).then(|| {
+            let (row, col) = (index / self.columns, index % self.columns);
+            (
+                u32::try_from(row).unwrap_or(u32::MAX),
+                u32::try_from(col).unwrap_or(u32::MAX),
+            )
+        });
+        let path = self
+            .parent_path
+            .child_at(self.name.clone(), self.handle, cell);
         if let Some(g) = self.plan {
             // OCS to the container through the arbitrary axis algorithm, then the parent's map.
             let (ax, ay) = crate::vector::tessellate::arbitrary_axes(self.normal);
@@ -695,6 +704,7 @@ impl GridFrame {
         let step = InstanceStep {
             block_name: self.name.clone(),
             insert_handle: self.handle,
+            cell,
         };
         let composed = self
             .parent

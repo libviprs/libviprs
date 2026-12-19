@@ -116,6 +116,7 @@ pub struct PdfPathEntity {
     pub fill_pattern: Option<PdfFillPattern>,
     pub pattern_unread: bool,
     pub active_clips: Vec<u64>,
+    pub oc_groups: Vec<String>,
     pub soft_masked: bool,
     pub text_clipped: bool,
     pub stroke_params: PdfStrokeParams,
@@ -511,6 +512,7 @@ pub fn extract_page_paths_from_bytes(
         image_bytes: 0,
         oc: OcModel::load(&doc),
         hidden: 0,
+        oc_open: Vec::new(),
     };
     let resources = inherited_resources(&doc, page_id)?;
     run.stream(&ops, resources, base, 0)?;
@@ -1181,6 +1183,25 @@ fn as_dict<'a>(doc: &'a Document, obj: &'a Object) -> Option<&'a Dictionary> {
     deref(doc, obj)?.as_dict().ok()
 }
 
+fn group_name(doc: &Document, target: &Object) -> Option<String> {
+    let dict = as_dict(doc, target)?;
+    let named = |group: &Object| {
+        let name = as_dict(doc, group)?.get(b"Name").ok()?;
+        lopdf::decode_text_string(deref(doc, name)?).ok()
+    };
+    match dict.get(b"OCGs").ok().and_then(|o| deref(doc, o)) {
+        Some(Object::Array(groups)) => Some(
+            groups
+                .iter()
+                .filter_map(named)
+                .collect::<Vec<String>>()
+                .join("\u{1f}"),
+        ),
+        Some(single) => named(single),
+        None => named(target),
+    }
+}
+
 fn resolve_dict<'a>(
     doc: &'a Document,
     obj: &'a Object,
@@ -1278,6 +1299,7 @@ struct Run<'a> {
     image_bytes: u64,
     oc: Option<OcModel>,
     hidden: u32,
+    oc_open: Vec<Option<String>>,
 }
 
 struct Saved {
@@ -1336,6 +1358,7 @@ impl Run<'_> {
         depth: u32,
     ) -> Result<(), PdfVectorError> {
         let base = self.stack.len();
+        let oc_base = self.oc_open.len();
         let mut path = PathState::default();
         let mut marks: Vec<bool> = Vec::new();
         for op in ops {
@@ -1367,23 +1390,32 @@ impl Run<'_> {
                 self.tracker.runs.truncate(runs_before);
             }
             match op.operator.as_str() {
-                "BMC" => marks.push(false),
+                "BMC" => {
+                    marks.push(false);
+                    self.oc_open.push(None);
+                }
                 "BDC" => {
-                    let hide = match (op.operands.as_slice(), &self.oc) {
-                        ([Object::Name(tag), Object::Name(prop)], Some(oc)) if tag == b"OC" => {
+                    let target = match op.operands.as_slice() {
+                        [Object::Name(tag), Object::Name(prop)] if tag == b"OC" => {
                             let doc = self.doc;
                             resources
                                 .and_then(|r| r.get(b"Properties").ok())
                                 .and_then(|p| as_dict(doc, p))
                                 .and_then(|p| p.get(prop).ok())
-                                .is_some_and(|target| !oc.shows(doc, target, PdfLayerMode::View))
                         }
+                        _ => None,
+                    };
+                    let hide = match (target, &self.oc) {
+                        (Some(target), Some(oc)) => !oc.shows(self.doc, target, PdfLayerMode::View),
                         _ => false,
                     };
+                    self.oc_open
+                        .push(target.and_then(|t| group_name(self.doc, t)));
                     self.hidden += u32::from(hide);
                     marks.push(hide);
                 }
                 "EMC" => {
+                    self.oc_open.pop();
                     if marks.pop() == Some(true) {
                         self.hidden -= 1;
                     }
@@ -1577,6 +1609,7 @@ impl Run<'_> {
             }
         }
         self.stack.truncate(base);
+        self.oc_open.truncate(oc_base);
         self.hidden -= marks.iter().filter(|h| **h).count() as u32;
         Ok(())
     }
@@ -1658,6 +1691,7 @@ impl Run<'_> {
             fill_pattern: self.fill_pattern,
             pattern_unread: self.pattern_unread,
             active_clips: self.clips.clone(),
+            oc_groups: self.oc_open.iter().flatten().cloned().collect(),
             soft_masked: self.soft_mask,
             text_clipped: self.text_clip,
             stroke_params: self.stroke.clone(),
