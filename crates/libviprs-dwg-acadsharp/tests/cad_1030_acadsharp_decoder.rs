@@ -1,24 +1,14 @@
-//! The `acadsharp-rs` provider behind `CadDecoder` (issue #1030).
-//!
-//! Two kinds of test live here. The ones that need no native library (the
-//! version stamp, the feature wiring) always run. The ones that open a drawing
-//! need the NativeAOT archive `acadsharp-rs` links; without one they say so and
-//! return, unless `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1` is set, in which case a
-//! missing archive is a failure. A skipped lane is the same colour as a passing
-//! one, so the gate that is meant to exercise the native path sets the variable.
-#![cfg(feature = "dwg-acadsharp")]
-
 use std::path::Path;
 
-use libviprs::cad::acadsharp::{
-    AcadSharpDecoder, ProviderLimits, SUPPORTED_DWG_VERSIONS, is_supported_version,
-};
 use libviprs::cad::{
     CadDecoder, CadError, CadSource, CollectSink, DecodeReport, DiagnosticCode, PrimitiveKind,
     ViewKind,
 };
+use libviprs_dwg_acadsharp::{
+    AcadSharpDecoder, ProviderLimits, SUPPORTED_DWG_VERSIONS, is_supported_version,
+};
 
-const SAMPLE: &[u8] = include_bytes!("fixtures/cad/sample_AC1018.dwg");
+const SAMPLE: &[u8] = include_bytes!("../../../tests/fixtures/cad/sample_AC1018.dwg");
 
 fn decoder() -> Option<AcadSharpDecoder> {
     match AcadSharpDecoder::new() {
@@ -61,10 +51,11 @@ fn probe_reads_only_the_stamp() {
     assert!(!d.probe(CadSource::Bytes(b"AC10")).unwrap());
     assert!(!d.probe(CadSource::Bytes(&[])).unwrap());
 
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/sample_AC1018.dwg");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/sample_AC1018.dwg");
     assert!(d.probe(CadSource::Path(&path)).unwrap());
 
-    let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/absent.dwg");
+    let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/absent.dwg");
     assert!(matches!(
         d.probe(CadSource::Path(&missing)),
         Err(CadError::Io(_))
@@ -93,17 +84,12 @@ fn a_real_dwg_opens_lists_views_and_streams_primitives() {
         sink.len() as u64,
         "everything delivered was counted, and nothing else"
     );
-    // The sample has lines and text; a decoder that produced only one kind of
-    // shape has lost something.
     assert!(report.counts().get(PrimitiveKind::Line) > 0);
     assert!(report.counts().get(PrimitiveKind::Text) > 0);
     assert!(
         report.counts().get(PrimitiveKind::Polygon) > 0,
         "closed boundaries cross as Polygons"
     );
-    // Measured on native x86_64 against the `acadsharp-3.7.1-viprs.1` archive.
-    // The numbers are the sample's own, so a change here is a change in what
-    // the provider emits and wants a reason.
     let counts: Vec<_> = report.counts().iter().collect();
     assert_eq!(
         counts,
@@ -137,7 +123,8 @@ fn a_real_dwg_opens_lists_views_and_streams_primitives() {
 #[test]
 fn path_and_bytes_give_the_same_primitives() {
     let Some(d) = decoder() else { return };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/sample_AC1018.dwg");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cad/sample_AC1018.dwg");
     let mut a = CollectSink::new();
     let mut b = CollectSink::new();
     d.open(CadSource::Path(&path))
@@ -172,7 +159,6 @@ fn warnings_become_diagnostics_with_their_codes_and_the_view() {
             diag.message()
         );
     }
-    // The provider's own codes keep their numbers.
     assert!(
         report
             .diagnostics()

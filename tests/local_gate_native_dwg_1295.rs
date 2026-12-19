@@ -1,17 +1,3 @@
-//! The native DWG cells run on a schedule, as a local-gate entry (issue #1295).
-//!
-//! Hosted Actions are off in every repo, so the "hosted lane" the issue asked
-//! for cannot exist. What I do instead is keep the job in `.github/workflows/`
-//! (the job list `tools/local-ci.py` reads), give it one script that both the
-//! runner and the scheduler call, and put the scheduling on MARS. This file
-//! holds those pieces together so the lane cannot quietly stop being one:
-//!
-//! * the workflow names no command of its own, it calls `tools/native-dwg-cell.sh`;
-//! * every test file that insists on the native archive is run by that script;
-//! * the archive is pinned by URL and SHA-256 in a reviewable file;
-//! * `make native-dwg` is the entry point, and `make ci` stays off the network;
-//! * the MARS scheduler and its cron entry exist and only drive docker.
-
 fn workflow() -> String {
     read(".github/workflows/native-dwg.yml")
 }
@@ -47,7 +33,7 @@ fn pin(key: &str) -> String {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads files, which Miri's isolation refuses
+#[cfg_attr(miri, ignore)]
 fn the_workflow_is_scheduled_and_calls_the_one_script() {
     assert!(
         workflow().contains("schedule:"),
@@ -86,7 +72,7 @@ fn the_workflow_is_scheduled_and_calls_the_one_script() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads files, which Miri's isolation refuses
+#[cfg_attr(miri, ignore)]
 fn the_pin_names_the_release_and_a_sha256() {
     assert!(
         pin("url")
@@ -99,7 +85,7 @@ fn the_pin_names_the_release_and_a_sha256() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads files, which Miri's isolation refuses
+#[cfg_attr(miri, ignore)]
 fn the_cell_script_verifies_the_archive_and_requires_it() {
     let cell = cell();
     for needle in [
@@ -107,7 +93,7 @@ fn the_cell_script_verifies_the_archive_and_requires_it() {
         "sha256sum",
         "ACADSHARP_NATIVE_DIR",
         "LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1",
-        "--features dwg-acadsharp",
+        "-p libviprs-dwg-acadsharp",
     ] {
         assert!(
             cell.contains(needle),
@@ -117,9 +103,10 @@ fn the_cell_script_verifies_the_archive_and_requires_it() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // lists a directory, which Miri's isolation refuses
+#[cfg_attr(miri, ignore)]
 fn every_test_that_requires_the_native_archive_is_run_by_the_cell() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/libviprs-dwg-acadsharp/tests");
     let mut needing = Vec::new();
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
@@ -147,7 +134,7 @@ fn every_test_that_requires_the_native_archive_is_run_by_the_cell() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads files, which Miri's isolation refuses
+#[cfg_attr(miri, ignore)]
 fn make_native_dwg_is_the_entry_and_make_ci_stays_off_the_network() {
     let mk = makefile();
     let target: Vec<&str> = mk
@@ -175,7 +162,7 @@ fn make_native_dwg_is_the_entry_and_make_ci_stays_off_the_network() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads files, which Miri's isolation refuses
+#[cfg_attr(miri, ignore)]
 fn the_mars_scheduler_only_drives_docker_and_has_a_cron_entry() {
     assert!(scheduler().contains("docker run --rm"));
     assert!(scheduler().contains("tools/native-dwg-cell.sh"));
@@ -199,7 +186,7 @@ fn the_mars_scheduler_only_drives_docker_and_has_a_cron_entry() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore)] // reads files, which Miri's isolation refuses
+#[cfg_attr(miri, ignore)]
 fn contributing_documents_the_lane_and_the_install_step() {
     let doc = contributing();
     for needle in [

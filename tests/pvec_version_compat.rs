@@ -42,15 +42,15 @@ fn pin() -> Value {
     serde_json::from_str(&read(PIN)).unwrap_or_else(|e| panic!("{PIN} is not JSON: {e}"))
 }
 
-/// The revision a git dependency in `Cargo.toml` is pinned to.
-fn cargo_rev(dep: &str) -> String {
+/// The version a registry dependency in `Cargo.toml` is pinned to, without its `=`.
+fn cargo_version(dep: &str) -> String {
     read("Cargo.toml")
         .lines()
         .find(|l| l.starts_with(&format!("{dep} = {{")))
-        .and_then(|l| l.split("rev = \"").nth(1))
+        .and_then(|l| l.split("version = \"").nth(1))
         .and_then(|r| r.split('"').next())
-        .unwrap_or_else(|| panic!("no pinned revision for {dep} in Cargo.toml"))
-        .to_string()
+        .map(|v| v.trim_start_matches('=').to_string())
+        .unwrap_or_else(|| panic!("no pinned version for {dep} in Cargo.toml"))
 }
 
 /// A conversion of a drawing with the kinds in `cell`, and the artifact it wrote.
@@ -122,8 +122,8 @@ fn doc_problems(doc: &str, pin: &Value) -> Vec<String> {
         }
     };
     must_say(
-        "the PVec revision",
-        pin["pvec_rev"].as_str().unwrap(),
+        "the PVec version",
+        &format!("`pvec-facade` {}", pin["pvec_version"].as_str().unwrap()),
         &mut out,
     );
     must_say(
@@ -136,8 +136,8 @@ fn doc_problems(doc: &str, pin: &Value) -> Vec<String> {
     );
     let p = &pin["providers"]["acadrust"];
     must_say(
-        "the provider revision",
-        p["crate_rev"].as_str().unwrap(),
+        "the provider version",
+        p["crate_version"].as_str().unwrap(),
         &mut out,
     );
     let versions = p["dwg_versions"].as_array().unwrap();
@@ -162,17 +162,17 @@ fn doc_problems(doc: &str, pin: &Value) -> Vec<String> {
 /// Everything wrong with `pin` read against the code.
 fn pin_problems(pin: &Value) -> Vec<String> {
     let mut out = Vec::new();
-    if pin["pvec_rev"].as_str() != Some(&cargo_rev("pvec-facade")) {
+    if pin["pvec_version"].as_str() != Some(&cargo_version("pvec-facade")) {
         out.push(format!(
-            "the pinned PVec revision {} is not the one Cargo.toml links",
-            pin["pvec_rev"]
+            "the pinned PVec version {} is not the one Cargo.toml links",
+            pin["pvec_version"]
         ));
     }
     let p = &pin["providers"]["acadrust"];
-    if p["crate_rev"].as_str() != Some(&cargo_rev("acadrust")) {
+    if p["crate_version"].as_str() != Some(&cargo_version("acadrust")) {
         out.push(format!(
-            "the pinned acadrust revision {} is not the one Cargo.toml links",
-            p["crate_rev"]
+            "the pinned acadrust version {} is not the one Cargo.toml links",
+            p["crate_version"]
         ));
     }
     let code: Vec<String> = SUPPORTED_DWG_VERSIONS
@@ -232,7 +232,7 @@ fn the_pin_and_the_code_agree() {
 #[cfg_attr(miri, ignore)]
 fn changing_the_pin_without_the_document_turns_it_red() {
     let mut p = pin();
-    p["pvec_rev"] = json!("0000000000000000000000000000000000000000");
+    p["pvec_version"] = json!("9.9.9");
     assert!(!doc_problems(&read(DOC), &p).is_empty());
     let mut p = pin();
     p["providers"]["acadrust"]["dwg_versions"][6] = json!("AC1099");
@@ -260,7 +260,7 @@ fn changing_what_the_code_does_without_the_pin_turns_it_red() {
     let mut p = pin();
     p["providers"]["acadrust"]["minimum"] = json!("AC1015");
     p["capabilities_written"] = json!([]);
-    p["pvec_rev"] = json!("deadbeef");
+    p["pvec_version"] = json!("0.0.0");
     let bad = pin_problems(&p);
     assert!(bad.len() >= 3, "{bad:?}");
 }

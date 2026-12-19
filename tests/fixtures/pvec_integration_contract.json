@@ -2,7 +2,7 @@
  "schema": 1,
  "pins": {
   "pvec": {
-   "rev": "544afaf8ee07e75bcb4575c861ced01a3a700fc0",
+   "version": "0.2.0",
    "container_writes": "1.0",
    "capabilities_written": [
     5,
@@ -46,7 +46,7 @@
   },
   "provider": {
    "name": "acadrust",
-   "crate_rev": "61bfc1c6ed6b9284f64df1b682ac29dab4082c80",
+   "crate_version": "0.1.0",
    "minimum": "AC1014",
    "dwg_versions": [
     "AC1014",
@@ -60,7 +60,7 @@
   }
  },
  "frozen_against": {
-  "tests/fixtures/pvec_bench_corpus.json": "75b6d435f11a47c8408872b5c903700246b025d0be2e37f140719c894454ef58",
+  "tests/fixtures/pvec_bench_corpus.json": "92bd62569f4ba458df79fa1dd4fab86eeef15d03c88145d204e9f75353d0862a",
   "tests/fixtures/pvec_bench_baseline.json": "84afe74abb0efebab67c58797e699dd2e77d10616019d2bcde08c291cafb5022",
   "tests/fixtures/pvec_corpus_baseline.json": "6bd4c944688bc202c886ac31bf5d18a009d53e7e9f3f56e34c81c25fcb5c509e"
  },

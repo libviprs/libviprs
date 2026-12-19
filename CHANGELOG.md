@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+0.7.0 was never published to crates.io (the newest release there is 0.6.1), so 0.8.0 carries everything 0.7.0 held as well.
+
+### Breaking
+
+- **The `dwg-acadsharp` feature and `cad::acadsharp` are gone from libviprs; the experimental ACadSharp provider is the `libviprs-dwg-acadsharp` crate** (issue #1826, part of #1819). `acadsharp-rs` is a git dependency whose build script links a NativeAOT archive, so it can't go to crates.io, and while libviprs named it libviprs couldn't either. The provider moved, unchanged, to `crates/libviprs-dwg-acadsharp`, a `publish = false` member of this workspace that implements the public `cad::CadDecoder` trait, so `libviprs::cad::acadsharp::{AcadSharpDecoder, ProviderLimits, SUPPORTED_DWG_VERSIONS, is_supported_version}` are now `libviprs_dwg_acadsharp::...` under the same names. `ProviderKind::AcadSharp` is gone with it: `decoder_for` and `default_decoder` only build acadrust, and a caller that wants ACadSharp builds `AcadSharpDecoder::new()` (with `with_limits(ProviderLimits::hardened())` where it used to pass `hardened`) and hands it to `convert` like any decoder. The native DWG lane runs the moved tests with `cargo test -p libviprs-dwg-acadsharp`. See "The ACadSharp provider is a crate of its own" in MIGRATION.md.
+
+- **`PmTilesError::UnsupportedTileFormat` names the format as text** (issue #1853, PR #1872). The `format` field is a `&'static str` (`"raw"`) where it was a `sink::TileFormat`, so the PMTiles error type no longer reaches into the sink layer, and the message reads "raw has no PMTiles tile type". A match that names the field with a `TileFormat` stops compiling. See "`PmTilesError::UnsupportedTileFormat` names the format as text" in MIGRATION.md.
+
+- **The PMTiles constructors lose the `try_` prefix** (issue #1853, PR #1881). Same signatures, new names: `Reader::try_open` and `Reader::try_new` are `Reader::open` and `Reader::new`, `Writer::try_new` is `Writer::new`, `FileRangeReader::try_open` and `FileRangeReader::try_from_file` are `FileRangeReader::open` and `FileRangeReader::from_file`, `Header::try_decode` is `Header::decode`, `TileType::try_from_tile_format` is `TileType::from_tile_format` and `Metadata::try_from_json` is `Metadata::from_json`. Nothing infallible sat next to any of them, so the prefix said nothing. The 0.6.1 crate has the old names, so this one hits a caller coming from crates.io.
+
+- **`ValidationLimits::default().max_directory_bytes` is 4 MiB, down from 16 MiB** (issue #1853, PR #1881). The validator now shares the reader's `reader::MAX_DIRECTORY_BYTES`, so it no longer passes a directory the reader refuses. `with_max_directory_bytes` puts the old ceiling back.
+
+- **`Writer::add_tile` takes four arguments and hashes the payload itself** (issue #1853, PR #1881). The old five-argument form, where you hand in a digest you already computed, is now `Writer::add_tile_with_hash(z, x, y, bytes, digest)`. A call that passed `content_hash(bytes)` of the same bytes can drop the last argument.
+
+- **`PdfTextRun` and `PdfImagePlacement` gain a field, `text_clipped`** (issue #1844, PR #1868). It is true when the run or the picture was painted under a clip to the shapes of text (`Tr` 4 to 7). Neither type is `#[non_exhaustive]`, so a struct literal of either outside this crate no longer compiles.
+
+- **`PvecConversionOutput` and `PdfConversionOutput` gain a field, `id_map`** (issue #1842). It holds the id map of a conversion that carries an identity, and `None` otherwise. Neither type is `#[non_exhaustive]`, so a struct literal outside this crate no longer compiles (both are only ever returned).
+
+### Added
+
+- **`cad::decode_escapes` is public** (issue #1826). It turns the MIF `\U+XXXX` and `%%c`/`%%d`/`%%p` codes of a DWG text into the characters a person reads, and a provider outside this crate (the ACadSharp one in `libviprs-dwg-acadsharp`) decodes its text with it the same way acadrust does.
+
+- **`EngineEvent` is `Serialize` and `Deserialize` behind the `serde` feature, and `libviprs::wire` is new** (issue #1860, PR #1874). `PixelFormat` and `StripWorkUnit`, which the event carries, derive them too. `wire::JobDescriptor { job_id, plan, config, source }` is the message sent once per job (it carries the whole `PyramidPlan` and `EngineConfig`, and `config.cancel` is skipped), and `wire::TileBatch { job_id, batch_index, tiles }` is the repeated one, which names the plan by `job_id` and carries only `TileCoord`s. Transport, retries and the worker handshake stay out of tree. The default build is unchanged.
+
+- **`pvec::identity` gives a DWG entity or a PDF path a stable key** (issue #1842, PRs #1883 and #1894, part of #1835). `identity::entity_key` makes the scheme 1 key of a DWG entity (viewport, block path, entity handle or its class and layer, generator, part number) and `identity::pdf_entity_key` the scheme 2 key of a PDF path (page, a hash of the curve, a counter for identical curves), as an `EntityKey { bytes, weak }`, with `SCHEME_DWG_HANDLE` and `SCHEME_PDF_CONTENT` naming the two schemes. `pvec::writer::write_geometry_keyed` writes geometry under those keys and returns the artifact with its id map, and takes the previous revision's artifact and map so a key that survives keeps its id. `docs/pvec-dwg-support.md` has the table of what happens to the keys when a drawing is edited.
+
+- **`PvecConversion::identity(previous)`, `PdfConversion::identity(previous)` and `source_revision(label)`** (issue #1842, PR #1883). `identity` takes the bytes of the parent artifact and its id map, or `None` for the first revision, whose lineage seed is the SHA-256 of the source file, and the id map comes back in `id_map` on the output. `source_revision` records a revision label in the artifact (and `identity` turns the record on with an empty label when none is set). A conversion that spills to files carries the identity too, and an identity turns the streamed-leaves path off. When a derived part of a DWG entity is gone and part 0 is still live, the retired key points at part 0 (PR #1896).
+
+- **`pvec::writer::write_geometry_streamed` takes its entities as an iterator of results** (issue #1831). The writer gets each entity as it is produced instead of a collected vector, and it needs `WriteConfig::leaves`. `WriteError` (already `#[non_exhaustive]`) gains `StreamNeedsLeaves`, `Source`, `MissingKey` and `PreviousRevision`.
+
+### Changed
+
+- **`PvecLayoutSet::identity` gives each sheet of a paper-layout run its own identity** (issue #1947). It takes a lookup from a sheet's file name (`plan.02-SHEET_A.pvec`) to the parent artifact and id map of that sheet, or `None` for a sheet with no parent, and each sheet's lineage seed is now the source digest plus its own file name, so two sheets of one drawing never share a lineage. A sheet with a parent stays in the parent's lineage. Setting it turns on the source revision record with an empty label when `source_revision` was not set. The lookup key includes the sheet number (`plan.02-SHEET_A.pvec`), so inserting or reordering a paper layout renames the sheet and it starts a new lineage. Tests in `tests/pvec_1947_layout_set_identity.rs`.
+
+- **A PDF underlay page whose text can't be turned into characters now says so** (issue #1844). Text shown in a font with no usable character map (a composite font with no `ToUnicode`, a Type3 font with no `ToUnicode`, or text shown with no font selected) used to drop out of the plot with no note. The page reader counts those runs in the new public field `PdfVectorPage::texts_not_recovered`, and the underlay says `underlay-content-not-drawn` for the page when it is above zero. `PdfVectorPage` is not `#[non_exhaustive]`, so a struct literal of it outside this crate no longer compiles (the fuzz clip body was the only one in the workspace and now sets it). Tests in `tests/pvec_1844_left_out.rs`, which also pin the notes for soft-masked fills, glyph clips, mesh shadings and function shadings.
+
+- **`pvec::flatten::Flattened` has three new public fields, `distinct_blocks`, `prototype_leaves` and `max_depth`** (issue #1832, E3.3). They say how much the flattener expanded: the block definitions opened, the leaf entities of those definitions counted once, and the deepest nesting. `Flattened` is not `#[non_exhaustive]`, so a struct literal of it outside this crate no longer compiles (nothing in the workspace builds one, and the type is only ever returned). What a conversion writes does not change.
+
+- **The PVec crates come from crates.io at 0.2.0** (issue #1835, part of #1819). The nine crates libviprs builds against are published and pinned `=0.2.0`, the facade by its published name `pvec-facade`. `pvec-scene` stays a git dev-dependency at the v0.2.0 commit, and a `[patch]` sends its PVec dependencies to the registry so one copy of each builds.
+
+- **acadrust comes from crates.io as `libviprs-acadrust` `=0.1.0`** (issue #1819). It is upstream acadrust at `6952c28d` plus one commit, published under our own crate name, so the manifest has no git source for it any more: `acadrust = { package = "libviprs-acadrust", version = "=0.1.0" }`.
+
+- **CI, `tools/Dockerfile.ci` and the README install libpdfium 8212** (the `pdfium-8212` release of libviprs-dep, digests pinned), up from 8085 (issue #1823). The bindings stay on `pdfium_7881`, so `DECLARED_GAP` in `tests/pdfium_abi_and_binary_pins.rs` is now 7881 against 8212. From 8085 to 8212 the public headers change no function, signature or struct and the exported `FPDF_*` set is identical, and `cargo test --features pdfium` passes against the 8212 library on arm64 and x64.
+
+- **A dedupe or checksum resume skips the tiles it already finished** (issue #1859, PR #1892). It used to re-render every finished tile just to rebuild the sink's refs and digests. A seed log (`.libviprs-job.refs`) now sits next to the segment log and grows at each checkpoint, and on resume the sink preloads it, so the encode, the write and the state rebuild are skipped for those tiles (the engine still hands over the rendered tile). A torn, short, corrupt or other-plan log falls back to rendering what it does not cover, and a checkpoint with no log still resumes.
+
+- **With PSLTSCALE set, the shape and text elements of a complex linetype are placed per drawn window** (issue #1848, PR #1885). They used to be placed once in model units, so a viewport's map scale changed their size and spacing. Each window now places its elements with the paper pattern divided by that window's map scale, so the same element plots the same size at 1:2 and 1:4. Text elements take the host's layer and colour, and are dropped where the host's layer is frozen in that window. With PSLTSCALE clear nothing changes.
+
+- **A PDF underlay page draws its `sh` paints, and notes a clip to the shapes of text** (issue #1844, PRs #1886 and #1868). Each `sh` becomes a page-sized fill with the shading as its pattern, in its place in the paint order, under the same clip, band cap, room and work limits as a pattern fill (axial and radial). An `sh` under a soft mask is still only noted. Text or a picture painted under a clip to the shapes of text used to be drawn uncut with no word, and the underlay now says it left that content out.
+
+- **The PVec sink streams the artifact to staging** (issue #1850, PR #1867). `finish_to` used to build the whole artifact as one `Vec` and then write it, so finishing held it twice even with a spilling writer. It hands a buffered staging file to the writer's `finish_to` now, so the artifact is never built in memory, and the staging and spill roots stay empty on every exit path.
+
+- **A conversion that spills and is indexed feeds the writer while it classifies** (issue #1831, PR #1887, and issue #1902). With no sheet frame and no IMAGE entity in the walk, the writer takes each outcome as the producer sends it, so the vector of every classified geometry is never built, and it no longer holds the view list, the string-keyed maps or the report rows behind it. Any other conversion keeps the in-memory path, and the bytes written do not change.
+
+- **PMTiles reader leaf cache hits take a read lock** (issue #1854, PR #1873). The leaf cache was a `Mutex` that every lookup locked exclusively because a hit moved its entry to the front. It is a `RwLock` now, a hit stamps its slot from an atomic tick, and a miss under the write lock drops the oldest stamp when it is over the count or the entry budget. I did not time it, so there is no number here.
+
+- **`Raster::conv` and `try_conv` at `Precision::Integer` on u8 rasters run a fixed-point path** (issue #1901, part of #1857). It accumulates in i32 straight off the u8 rows, and falls back to the old path when the worst-case sum would not fit an i32. The output is the same bytes, pinned by `tests/convolution_1901_fixed_digest.rs`.
+
+- **The published package leaves out test data** (issue #1828, PR #1830). `tests/fixtures`, `conformance/`, `oracle-captures/convolution/`, `web/` and `docs/spikes` are in the `exclude` list, which took the `.crate` from 10.5 MiB to under crates.io's 10 MiB limit. `tests/package_size_1828.rs` holds it.
+
 ## [0.7.0] — 2026-12-04
 
 Everything under `pvec` and `pvec_convert`, and the `pvec-*`, `dwg-acadrust`, `dwg-acadsharp` and `jbig2` features, is new since 0.6.1. So the entries under Breaking change types 0.6.1 did not have: code written against the 0.6.1 crate does not hit them, they only matter to code that built against `main` by git revision between the two releases. What a 0.6.1 build does pick up without asking is `dwg-acadrust` as a default feature (see Changed).
@@ -9113,6 +9175,7 @@ common 0.2.0 call sites.
 
 Phase-3 hardening: manifest v1, sinks, resume, retry, dedupe, tracing.
 
+[0.8.0]: https://github.com/libviprs/libviprs/releases/tag/v0.8.0
 [0.7.0]: https://github.com/libviprs/libviprs/releases/tag/v0.7.0
 [0.6.1]: https://github.com/libviprs/libviprs/releases/tag/v0.6.1
 [0.6.0]: https://github.com/libviprs/libviprs/releases/tag/v0.6.0

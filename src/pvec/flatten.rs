@@ -369,6 +369,13 @@ pub struct Flattened {
     pub unplaced: Vec<UnplacedLeaf>,
     /// How many block instances were opened (a MINSERT counts rows times columns).
     pub instances: u64,
+    /// How many distinct block definitions were opened at least once (names compared exactly).
+    pub distinct_blocks: u64,
+    /// The leaf (non-INSERT) entities of each distinct block definition, counted once. This is what
+    /// an instanced form would store as prototypes, where `entities` is what flattening wrote.
+    pub prototype_leaves: u64,
+    /// The deepest nesting reached: 1 for an INSERT in the layout, 2 for one inside that block.
+    pub max_depth: u32,
     /// Bytes the guard charged for the run, always within the configured allocation ceiling.
     pub allocated_bytes: u64,
 }
@@ -449,6 +456,7 @@ impl<'a, P: DwgProvider + ?Sized> BlockResolver<'a, P> {
             source,
             layout,
             out: Flattened::default(),
+            defs: std::collections::BTreeSet::new(),
         };
         let root = self.open(scope).map_err(FlattenError::Provider)?;
         let mut stack = vec![Frame::Cursor {
@@ -458,6 +466,7 @@ impl<'a, P: DwgProvider + ?Sized> BlockResolver<'a, P> {
             path: InstancePath::root(),
             block: None,
             seen: 0,
+            first: false,
         }];
         while let Some(top) = stack.last_mut() {
             match top {
@@ -468,6 +477,7 @@ impl<'a, P: DwgProvider + ?Sized> BlockResolver<'a, P> {
                     path,
                     block,
                     seen,
+                    first,
                 } => {
                     let Some(mut entity) = cursor.next_entity().map_err(FlattenError::Provider)?
                     else {
@@ -494,6 +504,7 @@ impl<'a, P: DwgProvider + ?Sized> BlockResolver<'a, P> {
                             stack.push(grid);
                         }
                     } else if let Some(g) = plan {
+                        walk.out.prototype_leaves += u64::from(*first);
                         entity.provenance.block_path = path.clone();
                         match place(&entity, g) {
                             Ok((entity, matrix, edge_on)) => walk.out.entities.push(FlatEntity {
@@ -505,6 +516,7 @@ impl<'a, P: DwgProvider + ?Sized> BlockResolver<'a, P> {
                             Err(why) => walk.out.unplaced.push(UnplacedLeaf { entity, why }),
                         }
                     } else {
+                        walk.out.prototype_leaves += u64::from(*first);
                         walk.leaf(entity, composed, path)?;
                     }
                 }
@@ -526,6 +538,11 @@ impl<'a, P: DwgProvider + ?Sized> BlockResolver<'a, P> {
                     match self.open(&scope) {
                         Ok(cursor) => {
                             walk.out.instances += 1;
+                            let first = walk.defs.insert(name.clone());
+                            walk.out.max_depth = walk
+                                .out
+                                .max_depth
+                                .max(u32::try_from(cell_path.depth()).unwrap_or(u32::MAX));
                             stack.push(Frame::Cursor {
                                 cursor,
                                 composed,
@@ -533,6 +550,7 @@ impl<'a, P: DwgProvider + ?Sized> BlockResolver<'a, P> {
                                 path: cell_path,
                                 block: Some(name),
                                 seen: 0,
+                                first,
                             });
                         }
                         Err(ProviderError::NoSuchScope(_)) => {
@@ -562,6 +580,7 @@ impl<'a, P: DwgProvider + ?Sized> BlockResolver<'a, P> {
                 }
             }
         }
+        walk.out.distinct_blocks = walk.defs.len() as u64;
         walk.out.allocated_bytes = walk.guard.allocated_bytes();
         Ok(walk.out)
     }
@@ -585,6 +604,8 @@ enum Frame<'a> {
         path: InstancePath,
         block: Option<String>,
         seen: u64,
+        /// Whether this is the first opening of its block definition, so its leaves are prototypes.
+        first: bool,
     },
     /// One INSERT, stepping through its grid cells.
     Grid(GridFrame),
@@ -775,6 +796,8 @@ struct Walk<'s, S: ProvenanceSink> {
     source: &'s str,
     layout: &'s str,
     out: Flattened,
+    /// Block definitions opened so far.
+    defs: std::collections::BTreeSet<String>,
 }
 
 impl<S: ProvenanceSink> Walk<'_, S> {

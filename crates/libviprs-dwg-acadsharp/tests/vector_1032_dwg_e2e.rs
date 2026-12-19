@@ -1,20 +1,13 @@
-//! A real DWG through the whole pipeline: decoder, tiler, vector PMTiles
-//! (issues #1030, #1031 and #1032 together).
-//!
-//! Needs the native acadsharp archive; without one it says so and returns,
-//! unless `LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1` makes that a failure.
-#![cfg(feature = "dwg-acadsharp")]
-
-use libviprs::cad::acadsharp::AcadSharpDecoder;
 use libviprs::cad::{CadDecoder, CadSource};
 use libviprs::pmtiles::validate::{ValidationLimits, validate_bytes};
 use libviprs::vector::VectorArchive;
 use libviprs::vector::tiler::{TilerConfig, build_archive_from_view};
+use libviprs_dwg_acadsharp::AcadSharpDecoder;
 
-const SAMPLE: &[u8] = include_bytes!("fixtures/cad/sample_AC1018.dwg");
+const SAMPLE: &[u8] = include_bytes!("../../../tests/fixtures/cad/sample_AC1018.dwg");
 
 #[test]
-#[cfg_attr(miri, ignore)] // touches the filesystem, which Miri isolation blocks
+#[cfg_attr(miri, ignore)]
 fn a_real_dwg_becomes_a_valid_black_line_archive() {
     let decoder = match AcadSharpDecoder::new() {
         Ok(d) => d,

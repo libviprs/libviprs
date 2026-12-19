@@ -8,8 +8,8 @@ them to its recorded hash.
 
 ## The five pins
 
-**1. PVec: the revision, the container version and the capability set this build writes.** This build links
-`pvec` at revision `544afaf8ee07e75bcb4575c861ced01a3a700fc0` and writes container version 1.0. The capabilities it
+**1. PVec: the version, the container version and the capability set this build writes.** This build links
+`pvec-facade` 0.2.0 from crates.io (published from libviprs/pvec `6a292ee1`, #1835) and writes container version 1.0. The capabilities it
 can write are the ones the mapping table (`pvec::mapping::NORMALIZED_TO_PVEC`) gives its ten kinds, ids 5 to 12 of
 PVec's registry. What a build does with other container versions is `docs/pvec-version-compatibility.md`.
 
@@ -40,8 +40,8 @@ the pin with the policy PVec exports, so a change of PVec's policy is a red test
 `a185ad489967d76432990c8bc1688d5b6fafeb9c`, vendored under `tests/fixtures/pvec-gold/` and held to its own index by
 `tests/common/pvec_gold.rs`.
 
-**5. The provider compatibility range.** The default provider is `acadrust`, at revision
-`61bfc1c6ed6b9284f64df1b682ac29dab4082c80`, and it takes DWG versions AC1014 to AC1032. A drawing below AC1014 is
+**5. The provider compatibility range.** The default provider is `acadrust`, at version
+`0.1.0` (`libviprs-acadrust` from crates.io), and it takes DWG versions AC1014 to AC1032. A drawing below AC1014 is
 refused at conversion start. `docs/pvec-version-compatibility.md` has the table.
 
 ## The baselines it was frozen against
@@ -51,7 +51,7 @@ page and the pin moving with it.
 
 | baseline | sha256 |
 |---|---|
-| `tests/fixtures/pvec_bench_corpus.json` | `75b6d435f11a47c8408872b5c903700246b025d0be2e37f140719c894454ef58` |
+| `tests/fixtures/pvec_bench_corpus.json` | `92bd62569f4ba458df79fa1dd4fab86eeef15d03c88145d204e9f75353d0862a` |
 | `tests/fixtures/pvec_bench_baseline.json` | `84afe74abb0efebab67c58797e699dd2e77d10616019d2bcde08c291cafb5022` |
 | `tests/fixtures/pvec_corpus_baseline.json` | `6bd4c944688bc202c886ac31bf5d18a009d53e7e9f3f56e34c81c25fcb5c509e` |
 

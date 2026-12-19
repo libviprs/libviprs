@@ -381,13 +381,13 @@ fn issue_1748_missing_t_block_noted() {
 fn linked(doc: &mut CadDocument, block: &str, connection: &str) -> Table {
     let record = t_block(doc, block);
     let handle = doc.allocate_handle();
-    let mut object = ClassObject::new(ClassObjectData::DataLink(DataLink {
+    let mut object = ClassObject::new(ClassObjectData::DataLink(Box::new(DataLink {
         data_adapter: "AcExcel".to_string(),
         description: "Quantities".to_string(),
         connection_string: connection.to_string(),
         option: 2,
         ..DataLink::default()
-    }));
+    })));
     object.handle = handle;
     object.owner = doc.header.named_objects_dict_handle;
     doc.objects.insert(handle, ObjectType::ClassObject(object));

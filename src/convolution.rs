@@ -297,6 +297,8 @@ use crate::pixel::{PixelFormat, SampleKind, read_sample_f64};
 use crate::raster::{Raster, RasterError, alloc_op_output, try_plane_len};
 use thiserror::Error;
 
+mod fixed;
+
 /// Don't allow the gaussmat/logmat mask radius to go over this
 /// (`MASK_SANITY` in `create/gaussmat.c`).
 const MASK_SANITY: u32 = 5000;
@@ -1905,34 +1907,21 @@ impl Raster {
     /// scale, [`ConvolutionError::NonFiniteMaskParameter`] for a `NaN` or
     /// infinite one, or [`ConvolutionError::Raster`] on allocation
     /// failure.
-    ///
-    /// # What it costs to run
-    ///
-    /// One image-sized allocation, the output, plus a row window of
-    /// `mask height * width * bands * 8` bytes. Peak live memory over a
-    /// three-band uchar image is three bytes a pixel at integer precision and
-    /// twelve at float, where the output is a float image; measured at
-    /// 4000x4000 `Rgb8`, a 3x3 integer `conv` peaks at 98 MiB over a 48 MB
-    /// input.
-    ///
-    /// It used to widen the whole source to `f64` first, which was eight bytes
-    /// a sample on top of all that: the same measurement read 464 MiB, ten
-    /// times the image it was handed (issue #575). `sobel`, `scharr`,
-    /// `prewitt`, `convsep`, `gaussblur`, `compass` and canny's gradient stage
-    /// all run the same traversal and all moved with it.
-    ///
-    /// `tests/convolution_image_sized_allocations.rs` holds those numbers
-    /// rather than this paragraph asserting them: it counts image-sized
-    /// allocations and peak live image-sized bytes a pixel through a counting
-    /// allocator, at two image sizes so a budget has to be a rate, and pins
-    /// both at what they measure.
     pub fn try_conv(
         &self,
         kernel: &Kernel,
         precision: Precision,
     ) -> Result<Raster, ConvolutionError> {
         let dense = DenseKernel::new(kernel)?;
+        if matches!(precision, Precision::Integer) && is_uchar(self.format()) {
+            return fixed::conv_u8_fixed(self, &dense);
+        }
         conv_raster(self, &dense, precision)
+    }
+
+    #[doc(hidden)]
+    pub fn try_conv_integer_unrouted(&self, kernel: &Kernel) -> Result<Raster, ConvolutionError> {
+        conv_raster(self, &DenseKernel::new(kernel)?, Precision::Integer)
     }
 
     /// Convolve the image with `kernel` (libvips `vips_conv`).

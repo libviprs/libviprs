@@ -1,20 +1,3 @@
-//! N8.5 (#1442, slice of #1064): what producing the artifact costs once the entities are
-//! normalized, and how big it is.
-//!
-//! `#[ignore]`d. The input to every measurement is the same: the kept leaves of a cell, taken
-//! through the view profile, ordered, and turned into records. Only `write_geometry`, the one
-//! funnel, is timed. It is written three ways (plain, with PVec's spatial directory, and with the
-//! directory and Tier 0 blocks), and the size split is the difference between them, because the
-//! facade does not expose its directory: geometry is the plain artifact, the index is what the
-//! directory adds, Tier 0 is what the blocks add. That sums to the artifact by construction, and
-//! it is not a stream-by-stream measurement of the file. No component or provenance stream is
-//! written yet (#1093), so those columns are zero.
-//!
-//! ```text
-//! LIBVIPRS_BENCH_HOST=mars cargo test --release --features pvec-convert \
-//!     --test pvec_generation_bench -- --ignored --nocapture generation_bench
-//! ```
-
 #![cfg(all(feature = "pvec-convert", feature = "dwg-acadrust"))]
 
 #[path = "common/pvec_bench.rs"]
@@ -36,7 +19,6 @@ use pvec_bench::{
 };
 use serde_json::{Value, json};
 
-/// The ordered records of a cell: what the writer is handed.
 fn records(bytes: &[u8]) -> Vec<(EntityId, Normalized2DGeometry)> {
     let provider = AcadrustProvider::open(CadSource::Bytes(bytes)).expect("opens");
     let view = ViewProfile::default_profile()
@@ -114,9 +96,6 @@ fn row(cell: &str, bytes: &[u8], platform: &str) -> Value {
         tier0_max_error: None,
     };
     let (indexed, indexed_t) = timed(&items, Some(indexed_cfg)).expect("an indexed write");
-    // Tier 0 asks PVec for previews bounded by a fraction of the drawing; two percent of the
-    // largest coordinate span is a bound a viewer would use. PVec may refuse it, and then the row
-    // says so.
     let span = 600.0;
     let tier_cfg = LeafConfig {
         cell_capacity: 256,
@@ -207,6 +186,7 @@ fn generation_bench() {
         after < host_cpus() as f64,
         "discarding the run: the one-minute load rose to {after} (it was {before})"
     );
+    pvec_bench::archive_json_rows("tests/pvec_generation_bench.rs", &rows);
     let key = |r: &Value| format!("generation/{}/{platform}", r["cell"].as_str().unwrap());
     if let Ok(out) = std::env::var("LIBVIPRS_BENCH_BASELINE_OUT") {
         let map: serde_json::Map<String, Value> =

@@ -8,12 +8,12 @@ build of them does from here, and `tests/pvec_version_compat.rs` holds it to the
 Every outcome is one of four words: **reads**, **writes**, **refuses**, **reads with a reduced capability set**.
 
 The pin is `tests/fixtures/pvec_compat.json`. The test fails if the document and the pin disagree in either
-direction, and if the pin and the code disagree: the PVec revision in `Cargo.toml`, the capability set an artifact
+direction, and if the pin and the code disagree: the PVec version in `Cargo.toml`, the capability set an artifact
 written by this build declares, the DWG versions the provider takes, and the provider revision.
 
 ## The PVec container
 
-This build links `pvec` at revision `544afaf8ee07e75bcb4575c861ced01a3a700fc0` and writes container version 1.0.
+This build links `pvec-facade` 0.2.0 from crates.io (published from libviprs/pvec `6a292ee1`, #1835) and writes container version 1.0.
 
 | direction | container version | outcome |
 |---|---|---|
@@ -53,8 +53,8 @@ the capability list from the curves it is given and a drawing that holds only so
 | acadrust (default) | AC1014 to AC1032 (R14, 2000, 2004, 2007, 2010, 2013, 2018) | AC1014 | reads |
 | acadrust (default) | below AC1014, or an unknown stamp | AC1014 | refuses |
 
-- The provider is `acadrust` at revision `61bfc1c6ed6b9284f64df1b682ac29dab4082c80` of the `libviprs/acadrust` fork.
-  `acadsharp-rs` is opt-in (the `dwg-acadsharp` feature) and takes the same DWG versions through `cad::CadDecoder`
+- The provider is `acadrust` at version `0.1.0` of `libviprs-acadrust` on crates.io.
+  `acadsharp-rs` is opt-in (the unpublished `libviprs-dwg-acadsharp` crate, #1826) and takes the same DWG versions through `cad::CadDecoder`
   (`docs/vector-providers.md`); it is not the default.
 - Since acadrust 0.6.8 (upstream #267), a pre-2007 DWG's text decodes every `\U+XXXX` escape, which applies to
   layer, block and style names in AC1014 to AC1018 files, so such a name can read differently than it did at 0.5.5.

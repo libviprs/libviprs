@@ -1,0 +1,21 @@
+{
+  "run": "20261216T161042Z-b3f8a970d5d6e9d30707c99df0dbdaea27a6c705-db959c6e",
+  "rows": [
+    {
+      "op": "flat_leaf_read",
+      "ns": 5.461511248633975
+    },
+    {
+      "op": "placement_read",
+      "ns": 3.4141200000000005
+    },
+    {
+      "op": "prototype_leaf_read",
+      "ns": 29.086595
+    },
+    {
+      "op": "transform",
+      "ns": 24.690777560215444
+    }
+  ]
+}

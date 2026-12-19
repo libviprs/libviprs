@@ -34,12 +34,13 @@ export ACADSHARP_NATIVE_DIR="$dir"
 export LD_LIBRARY_PATH="$dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LIBVIPRS_REQUIRE_ACADSHARP_NATIVE=1
 
-cargo test --features dwg-acadsharp \
+# The provider and its tests are the libviprs-dwg-acadsharp crate since #1826.
+cargo test -p libviprs-dwg-acadsharp \
   --test cad_1030_acadsharp_decoder \
   --test vector_1032_dwg_e2e \
-  --test vector_1034_fidelity \
-  --test vector_1035_api \
+  --test vector_1034_fidelity_native \
   --test vector_1036_dwg_corpus \
   --test vector_1292_hardened \
+  --test vector_1294_dwg_versions \
   --test vector_1038_entity_matrix \
   --test vector_1391_limits

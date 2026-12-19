@@ -13,6 +13,10 @@ want caches that repeated iterations destroy by construction. So the harness
 reuses the `#[ignore]`d wall-clock convention the crate already uses and the
 `MemoryTracker` the engine already reports through `EngineResult`.
 
+## New rows go to the store
+
+New PMTiles benchmark rows are not added to the tables below. They go to the benchmark store in libviprs-bench, and `tools/report/build.sh` there builds the report page (`report/index.html`) from it in one command. The rules are in the rulebook, [docs/BENCHMARKS.md](https://github.com/libviprs/libviprs-bench/blob/main/docs/BENCHMARKS.md), under "After a run". The tables here stay as the dated record. Part of libviprs-bench#174.
+
 ## What gets measured
 
 Two backends, over the same source and the same plan:
@@ -52,7 +56,7 @@ so the history stays comparable:
 | `read_cold_lookup` | the binary search and the one `pread` for the tile |
 
 The phases are walked by hand through the same public API in the same order
-`Reader::try_new` uses, rather than by instrumenting the reader, because #1021
+`Reader::new` uses, rather than by instrumenting the reader, because #1021
 is a measurement issue and nothing on the product's hot path should change to
 be measured. What makes that honest is that the phases have to be the same work:
 `the_cold_split_accounts_for_the_whole_combined_row` runs the split's own steps
@@ -885,11 +889,36 @@ cannot quietly start paying for it again. The run:
 | PMTiles (staged temp file, atomic rename) | 360 MiB | 104 MiB | 1,308 (padding included) | 9.7 s |
 | PVec (`PvecSink`, then `finish_to`) | 560 MiB | 106 MiB | 1,308 | 9.3 s, 141 tiles/s |
 
-The PVec sink is **not** inside the engine's budget on this input, and that is the accepted shape for now: the peak is the working set plus about two artifacts. On the A0 sheet above the working set is the 360 MiB the PMTiles sink also pays, and PVec's writer then keeps the encoded tiles until `finish` and builds the artifact in memory, which is about twice the 106 MiB artifact (200 MiB) on top, 560 MiB in all against a 512 MiB budget. The test pins that shape (the PVec peak is within the PMTiles peak plus three times the artifact plus 24 bytes a tile, and is never below the artifact) and does not pretend it is flat.
+That row is the sink with a plain writer, which keeps the encoded tiles until `finish` and builds the artifact in memory: the working set plus about two artifacts, 560 MiB against a 512 MiB budget. With a writer opened with `with_spill` (pvec#235) the sink streams the artifact into its staging file through the writer's `finish_to` and never builds it in a `Vec` (issue #1850). On the same sheet the engine phase peaks at the PMTiles sink's 360 MiB, and finishing adds 65 MiB on top of what was live, against the 106 MiB artifact; that 65 MiB is bounded by the writer's 64 MiB raster chunk and does not grow with the artifact. `tests/pvec_1850_flat_peak.rs` pins it (arm64, one run in a container on the MacBook, `LIBVIPRS_1331_SCAN=a0`). The x86_64 run is a measurement for the benchmark queue and is not recorded here yet.
 
-Future item, not an issue yet: a flat peak needs an incremental writer in pvec, one that emits each chunk of tiles to its destination as the chunk fills instead of returning the artifact as one `Vec<u8>`. Until then, size the memory for a PVec run as the PMTiles run's plus two artifacts.
+### Raster sink generation on arm64 (mercury, libviprs-bench#175)
 
-The `libviprs-bench` `storage` family carries the same comparison as a repeated, attested, archived sweep (`pvec-sink`): the PVec sink, the PMTiles sink, GDAL and libvips on one scan, in fresh processes, x86_64 only. The arm64 run was not done (no arm64 host with a usable docker was available), and the row says so in its provenance rather than leaving the architecture out.
+The arm64 half of the storage row, taken with the `pvec-sink` runner of libviprs-bench (`--profile full`) on MERCURY, in one turn of the bench queue (job `libviprs-g36-pvec-sink-arm64`). One cell, the A0 scan at 18720x13240 Gray8, seven fresh-process repetitions per backend, median of the wall time. Every row is high confidence (wall cov 0.137, 0.029, 0.011, 0.032 for pvec, pmtiles, gdal-cog and libvips-zip), so this run replaces the 2026-12-13 one (#1849), whose wall rows were low confidence and whose document could not be archived.
+
+- Host: `MERCURY aarch64`
+- Container limits: `5 cpus, 10g`
+- Container load before the run: `0.15`
+- MERCURY host load: `1.51 before, 1.90 to 3.17 during`
+- Slow pvec repetitions: `15.55 s and 13.72 s`
+- Foreign containers: `none`
+- Run id: `20261217T063647Z-1fe51533390ab1774ea88f61e1bbdfc9e5b184af-d09d7115`
+- libviprs-bench commit: `03166fdc3e4a4ab7dd7ecabde46859e0d86b085a`
+- libviprs commit: `1fe51533390ab1774ea88f61e1bbdfc9e5b184af`
+
+| backend | wall median (s) | wall min (s) | peak RSS (bytes) | heap peak (bytes) | output (bytes) |
+|---|---|---|---|---|---|
+| pvec | 11.38 | 11.27 | 760,537,088 | 587,611,609 | 111,570,160 |
+| pmtiles | 11.53 | 11.49 | 649,674,752 | 378,279,404 | 109,605,290 |
+| gdal-cog | 3.47 | 3.43 | 424,779,776 | not reported | 5,674,192 |
+| libvips-zip | 0.90 | 0.89 | 360,677,376 | not reported | 3,785,992 |
+
+Two of the seven pvec repetitions were slow (15.55 s and 13.72 s against 11.27 to 11.55 s for the rest), which puts the wall cov at 0.137, just under the 0.15 cut for low confidence, so the pvec row is high confidence but only just. The PVec sink takes as long as the PMTiles one (11.38 s against 11.53 s) and peaks 111 MB (17%) higher in RSS and 209 MB higher in heap. The container load (not the MERCURY host load above) stayed under 1.4 for the whole run, no other container was on the host, and the document is archived (libviprs-bench, `archive/storage`, verified: all four digests hold), so the numbers can be checked against it. The A0 peak entry for #1850 is this document: its peak and heap rows are the A0 peak of both sinks on arm64, taken on MERCURY. An x86_64 peak was not taken in this turn.
+
+Size the memory for a PVec run as the PMTiles run's plus one writer chunk when the writer spills, and plus two artifacts when it does not.
+
+Decision (#1850): `PvecSink::new` takes the caller's `PvecWriter` and does not open one, so the sink cannot make a writer spill and I did not change that. A caller that converts a sheet the size of the A0 scan opens the writer with `with_spill` on a root it owns (the sink empties it on every exit path); a caller with small artifacts can keep the plain writer, whose cost is the two artifacts above. Forcing a spill root on every caller would add a directory to every call for artifacts that fit in memory, and the sink has no memory budget of its own to decide with.
+
+The `libviprs-bench` `storage` family carries the same comparison as a repeated, attested, archived sweep (`pvec-sink`): the PVec sink, the PMTiles sink, GDAL and libvips on one scan, in fresh processes. Its arm64 run is the section above; the document of each run names its host and architecture, and `notRun` names the architecture it did not cover.
 
 A C reference on the same pixels, one run of three on a warm file: GDAL 3.9.3 (`ghcr.io/osgeo/gdal:ubuntu-small-3.9.3`), `gdal_translate -of COG -co BLOCKSIZE=512 -co COMPRESS=DEFLATE -co PREDICTOR=2 -co OVERVIEWS=AUTO -co NUM_THREADS=1`, 2.1 to 2.5 s wall (27 s with a cold read), 404 MiB peak RSS, a 5 MiB file. It is faster and far smaller on this input, and it is not the same experiment: it writes DEFLATE strips with a horizontal predictor and not a PNG per tile, and the texture is a hash that the predictor flattens, so the sizes are not comparable and the 104 MiB of PNG is the cost of independently decodable tiles on this synthetic input.
 

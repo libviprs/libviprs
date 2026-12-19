@@ -1,24 +1,9 @@
-//! Executable acceptance checks for `docs/adr/pvec-normalized-geometry.md` (issue #1041, N1.2).
-//!
-//! The ADR is a specification, so these tests read it as text and hold it to the
-//! acceptance criteria of the issue, one test per criterion. They are std-only on
-//! purpose: the claim they guard is "libviprs grows no geometry library", and a
-//! test that pulled in a curve crate to check it would be the wrong shape.
-//!
-//! Clause ids are stable. A reviewer who wants the clause that forbids libviprs
-//! from tessellating a curve itself looks for `NG-V1`; the tests below fail if
-//! that clause, or the prohibition it points at, goes missing.
-
-/// The ADR, pulled in at compile time rather than read at runtime, so these tests make no
-/// filesystem call, run under Miri and stay off `tests/miri_fs_test_inventory.txt`.
 const ADR: &str = include_str!("../docs/adr/pvec-normalized-geometry.md");
 
 fn adr() -> String {
     ADR.to_string()
 }
 
-/// The text of the clause whose heading starts with `### {id} `, up to the next
-/// heading of level two or three.
 fn clause(doc: &str, id: &str) -> String {
     let head = format!("### {id} ");
     let start = doc
@@ -34,12 +19,8 @@ fn clause(doc: &str, id: &str) -> String {
     rest[..end].to_string()
 }
 
-/// The pvec revision the ADR cites (`libviprs/pvec` main after P3.7, #83). It moves only together
-/// with `NP_HEADINGS` below and with a re-check of every citation in NG-03 and NG-09.
-const PIN: &str = "fdf87de";
+const PIN: &str = "6a292ee";
 
-/// The `### NP-nn Title` headings of `docs/NUMERIC_POLICY.md` at `PIN`, lowercased. The numbers are
-/// the index plus one. A citation is only right when the heading it lands on is about the question.
 const NP_HEADINGS: [&str; 20] = [
     "finite and normal values",
     "coordinate magnitude",
@@ -63,8 +44,6 @@ const NP_HEADINGS: [&str; 20] = [
     "closed flag",
 ];
 
-/// (a word from the question cell of the NG-09 row, the rules that row must cite, each with a word
-/// its heading at `PIN` must contain)
 type Ng09Row = (&'static str, &'static [(usize, &'static str)]);
 const NG09_ROWS: &[Ng09Row] = &[
     ("are two values equal", &[(5, "equality")]),
@@ -80,7 +59,6 @@ const NG09_ROWS: &[Ng09Row] = &[
     ("affine map", &[(19, "affine")]),
 ];
 
-/// The rule numbers cited in a piece of text, in order.
 fn np_numbers(text: &str) -> Vec<usize> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -93,8 +71,6 @@ fn np_numbers(text: &str) -> Vec<usize> {
     out
 }
 
-/// Holds one NG-09 row to the headings of the pinned policy: it must cite exactly the expected
-/// rules, and each cited rule's heading must carry the expected word. Err names what is wrong.
 fn check_ng09_row(row: &str, expected: &[(usize, &str)]) -> Result<(), String> {
     let cells: Vec<&str> = row.split('|').map(str::trim).collect();
     let cited = np_numbers(cells.get(2).copied().unwrap_or(""));
@@ -119,9 +95,6 @@ fn lower(s: &str) -> String {
     s.to_lowercase()
 }
 
-// ---------------------------------------------------------------- AC 1
-
-/// (source shape, ISO construct names the row must carry, ISO_PROFILE sections it must cite)
 const MAPPING: &[(&str, &[&str], &[&str])] = &[
     (
         "line",
@@ -196,8 +169,6 @@ fn ac1_the_mapping_cites_a_pinned_profile_revision_not_a_branch() {
     );
 }
 
-// ---------------------------------------------------------------- AC 2
-
 #[test]
 fn ac2_thin_adapter_statement_is_present_verbatim() {
     let doc = adr();
@@ -234,7 +205,7 @@ fn ac2_banned_constructs_are_listed_each_with_a_reason() {
             "{id} row does not name `{what}`: {row}"
         );
         let cells: Vec<&str> = row.split('|').map(str::trim).collect();
-        // | id | construct | reason | what to do instead |
+
         assert!(
             cells.len() >= 5 && cells[3].split_whitespace().count() >= 6,
             "{id} needs a reason of its own, not a bare name: {row}"
@@ -246,10 +217,6 @@ fn ac2_banned_constructs_are_listed_each_with_a_reason() {
     }
 }
 
-// ---------------------------------------------------------------- AC 3
-
-/// A token that parses as a float with a fraction or an exponent is a threshold
-/// by another name, and the ADR may not contain one.
 fn tolerance_shaped_tokens(doc: &str) -> Vec<String> {
     doc.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')))
         .map(|t| t.trim_matches(|c| c == '.' || c == '-' || c == '+'))
@@ -279,7 +246,7 @@ fn ac3_numeric_questions_are_answered_by_citation() {
         n >= 6,
         "NG-09 must answer its numeric questions by citation, found {n} citations"
     );
-    // every NP-nn in the whole document is a real rule number (01..=20) in the citation form
+
     let mut rest = doc.as_str();
     let mut seen = 0;
     while let Some(i) = rest.find("NP-") {
@@ -328,7 +295,7 @@ fn ac3_the_row_check_rejects_a_swapped_rule_number() {
     let swapped = "| are two values equal, are two points equal | PVec numeric policy v1, NP-09 |";
     assert!(check_ng09_row(good, &[(5, "equality")]).is_ok());
     assert!(check_ng09_row(swapped, &[(5, "equality")]).is_err());
-    // right set of numbers, wrong order of meaning: the heading word guards a stale table too
+
     assert!(check_ng09_row(good, &[(5, "orientation")]).is_err());
 }
 
@@ -342,8 +309,6 @@ fn every_np_citation_in_the_document_resolves_to_a_heading_at_the_pin() {
         );
     }
 }
-
-// ------------------------------------------------ clauses re-checked at the new pin
 
 #[test]
 fn ng05_says_pvecs_bound_and_not_exact_and_agrees_with_ng02() {
@@ -416,8 +381,6 @@ fn ac3_a_numeric_question_the_adapter_must_not_answer_is_routed_to_pvec() {
     }
 }
 
-// ---------------------------------------------------------------- AC 4
-
 #[test]
 fn ac4_provenance_is_optional_component_data_and_the_record_works_without_it() {
     let doc = adr();
@@ -436,8 +399,6 @@ fn ac4_provenance_is_optional_component_data_and_the_record_works_without_it() {
     );
 }
 
-// ---------------------------------------------------------------- AC 5
-
 #[test]
 fn ac5_tessellating_a_curve_in_libviprs_is_a_named_specification_violation() {
     let doc = adr();
@@ -453,8 +414,6 @@ fn ac5_tessellating_a_curve_in_libviprs_is_a_named_specification_violation() {
         "NG-V1 must say what happens instead"
     );
 }
-
-// ------------------------------------------------- scope items the issue fixes
 
 #[test]
 fn record_has_the_five_fields_and_no_provider_type() {
@@ -518,8 +477,6 @@ fn capability_gap_rule_files_against_p_and_lists_the_known_candidates() {
     }
 }
 
-// ------------------------------------- the place for classes and regions (pvec P3.9)
-
 #[test]
 fn semantic_class_and_regions_have_a_slot_outside_the_geometry_record() {
     let doc = adr();
@@ -544,7 +501,7 @@ fn semantic_class_and_regions_have_a_slot_outside_the_geometry_record() {
         tl.contains("must not share"),
         "NG-12 must keep the class enum apart from the N3.5 classification"
     );
-    // the geometry record itself must carry nothing of the class stream
+
     let rec = lower(&clause(&doc, "NG-02"));
     let code: String = rec
         .split("```")
@@ -567,8 +524,6 @@ fn semantic_class_and_regions_have_a_slot_outside_the_geometry_record() {
         );
     }
 }
-
-// ------------------------------------------------------------------ hygiene
 
 #[test]
 fn prose_hygiene() {

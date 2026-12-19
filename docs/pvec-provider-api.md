@@ -40,4 +40,4 @@ unconverted. A provider hands out one block definition at a time and does not ex
 ## Providers that exist
 
 `AcadrustProvider` (feature `dwg-acadrust`) is the default and the only `DwgProvider`. `acadsharp-rs` is opt-in through
-`cad::CadDecoder` and is not a `DwgProvider` yet. See `docs/pvec-providers.md` and `docs/pvec-version-compatibility.md`.
+`cad::CadDecoder` in the unpublished `libviprs-dwg-acadsharp` crate (#1826) and is not a `DwgProvider` yet. See `docs/pvec-providers.md` and `docs/pvec-version-compatibility.md`.

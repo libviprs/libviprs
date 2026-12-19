@@ -1,10 +1,3 @@
-//! Issue #1395 (slice of #1079): acadrust is the default DWG provider, and any acadsharp-rs path is
-//! opt-in and documented as such. Rom's decision D2.
-//!
-//! Static checks over `Cargo.toml`, `src/pvec` and `docs/pvec-providers.md`, so they run in every
-//! cell with no feature and no native library. `the_checks_fail_on_a_mutated_manifest` runs the same
-//! checks over a manifest that defaults to acadsharp-rs and requires them to complain.
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +9,6 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The features reachable from `default`, and the `dep:` entries they switch on.
 fn default_closure(manifest: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     let doc: toml::Table = manifest.parse().expect("Cargo.toml parses");
     let features = doc["features"].as_table().expect("[features]");
@@ -46,7 +38,6 @@ fn default_closure(manifest: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     (seen, deps)
 }
 
-/// Every complaint about `manifest`, empty when acadrust is on by default and acadsharp-rs is opt-in.
 fn manifest_complaints(manifest: &str) -> Vec<String> {
     let mut out = Vec::new();
     let (features, deps) = default_closure(manifest);
@@ -57,34 +48,34 @@ fn manifest_complaints(manifest: &str) -> Vec<String> {
         out.push("the default feature set switches on acadsharp-rs".into());
     }
     let doc: toml::Table = manifest.parse().unwrap();
-    let dep = &doc["dependencies"]["acadsharp-rs"];
-    if dep.get("optional").and_then(toml::Value::as_bool) != Some(true) {
-        out.push("acadsharp-rs is not an optional dependency".into());
+    if doc["dependencies"].get("acadsharp-rs").is_some() {
+        out.push(
+            "libviprs depends on acadsharp-rs; it belongs to crates/libviprs-dwg-acadsharp".into(),
+        );
     }
     let enabling: Vec<&String> = doc["features"]
         .as_table()
         .unwrap()
         .iter()
-        .filter(|(_, v)| {
-            v.as_array().is_some_and(|a| {
-                a.iter().any(|i| {
-                    i.as_str()
-                        .is_some_and(|s| s == "dep:acadsharp-rs" || s.starts_with("acadsharp-rs"))
+        .filter(|(k, v)| {
+            k.contains("acadsharp")
+                || v.as_array().is_some_and(|a| {
+                    a.iter()
+                        .any(|i| i.as_str().is_some_and(|s| s.contains("acadsharp")))
                 })
-            })
         })
         .map(|(k, _)| k)
         .collect();
-    if enabling != ["dwg-acadsharp"] {
+    if !enabling.is_empty() {
         out.push(format!(
-            "only dwg-acadsharp may enable acadsharp-rs, found {enabling:?}"
+            "no libviprs feature may name acadsharp-rs since #1826, found {enabling:?}"
         ));
     }
     out
 }
 
 #[test]
-fn cargo_defaults_switch_acadrust_on_and_leave_acadsharp_opt_in() {
+fn cargo_defaults_switch_acadrust_on_and_leave_acadsharp_out() {
     assert_eq!(manifest_complaints(MANIFEST), Vec::<String>::new());
 }
 
@@ -158,7 +149,7 @@ fn the_provider_page_says_acadrust_is_the_default_and_acadsharp_is_opt_in() {
     for needle in [
         "acadrust** is the default provider",
         "acadsharp-rs** is opt-in",
-        "`dwg-acadsharp`",
+        "`libviprs-dwg-acadsharp`",
         "off by default",
         "experimental",
         "default feature set includes `dwg-acadrust`",
@@ -170,16 +161,6 @@ fn the_provider_page_says_acadrust_is_the_default_and_acadsharp_is_opt_in() {
         );
     }
 }
-
-// ---- no LibreDWG in the build (issue #1405, Rom's rule) ---------------------------------------
-//
-// libviprs has no LibreDWG dependency of any kind. Anything LibreDWG produced is committed as a
-// static file with provenance. SCOPE, explicitly: the places a build, a CI row or a script could
-// build or run it, which are the root `Cargo.toml`, every `build.rs`, everything under `tools/`
-// and `scripts/` and `.github/`, the `Makefile`, `run-tests.sh` and any `Dockerfile*`. Out of
-// scope on purpose, because they only name or store it: `docs/`, `src/` comments, `tests/` (the
-// label strings of `pvec_dual_oracle.rs`, this file) and the static pairs under
-// `tests/fixtures/pvec/pdf_loss/` with their `exporter.txt` provenance.
 
 const FORBIDDEN: [&str; 4] = ["libredwg", "dwg2svg", "dwg2pdf", "dwgread"];
 

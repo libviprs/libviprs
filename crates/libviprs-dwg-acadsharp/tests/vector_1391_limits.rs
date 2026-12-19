@@ -1,23 +1,7 @@
-//! Every bound in `ProviderLimits::hardened()` is shown to bite (issues #1391, #1256).
-//!
-//! `max_entities` and `max_input_bytes` already had a test. The other four were
-//! set on the native reader and never exercised, which is how a limit stops
-//! working without anyone noticing: a field renamed in the mapping, a default
-//! that quietly wins. Each test here decodes a committed drawing that holds
-//! what the field counts, twice: once with the bound under that amount, which
-//! has to end the decode with the reader's own "hit a bound" diagnostic and no
-//! drawing, and once with the hardened value, which has to deliver it all.
-//!
-//! This is the field-by-field proof. It does not show that a drawing built to
-//! exceed the real hardened values (a block bomb, a 100 MB string, tens of
-//! millions of points) is refused: those need the generator work in
-//! libviprs-dep#162, and #1256 stays open for them.
-#![cfg(feature = "dwg-acadsharp")]
-
 use std::path::Path;
 
-use libviprs::cad::acadsharp::{AcadSharpDecoder, ProviderLimits};
 use libviprs::cad::{CadDecoder, CadSource, CollectSink, DecodeReport, ViewKind};
+use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
 
 struct Outcome {
     ok: bool,
@@ -38,7 +22,7 @@ fn decode(file: &str, limits: ProviderLimits) -> Option<Outcome> {
         }
     };
     let bytes = std::fs::read(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/cad/g13")
             .join(file),
     )
@@ -63,9 +47,6 @@ fn decode(file: &str, limits: ProviderLimits) -> Option<Outcome> {
     })
 }
 
-/// The bound under the amount the drawing holds ends the decode; the hardened
-/// value delivers the drawing. Both halves matter: the second is what shows the
-/// first failure came from the bound and not from the drawing.
 fn bites(file: &str, tight: ProviderLimits, delivered: usize) {
     let hardened = ProviderLimits::hardened();
     let Some(free) = decode(file, hardened) else {
@@ -144,13 +125,11 @@ fn max_output_bytes_stops_a_decode_that_emits_a_lot() {
     );
 }
 
-/// The supervisor pattern is one thing a deployer reads, in the provider docs
-/// that the CLI help and the README point at (#1256).
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_provider_docs_carry_the_worker_pattern() {
     let docs = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/vector-providers.md"),
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("docs/vector-providers.md"),
     )
     .unwrap();
     for needle in [

@@ -11,16 +11,17 @@ seam names a reader.
 * The tile path reads acadrust by default too: `cad::acadrust::AcadrustDecoder` is a `cad::CadDecoder` over
   `AcadrustProvider`, and `vector::convert::default_decoder` returns it.
 * **acadsharp-rs** is opt-in, experimental and documented as such. It is the ACadSharp decoder behind
-  `cad::CadDecoder` (the tile path), chosen with `decoder_for(ProviderKind::AcadSharp, ..)` and reached only
-  through the feature `dwg-acadsharp`, which is off by default and is not enabled by any other feature. It owns a native library, so a build with the feature
-  off never fetches or links it. It is not a `pvec::DwgProvider` today: a second `DwgProvider` over it
+  `cad::CadDecoder` (the tile path), and since #1826 it lives in `libviprs-dwg-acadsharp`, an unpublished crate
+  of this workspace (`crates/libviprs-dwg-acadsharp`), so it is off by default in the plainest sense: libviprs has
+  no feature and no dependency that reaches it. A caller builds its `AcadSharpDecoder` and uses it as any
+  `CadDecoder`. It owns a native library, so a build of libviprs never fetches or links it. It is not a `pvec::DwgProvider` today: a second `DwgProvider` over it
   waits on libviprs-dep#161 and a released wire version 3.
 * Cargo's default feature set includes `dwg-acadrust` and nothing else, so `cargo build` has the
   acadrust reader and never fetches or links acadsharp-rs, which is experimental. No `src/pvec`
   code mentions acadsharp-rs.
 
 `tests/pvec_1079_provider_default.rs` enforces all three: the default feature closure holds acadrust and never
-acadsharp-rs, `acadsharp-rs` is an optional dependency that only `dwg-acadsharp` enables, and no
+acadsharp-rs, libviprs names `acadsharp-rs` in no dependency and no feature, and no
 non-comment line of `src/pvec` names it. The same test checks that this page keeps saying so, and that its
 own checks fail when `Cargo.toml` is mutated to default to acadsharp-rs or to default to nothing.
 

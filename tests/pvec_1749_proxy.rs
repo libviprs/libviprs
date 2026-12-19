@@ -208,6 +208,7 @@ fn proxy(graphics: Option<Vec<u8>>) -> EntityType {
             payload: ProxyPayload::default(),
             text_payload: ProxyPayload::default(),
             object_ids: Vec::new(),
+            dxf_data: Vec::new(),
         }),
     }))
 }

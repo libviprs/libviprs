@@ -255,25 +255,22 @@ stays opt-in.
 Its `bindings` feature would pull `bindgen` and run libclang over the PDFium
 headers at build time. Nothing here enables it, and nothing should.
 
-### `dwg-acadsharp` is an external native library, and it is opt-in and experimental
+### The ACadSharp provider is an external native library, so it is a crate of its own
 
-`--features dwg-acadsharp` pulls `acadsharp-rs`, which links a NativeAOT build
-of ACadSharp. That library does not come down with the crate: `acadsharp-rs`'s
-build script resolves an archive from `ACADSHARP_NATIVE_DIR` (or the cargo
-cache) and reads nothing off the network. It declares `links =
-"acadsharp_native"`, which the `links` allowlist in `tests/dependency_policy.rs`
-names for this feature only. With no archive the build still succeeds and
-`AcadSharpDecoder::new` returns an error naming the unlinked state, so the
-feature never makes a build fail for want of a library. No .NET runtime is
-needed at run time. The CAD-neutral core, `libviprs::cad`, is not behind a
-feature and does not depend on any of this.
+`acadsharp-rs` links a NativeAOT build of ACadSharp. That library does not come down with the
+crate: `acadsharp-rs`'s build script resolves an archive from `ACADSHARP_NATIVE_DIR` (or the cargo
+cache) and reads nothing off the network, and it declares `links = "acadsharp_native"`. With no
+archive the build still succeeds and `AcadSharpDecoder::new` returns an error naming the unlinked
+state. No .NET runtime is needed at run time.
 
-`acadsharp-rs` is a git dependency, and so is `acadrust`. This crate is not published to
-crates.io: `dwg-acadrust` is a default feature, and acadrust is never taken from a registry. The
-acadsharp-rs tile-path decoder stays experimental (it is also kept in the CLI's `full` feature so
-the native lane keeps compiling), chosen with `decoder_for(ProviderKind::AcadSharp, ..)`.
+Since #1826 libviprs does not depend on it at all. The provider is `crates/libviprs-dwg-acadsharp`,
+a `publish = false` member of this workspace that plugs in through the public `cad::CadDecoder`
+trait, so the libviprs that goes to crates.io and a git checkout build the same manifest, and no
+libviprs feature reaches `acadsharp-rs` (`tests/dependency_policy.rs` and
+`tests/split_1826_acadsharp_companion.rs` hold that). It stays experimental. The CAD-neutral core,
+`libviprs::cad`, does not depend on any of this.
 
-### `dwg-acadrust` is a pinned git dependency, and it is a default feature
+### `dwg-acadrust` is a pinned registry dependency, and it is a default feature
 
 The default `dwg-acadrust` feature pulls `acadrust` (`--no-default-features` leaves it out), libviprs' fork of a pure-Rust DWG and
 DXF reader, for the first provider behind `pvec::DwgProvider` (issue #1072) and for the tile-path decoder `cad::acadrust::AcadrustDecoder` (issue #1485). It
@@ -281,12 +278,11 @@ declares no `links` key, has no native archive and loads nothing at run time, so
 `tests/dependency_policy.rs` has a host cell for it that adds no `links` entry and no
 vendored C beyond what the default cell already has. Being a default feature, it is in
 the default wasm32 cell too, and that cell now picks up `wasm-bindgen`, which is the
-one `links` key the wasm32 cells carry. It is a git dependency pinned by a full 40 digit
-`rev` and never a registry version (`tests/acadrust_from_fork_1486.rs` scans the
-manifests and holds that).
-Moving the `rev` means rerunning Gate 0
+one `links` key the wasm32 cells carry. It comes from crates.io as `libviprs-acadrust`, pinned with `=` to an exact version,
+and never from a git source (`tests/acadrust_from_fork_1486.rs` scans the manifests and holds that).
+Moving the version means rerunning Gate 0
 (`docs/spikes/acadrust-gate0/run.sh`), and a test checks the table records the
-revision `Cargo.toml` names. acadrust is MPL-2.0: keep it a crate dependency on
+revision it ran against. acadrust is MPL-2.0: keep it a crate dependency on
 the fork and never copy its files into this tree.
 
 ### Adding a dependency

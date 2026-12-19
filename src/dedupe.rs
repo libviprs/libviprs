@@ -387,6 +387,42 @@ impl DedupeIndex {
         }
     }
 
+    pub(crate) fn digest_from_shared_key(shared_key: &str) -> Option<[u8; 32]> {
+        let hex = shared_key.strip_prefix("blank_")?;
+        if hex.len() != 64 || !hex.is_ascii() {
+            return None;
+        }
+        let mut out = [0u8; 32];
+        for (i, byte) in out.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
+        }
+        Some(out)
+    }
+
+    pub(crate) fn seed_entry(
+        &self,
+        path: &str,
+        shared_key: &str,
+        shared_path: PathBuf,
+        holder: bool,
+    ) -> bool {
+        let Some(digest) = Self::digest_from_shared_key(shared_key) else {
+            return false;
+        };
+        let mut state = crate::poison::recover(&self.state);
+        if !holder {
+            state.refs.insert(path.to_string(), shared_key.to_string());
+        }
+        state
+            .seen
+            .entry((algo_tag(effective_algo(self.strategy)), digest))
+            .or_insert_with(|| SeenEntry {
+                shared_key: shared_key.to_string(),
+                shared_path,
+            });
+        true
+    }
+
     /// Drop a recorded reference (e.g. because the sink successfully created
     /// a symlink / hardlink and no manifest pointer is required). No-op if
     /// the path was never recorded.

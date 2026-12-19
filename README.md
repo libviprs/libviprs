@@ -248,6 +248,7 @@ from here for exactly one commit.
 | `stream_verify` | Verify pyramid output against the original source |
 | `geo` | Affine geo-transform, GCP solving, bounding box computation |
 | `observe` | Progress events, lifecycle observers, memory tracking |
+| `wire` | `JobDescriptor` and `TileBatch`, the JSON envelope an out-of-process caller sends (feature `serde`) |
 
 ### Formats and containers
 
@@ -332,19 +333,18 @@ How a DWG or a vector PDF page becomes a PVec artifact: [architecture](docs/pvec
 | `s3` | off | **Deprecated alias** for `object-store-sink`, retained so consumers pinned to the old feature name keep building. Prefer `object-store-sink`; the `s3` alias will be removed in a future release. |
 | `tracing` | off | Emits structured `tracing` spans and events from the engine pipeline. |
 | `packfile` | off | Enables `PackfileSink` for writing tiles into a tar or zip archive. |
-| `dwg-acadrust` | **on** | Adds `pvec::dwg_acadrust::AcadrustProvider`, the first DWG provider behind `pvec::DwgProvider` and the default DWG reader, and `cad::acadrust::AcadrustDecoder`, the default tile-path `CadDecoder` that `vector::convert::default_decoder` returns. Pure Rust, nothing to install; acadrust is our fork, a git dependency pinned by revision, never crates.io. |
-| `pvec-normalized` | **on** (enabled by `dwg-acadrust`) | Adds `pvec::normalized::Normalized2DGeometry`, the thin adapter over PVec's public curve model (`pvec-geometry`, `pvec-numeric`), `pvec::provenance`, the bounded side store of source provenance records behind its optional handle, `pvec::flatten`, the bounded INSERT flattening with its transform lineage, and `pvec::dwg_basic`, exact extraction of `LINE`, `LWPOLYLINE`, `POLYLINE`, `CIRCLE`, `ARC` and `ELLIPSE` (bulges included) into PVec curves, and `pvec::pdf_bezier`, which maps PDF path segments into PVec's Bezier and polyline types with every control point carried verbatim. `pvec::dump`, the text inspection dump of normalized geometry (`docs/normalized-dump.md`, not an interchange format). `pvec::mapping`, the one table from each normalized geometry kind to its PVec capability (`docs/pvec-mapping.md`, rendered from the table). Pure Rust; both PVec crates are git dependencies pinned by revision. |
-| `pvec-spline` | **on** (enabled by `dwg-acadrust`) | Adds `pvec::dwg_spline`, exact B-spline extraction from a provider's `RawGeometry::Spline`, validated against PVec's numeric policy (`pvec-numeric`). Needs no reader, so any provider's output goes through it. Pure Rust; `pvec-numeric` is a git dependency pinned by revision. |
-| `pvec-raster` | off | Adds `raster_pvec::container`, which hands a raster pyramid's tiles (untouched) and placement to PVec's writer and reads them back through its reader (`docs/pvec-raster-producer.md`). Pure Rust; the PVec facade is a git dependency pinned by revision. |
+| `dwg-acadrust` | **on** | Adds `pvec::dwg_acadrust::AcadrustProvider`, the first DWG provider behind `pvec::DwgProvider` and the default DWG reader, and `cad::acadrust::AcadrustDecoder`, the default tile-path `CadDecoder` that `vector::convert::default_decoder` returns. Pure Rust, nothing to install; acadrust is our fork, taken from crates.io as `libviprs-acadrust` pinned `=0.1.0`, never from a git source. |
+| `pvec-normalized` | **on** (enabled by `dwg-acadrust`) | Adds `pvec::normalized::Normalized2DGeometry`, the thin adapter over PVec's public curve model (`pvec-geometry`, `pvec-numeric`), `pvec::provenance`, the bounded side store of source provenance records behind its optional handle, `pvec::flatten`, the bounded INSERT flattening with its transform lineage, and `pvec::dwg_basic`, exact extraction of `LINE`, `LWPOLYLINE`, `POLYLINE`, `CIRCLE`, `ARC` and `ELLIPSE` (bulges included) into PVec curves, and `pvec::pdf_bezier`, which maps PDF path segments into PVec's Bezier and polyline types with every control point carried verbatim. `pvec::dump`, the text inspection dump of normalized geometry (`docs/normalized-dump.md`, not an interchange format). `pvec::mapping`, the one table from each normalized geometry kind to its PVec capability (`docs/pvec-mapping.md`, rendered from the table). Pure Rust; both PVec crates come from crates.io at 0.2.0. |
+| `pvec-spline` | **on** (enabled by `dwg-acadrust`) | Adds `pvec::dwg_spline`, exact B-spline extraction from a provider's `RawGeometry::Spline`, validated against PVec's numeric policy (`pvec-numeric`). Needs no reader, so any provider's output goes through it. Pure Rust; `pvec-numeric` comes from crates.io. |
+| `pvec-raster` | off | Adds `raster_pvec::container`, which hands a raster pyramid's tiles (untouched) and placement to PVec's writer and reads them back through its reader (`docs/pvec-raster-producer.md`). Pure Rust; the PVec facade (`pvec-facade`) comes from crates.io. |
 | `pvec-convert` | off | Adds `pvec_convert`, the conversion API: a DWG, a view profile and limits in, a published `.pvec` and its conversion report out (issue #1048). Joins `pvec-write` and `dwg-acadrust`, so acadrust is the default provider. Pure Rust. |
 | `pvec-raster-thumbnail` | off | Adds `pvec::thumbnail` and `PvecConversion::thumbnail(width_px)`, which also fill `PvecConversionOutput::thumbnail` with an 8-bit RGB PNG of the converted sheet: strokes only, on opaque white (issue #1629, `docs/pvec-conversion-api.md`). Joins `pvec-convert` and `svg`. |
-| `pvec-write` | off | Adds `pvec::writer`, the one funnel that writes normalized geometry into a PVec artifact through the facade's writer, and `pvec::publish`, the atomic publish of the artifact and its report (issue #1314). Pure Rust; the PVec facade is a git dependency pinned by revision. |
+| `pvec-write` | off | Adds `pvec::writer`, the one funnel that writes normalized geometry into a PVec artifact through the facade's writer, and `pvec::publish`, the atomic publish of the artifact and its report (issue #1314). Pure Rust; the PVec facade (`pvec-facade`) comes from crates.io. |
 | `svg` | off | Enables the SVG rasteriser behind `decode_svg`. Costs 29 crates (`resvg` and its tree), which is why it is opt-in; without it `decode_svg` returns a typed `Unsupported`. |
 | `jxl` | off | Enables the JPEG XL loader and lossless encoder: `decode_jxl`, `Raster::encode_jxl`, `Raster::save_jxl`, the `.jxl` row in `Raster::save` and in `encode_to_buffer`. Costs 21 crates (`jxl-oxide`, `zune-jpegxl` and their trees, including `tracing`), which is why it is opt-in; without it every entry point still exists and returns a typed refusal. |
 | `jbig2` | off | Decodes `JBIG2Decode` image streams in a PDF through `hayro-jbig2` when `pvec::pdf_image` bakes a page, 1 bit per pixel with 0 as black. Implies `pvec-raster`. Costs **2 crates** (`hayro-jbig2` and `hayro-ccitt`, both `forbid(unsafe_code)`). Stays off by default until 24 hours of its fuzz target are clean, which they are not yet, so do not enable it on untrusted PDFs: `hayro-jbig2` can still allocate several GB (6.4 GB in #1550) or never return (#1700) (measured on 0.3.1, and 0.4.0 fixes none) (`LaurenzV/hayro` #1700, #1701, #1598, #1550 are open); without it the filter is refused as `filter-not-enabled:JBIG2Decode`. |
 | `jp2k` | off | Enables the JPEG 2000 loader and encoder: `decode_jp2k`, `Raster::encode_jp2k`, `Raster::save_jp2k`, and the `.jp2` / `.j2k` rows in the content sniffer. Costs **2 crates** (`hayro-jpeg2000` and `openjpeg2-pure-rs`, neither of which has a dependency of its own), so what it buys back is compile time rather than crate count; without it every entry point still exists and returns a typed refusal. |
 | `avif` | off | Enables the AV1 decode inside `decode_avif` (still images only). Costs 16 crates (`rav1d` and its runtime tree); without it the entry point still parses the container, checks the codec and applies all three decode limits, and refuses the decode itself. |
-| `dwg-acadsharp` | off | **Experimental.** Enables `cad::acadsharp`, the `acadsharp-rs` DWG provider behind `cad::CadDecoder` (`AcadSharpDecoder`), an opt-in alternative to the acadrust tile-path decoder, chosen with `vector::convert::decoder_for(ProviderKind::AcadSharp, ..)`. Needs no .NET at run time: `acadsharp-rs` links a NativeAOT archive its own build script resolves, and a build with no archive still compiles and `AcadSharpDecoder::new` reports `Unlinked` instead of failing. The CAD-neutral `cad` module is not behind a feature. |
 | `serde` | off | Adds public `Serialize` / `Deserialize` derives to the wire and config types (`PyramidPlan`, `EngineConfig`, `TileCoord`, `Layout`, ...) so an out-of-process caller can rebuild a job from JSON. Adds no dependencies. |
 | `test-util` | off | Exposes the crate's test-only sink doubles (`SlowSink`) to dependent crates, chiefly the external `libviprs-tests` suite. Adds no dependencies. |
 
@@ -360,11 +360,11 @@ The `pdfium` feature requires `libpdfium.so` at runtime. Pre-compiled binaries b
 ```bash
 # x86_64
 curl -L -o pdfium.tgz \
-  https://github.com/libviprs/libviprs-dep/releases/download/pdfium-8085/pdfium-linux-x64.tgz
+  https://github.com/libviprs/libviprs-dep/releases/download/pdfium-8212/pdfium-linux-x64.tgz
 
 # arm64
 curl -L -o pdfium.tgz \
-  https://github.com/libviprs/libviprs-dep/releases/download/pdfium-8085/pdfium-linux-arm64.tgz
+  https://github.com/libviprs/libviprs-dep/releases/download/pdfium-8212/pdfium-linux-arm64.tgz
 
 # Extract and install
 tar xzf pdfium.tgz
@@ -372,18 +372,19 @@ sudo cp pdfium-linux-*/lib/libpdfium.so /usr/local/lib/
 sudo ldconfig
 ```
 
-`pdfium-8085` is what CI installs and what `libviprs-tests` pins, so these
+`pdfium-8212` is what CI installs and what `libviprs-tests` pins, so these
 instructions reproduce what the suite runs. One caveat worth knowing rather than
 discovering: the crate requests `pdfium-render`'s `pdfium_7881` feature, which
 selects the bindgen set, so the bindings and the library are a version apart.
-`pdfium-render 0.9.4` offers no newer ABI (`pdfium_latest = ["pdfium_7881"]`), so
-there is nothing to move to yet.
+`pdfium-render 0.9.4` offers no newer ABI (`pdfium_latest = ["pdfium_7881"]`).
+0.9.7 ships `pdfium_8179`, and moving the bindings there is a change of its own.
 
-That gap is measured rather than tolerated on trust. Every pdfium suite passes
-against the 8085 library on arm64 and x64. The 7881 to 8085 public headers add
+That gap is measured rather than tolerated on trust. `cargo test --features
+pdfium` passes against the 8212 library on arm64 and x64. The 7881 to 8085 public headers add
 11 functions that libviprs never calls, and the one changed declaration is
 `FPDF_LIBRARY_CONFIG`, which gained two trailing fields that libviprs never
-passes because it initialises pdfium with plain `FPDF_InitLibrary`.
+passes because it initialises pdfium with plain `FPDF_InitLibrary`. From 8085
+to 8212 no function, signature or struct changed at all.
 `tests/pdfium_abi_and_binary_pins.rs` records the pair and fails if either half
 moves, so the next person to bump one has to redo that comparison rather than
 inherit this paragraph.
@@ -419,7 +420,7 @@ with the checklist in CONTRIBUTING.md.
 GitHub Actions runs two workflows, twelve jobs between them:
 
 **CI**, on every branch push and on pull requests that no push accompanies (`.github/workflows/ci.yml`):
-- `Check & Lint`: `cargo fmt --check`, then `cargo clippy -D warnings` once per feature. That is the default build plus `pdfium`, `object-store-sink`, `tracing`, `avif`, `svg`, `jxl`, `packfile`, `serde`, `jp2k`, `jbig2`, `dwg-acadsharp`, `dwg-acadrust`, `pvec-normalized`, `pvec-spline`, `pvec-raster`, `pvec-write`, `pvec-convert` and `pvec-raster-thumbnail`, because code behind any other `cfg` used to be linted by nothing, and a `cargo build --features s3` for the deprecated alias
+- `Check & Lint`: `cargo fmt --check`, then `cargo clippy -D warnings` once per feature. That is the default build plus `pdfium`, `object-store-sink`, `tracing`, `avif`, `svg`, `jxl`, `packfile`, `serde`, `jp2k`, `jbig2`, `dwg-acadrust`, `pvec-normalized`, `pvec-spline`, `pvec-raster`, `pvec-write`, `pvec-convert` and `pvec-raster-thumbnail`, because code behind any other `cfg` used to be linted by nothing, and a `cargo build --features s3` for the deprecated alias
 - `MSRV`: `cargo check` on the pinned toolchain, once per feature family that declares no `rust-version` of its own, plus a guard that the three written-out MSRV claims still agree. The version stays out of the job name on purpose: branch protection matches a required check by its exact name, so a bump that renamed the job would leave every open PR waiting on a context no run produces (#1011)
 - `Docs (deny broken, private and redundant intra-doc links)`: `cargo doc --no-deps --all-features`, with each of those three denied
 - `Test`: `cargo test`, once per feature that gates code, because a feature nobody names compiles its bodies out and runs zero assertions
@@ -472,7 +473,7 @@ filesystem.
 
 ```sh
 make fmt      # check formatting
-make clippy   # clippy over the default build and each of the eighteen features CI lints
+make clippy   # clippy over the default build and each of the seventeen features CI lints
 make test     # bare `cargo test`, which is the Test job's first cell of nine
 make doc      # the Docs job
 make miri     # miri (requires nightly + miri component)

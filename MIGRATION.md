@@ -723,7 +723,7 @@ node: that case used to report 0x0.
 
 # Migrating from libviprs 0.6 to 0.7.0
 
-0.7.0 was cut once on 2026-11-25 and never tagged or published, so the breaking changes that landed after that cut go out in the same release. The types these sections change (`Annotation`, `PvecConversionOutput`, the PDF page reader's records and `WriteConfig`) are all new since 0.6.1, so code written against the 0.6.1 crate does not hit any of them; the notes are for code that built against `main` by git revision in between. What a 0.6.1 build does pick up is `dwg-acadrust` as a default feature, and `default-features = false` turns it off again.
+0.7.0 was cut once on 2026-11-25 and tagged as v0.7.0 on 2026-12-04, but it was never published to crates.io (the newest release there is 0.6.1), so the breaking changes that landed after that cut go out in the same release. The types these sections change (`Annotation`, `PvecConversionOutput`, the PDF page reader's records and `WriteConfig`) are all new since 0.6.1, so code written against the 0.6.1 crate does not hit any of them; the notes are for code that built against `main` by git revision in between. What a 0.6.1 build does pick up is `dwg-acadrust` as a default feature, and `default-features = false` turns it off again.
 
 ## `Annotation::Fill` gains `pattern_lines`, so struct literals and exhaustive patterns stop compiling
 
@@ -786,3 +786,66 @@ WriteConfig {
 ```
 
 The field is `#[doc(hidden)]`. It is there so the determinism gate can write a fixed version and survive a version bump, and `None` is the only value a caller needs.
+
+# Migrating from libviprs 0.7 to 0.8.0
+
+0.8.0 is the first release on crates.io after 0.6.1, so a caller coming from the registry reads the 0.6 to 0.7.0 notes above as well as these. Everything below landed after the 0.7.0 tag.
+
+## `PdfTextRun`, `PdfImagePlacement`, `PvecConversionOutput` and `PdfConversionOutput` gain fields
+
+`PdfTextRun` and `PdfImagePlacement` gain `text_clipped` (issue #1844), and `PvecConversionOutput` and `PdfConversionOutput` gain `id_map` (issue #1842). None of the four is `#[non_exhaustive]`, so a struct literal of one outside this crate needs the new field (`text_clipped: false`, `id_map: None`), and a pattern that names every field needs it or `..`. The two output types are only ever returned, so most callers only read them.
+
+## The ACadSharp provider is a crate of its own
+
+0.8.0 drops the `dwg-acadsharp` feature and the `cad::acadsharp` module (issue #1826). The provider
+did not change: it moved to `libviprs-dwg-acadsharp`, a crate in this repository
+(`crates/libviprs-dwg-acadsharp`) that is never published, because `acadsharp-rs` is a git
+dependency with a native archive behind it and crates.io takes neither.
+
+Depend on it by git, and take libviprs from the same git revision (or point
+`[patch.crates-io] libviprs` at it). The companion names libviprs by path inside the repository,
+so a libviprs from crates.io next to it is a second copy of the crate, and its `AcadSharpDecoder`
+would implement the other copy's `CadDecoder`. Then swap the paths:
+
+```rust
+// 0.7.0, with --features dwg-acadsharp
+use libviprs::cad::acadsharp::{AcadSharpDecoder, ProviderLimits};
+let decoder = decoder_for(ProviderKind::AcadSharp, true)?;
+
+// 0.8.0, with libviprs-dwg-acadsharp as a dependency
+use libviprs_dwg_acadsharp::{AcadSharpDecoder, ProviderLimits};
+let decoder: Box<dyn CadDecoder> =
+    Box::new(AcadSharpDecoder::new()?.with_limits(ProviderLimits::hardened()));
+```
+
+`ProviderKind::AcadSharp` is gone, so `decoder_for` and `default_decoder` only build acadrust.
+Everything that takes a `CadDecoder` or a `CadDrawing` takes the ACadSharp one as before.
+
+## `PmTilesError::UnsupportedTileFormat` names the format as text (issue #1853)
+
+The `format` field is a `&'static str` now (`"raw"`), where it was a `sink::TileFormat`. The PMTiles error type no
+longer reaches into the sink layer.
+
+```rust
+// 0.7.x
+Err(PmTilesError::UnsupportedTileFormat { format: TileFormat::Raw }) => {}
+
+// 0.8.0
+Err(PmTilesError::UnsupportedTileFormat { format: "raw" }) => {}
+```
+
+## The PMTiles constructors lose the `try_` prefix, and the validator shares the reader's directory limit (issue #1853)
+
+Nothing infallible sits next to these, so the prefix said nothing. Renamed, same signatures:
+
+- `Reader::try_open`, `Reader::try_new` to `Reader::open`, `Reader::new`
+- `Writer::try_new` to `Writer::new`
+- `FileRangeReader::try_open`, `FileRangeReader::try_from_file` to `FileRangeReader::open`, `FileRangeReader::from_file`
+- `Header::try_decode` to `Header::decode`
+- `TileType::try_from_tile_format` to `TileType::from_tile_format`
+- `Metadata::try_from_json` to `Metadata::from_json`
+
+`ValidationLimits::default().max_directory_bytes` is `reader::MAX_DIRECTORY_BYTES` (4 MiB), where it was 16 MiB, so the
+validator no longer passes a directory the reader refuses. Set it back with `with_max_directory_bytes` if you need the old ceiling.
+
+`Writer::add_tile(z, x, y, bytes)` hashes the payload itself. The old five-argument form, where you hand in the digest you already computed, is now `Writer::add_tile_with_hash(z, x, y, bytes, digest)`. A call that passed `content_hash(bytes)` can drop the last argument.

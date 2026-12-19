@@ -151,17 +151,7 @@ fn stack(arg: &str) -> String {
     arg.to_owned()
 }
 
-/// Decodes the transport escapes the native reader hands through, so the string
-/// a [`Text`] carries is the one a person reads.
-///
-/// `\U+XXXX` (MIF) becomes the character, and `%%c`, `%%d` and `%%p` become
-/// the diameter, degree and plus-minus signs. Anything else that looks like an
-/// escape is left alone for [`Text::new`] to refuse, which reports it: a gap
-/// that is visible beats a guess. `\\U+XXXX` is a literal backslash followed by
-/// `U+XXXX` and is not touched, which is the same rule `undecoded_escape`
-/// applies.
-#[cfg(any(feature = "dwg-acadsharp", feature = "dwg-acadrust"))]
-pub(crate) fn decode_escapes(text: &str) -> String {
+pub fn decode_escapes(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
@@ -321,7 +311,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(any(feature = "dwg-acadsharp", feature = "dwg-acadrust"))]
+    #[cfg(feature = "dwg-acadrust")]
     fn a_feature_control_frame_reads_as_its_symbols_and_cells() {
         // g13_tolerance.dwg's frame.
         let frame = r"{\Fgdt;j}%%v{\Fgdt;n}0.25{\Fgdt;m}%%vA%%v%%v%%v\P{\Fgdt;b}%%v0.5%%vB";
@@ -447,7 +437,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, any(feature = "dwg-acadsharp", feature = "dwg-acadrust")))]
+#[cfg(test)]
 mod escape_tests {
     use super::decode_escapes;
 
