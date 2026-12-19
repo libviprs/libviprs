@@ -28,6 +28,7 @@ fn step(name: &str, handle: u64) -> InstanceStep {
     InstanceStep {
         block_name: name.to_string(),
         insert_handle: ItemHandle::new(handle),
+        cell: None,
     }
 }
 

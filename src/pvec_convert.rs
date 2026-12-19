@@ -6220,6 +6220,7 @@ fn promote_leaf(
         (None, Some(v)) => crate::pvec::InstanceStep {
             block_name: "*VIEWPORT".into(),
             insert_handle: v,
+            cell: None,
         },
         (None, None) if f.matrix() == [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] => {
             return gated(record, prov, gate);
@@ -6234,6 +6235,7 @@ fn promote_leaf(
             insert_handle: prov
                 .handle
                 .unwrap_or_else(|| crate::cad::ItemHandle::new(1)),
+            cell: None,
         },
     };
     let composed = match ComposedTransform::identity().push_inner_coefficients(step, f.matrix()) {

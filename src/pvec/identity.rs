@@ -10,13 +10,16 @@ pub struct EntityKey {
     pub weak: bool,
 }
 
+pub const MAX_PATH_STEPS: usize = 64;
+
 #[must_use]
 pub fn entity_key(
     viewport: Option<ItemHandle>,
     entity: &ProvenanceStub,
-    generator: u8,
+    generator: u16,
     part: u32,
 ) -> EntityKey {
+    use sha2::{Digest, Sha256};
     let mut bytes = vec![SCHEME_DWG_HANDLE];
     match viewport {
         Some(v) => {
@@ -26,9 +29,34 @@ pub fn entity_key(
         None => bytes.push(0),
     }
     let steps = entity.block_path.steps();
-    bytes.extend_from_slice(&(steps.len() as u32).to_le_bytes());
-    for step in steps {
-        bytes.extend_from_slice(&step.insert_handle.get().to_le_bytes());
+    let encode = |out: &mut Vec<u8>, step: &super::InstanceStep| {
+        out.extend_from_slice(&step.insert_handle.get().to_le_bytes());
+        match step.cell {
+            Some((row, col)) => {
+                out.push(1);
+                out.extend_from_slice(&u16::try_from(row).unwrap_or(u16::MAX).to_le_bytes());
+                out.extend_from_slice(&u16::try_from(col).unwrap_or(u16::MAX).to_le_bytes());
+            }
+            None => out.push(0),
+        }
+    };
+    let folds = steps.len() > MAX_PATH_STEPS;
+    let explicit = if folds {
+        MAX_PATH_STEPS - 1
+    } else {
+        steps.len()
+    };
+    bytes.extend_from_slice(&((explicit + usize::from(folds)) as u32).to_le_bytes());
+    for step in &steps[..explicit] {
+        encode(&mut bytes, step);
+    }
+    if folds {
+        let mut folded = Vec::new();
+        for step in &steps[explicit..] {
+            encode(&mut folded, step);
+        }
+        bytes.extend_from_slice(&Sha256::digest(&folded)[..8]);
+        bytes.push(0);
     }
     let weak = entity.handle.is_none();
     match entity.handle {
@@ -38,27 +66,37 @@ pub fn entity_key(
         }
         None => {
             bytes.push(0);
-            for text in [&entity.class_name, &entity.layer] {
-                bytes.extend_from_slice(&(text.len() as u32).to_le_bytes());
-                bytes.extend_from_slice(text.as_bytes());
+            let mut text = Sha256::new();
+            for field in [&entity.class_name, &entity.layer] {
+                text.update((field.len() as u64).to_le_bytes());
+                text.update(field.as_bytes());
             }
+            bytes.extend_from_slice(&text.finalize()[..16]);
         }
     }
-    bytes.push(generator);
+    bytes.extend_from_slice(&generator.to_le_bytes());
     bytes.extend_from_slice(&part.to_le_bytes());
     EntityKey { bytes, weak }
 }
 
 #[cfg(feature = "pvec-normalized")]
 #[must_use]
-pub fn pdf_entity_key(page: u32, curve: &pvec_geometry::Curve, duplicate: u32) -> EntityKey {
+pub fn pdf_entity_key(
+    page: u32,
+    curve: &pvec_geometry::Curve,
+    paint: &[u8],
+    part: u32,
+    twin: u32,
+) -> EntityKey {
     use sha2::{Digest, Sha256};
     let mut bytes = vec![SCHEME_PDF_CONTENT];
     bytes.extend_from_slice(&page.to_le_bytes());
     let mut canonical = Vec::new();
     write_curve(&mut canonical, curve);
+    canonical.extend_from_slice(paint);
     bytes.extend_from_slice(&Sha256::digest(&canonical)[..16]);
-    bytes.extend_from_slice(&duplicate.to_le_bytes());
+    bytes.extend_from_slice(&part.to_le_bytes());
+    bytes.extend_from_slice(&twin.to_le_bytes());
     EntityKey { bytes, weak: false }
 }
 

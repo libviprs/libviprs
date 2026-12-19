@@ -269,7 +269,11 @@ impl ComposedTransform {
     /// The inserts of the nest as an [`InstancePath`], outermost first, for a provenance stub.
     pub fn instance_path(&self) -> InstancePath {
         self.levels.iter().fold(InstancePath::root(), |path, l| {
-            path.child(l.insert.block_name.clone(), l.insert.insert_handle)
+            path.child_at(
+                l.insert.block_name.clone(),
+                l.insert.insert_handle,
+                l.insert.cell,
+            )
         })
     }
 

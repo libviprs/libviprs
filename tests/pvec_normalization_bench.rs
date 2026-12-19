@@ -49,6 +49,7 @@ fn step() -> InstanceStep {
     InstanceStep {
         block_name: "BENCH".into(),
         insert_handle: ItemHandle::new(1),
+        cell: None,
     }
 }
 

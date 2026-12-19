@@ -84,7 +84,7 @@ impl Provenance {
         let layer = cut(&stub.layer);
         let mut block_path = InstancePath::root();
         for step in stub.block_path.steps().iter().take(MAX_BLOCK_PATH_DEPTH) {
-            block_path = block_path.child(cut(&step.block_name), step.insert_handle);
+            block_path = block_path.child_at(cut(&step.block_name), step.insert_handle, step.cell);
         }
         truncated |= stub.block_path.depth() > MAX_BLOCK_PATH_DEPTH;
         Provenance {

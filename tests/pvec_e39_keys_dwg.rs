@@ -139,7 +139,10 @@ fn issue_1834_two_handle_less_entities_that_differ_in_layer_keep_different_keys_
     let mut b = stub(None, &InstancePath::root());
     a.layer = format!("{}A", "L".repeat(5000));
     b.layer = format!("{}B", "L".repeat(5000));
-    assert_ne!(entity_key(None, &a, 0, 0).bytes, entity_key(None, &b, 0, 0).bytes);
+    assert_ne!(
+        entity_key(None, &a, 0, 0).bytes,
+        entity_key(None, &b, 0, 0).bytes
+    );
 }
 
 #[test]

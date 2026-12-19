@@ -16,7 +16,8 @@ use crate::pvec::ordering::EntityId;
 use crate::pvec::pdf_bezier::{PdfNormalizedEntity, normalize_page};
 use crate::pvec::pdf_image::{PdfImageNote, PdfImageOptions, PdfImageReport, bake_page_images};
 use crate::pvec::pdf_vector::{
-    PdfMeasure, PdfVectorError, PdfVectorLimits, PdfVectorPage, extract_page_paths_from_bytes,
+    PdfFillRule, PdfMeasure, PdfVectorError, PdfVectorLimits, PdfVectorPage,
+    extract_page_paths_from_bytes,
 };
 use crate::pvec::publish::{PublishError, publish};
 use crate::pvec::report::{
@@ -451,6 +452,53 @@ impl<'a> PdfConversion<'a> {
                 other.push(e);
             }
         }
+        let mut paints: Vec<(Vec<u8>, u32)> = Vec::new();
+        for (path, drawn) in normalized.iter().zip(&page.entities) {
+            let mut paint = vec![
+                match drawn.paint.fill {
+                    None => 0,
+                    Some(PdfFillRule::NonZero) => 1,
+                    Some(PdfFillRule::EvenOdd) => 2,
+                },
+                u8::from(drawn.paint.stroke),
+                u8::from(drawn.paint.close),
+                match drawn.clip {
+                    None => 0,
+                    Some(PdfFillRule::NonZero) => 1,
+                    Some(PdfFillRule::EvenOdd) => 2,
+                },
+                drawn.fill_alpha,
+                drawn.stroke_alpha,
+                u8::from(drawn.fill_pattern.is_some()),
+                u8::from(drawn.soft_masked),
+                u8::from(drawn.text_clipped),
+            ];
+            paint.extend_from_slice(&drawn.fill_colour);
+            paint.extend_from_slice(&drawn.stroke_colour);
+            paint.extend_from_slice(
+                &drawn
+                    .stroke_params
+                    .width
+                    .unwrap_or(f64::NAN)
+                    .to_bits()
+                    .to_le_bytes(),
+            );
+            if let Some(dash) = &drawn.stroke_params.dash {
+                paint.extend_from_slice(&dash.phase.to_bits().to_le_bytes());
+                for length in &dash.array {
+                    paint.extend_from_slice(&length.to_bits().to_le_bytes());
+                }
+            }
+            for form in &drawn.provenance.form_path {
+                paint.extend_from_slice(&(form.len() as u64).to_le_bytes());
+                paint.extend_from_slice(form.as_bytes());
+            }
+            for (part, e) in path.entities.iter().enumerate() {
+                if e.geometry.geometry().is_some() {
+                    paints.push((paint.clone(), part as u32));
+                }
+            }
+        }
         let config = WriteConfig {
             unit: SourceUnit::Meters,
             leaves: None,
@@ -469,10 +517,11 @@ impl<'a> PdfConversion<'a> {
                 .enumerate()
                 .filter_map(|(n, e)| {
                     let curve = e.geometry.geometry()?;
-                    let base = pdf_entity_key(self.page as u32, curve, 0).bytes;
-                    let duplicate = seen.entry(base.clone()).or_insert(0);
-                    let key = pdf_entity_key(self.page as u32, curve, *duplicate).bytes;
-                    *duplicate += 1;
+                    let (paint, part) = &paints[n];
+                    let base = pdf_entity_key(self.page as u32, curve, paint, *part, 0).bytes;
+                    let twin = seen.entry(base).or_insert(0);
+                    let key = pdf_entity_key(self.page as u32, curve, paint, *part, *twin).bytes;
+                    *twin += 1;
                     Some((EntityId::at(n as u64), key))
                 })
                 .collect()

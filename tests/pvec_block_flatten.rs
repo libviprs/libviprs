@@ -251,6 +251,7 @@ fn leaf_is_the_composed_transform_applied_once() {
                 InstanceStep {
                     block_name: names[i].to_string(),
                     insert_handle: h(if i == 0 { 0x10 } else { 0x20 + i as u64 - 1 }),
+                    cell: None,
                 },
                 SourceTransform::new(*m).unwrap(),
             )
@@ -860,4 +861,10 @@ fn issue_1834_every_cell_of_a_minsert_gets_its_own_key() {
     let distinct: std::collections::BTreeSet<&Vec<u8>> = keys.iter().collect();
     assert_eq!(keys.len(), 6);
     assert_eq!(distinct.len(), 6);
+    let cells: Vec<Option<(u32, u32)>> = out
+        .entities
+        .iter()
+        .map(|e| e.entity.provenance.block_path.steps()[0].cell)
+        .collect();
+    assert_eq!(cells[4], Some((1, 1)));
 }
