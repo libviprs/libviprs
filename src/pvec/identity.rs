@@ -4,6 +4,12 @@ use crate::pvec::ProvenanceStub;
 pub const SCHEME_DWG_HANDLE: u8 = 1;
 pub const SCHEME_PDF_CONTENT: u8 = 2;
 
+pub const GEN_WIDTH_OUTLINE: u16 = 1;
+pub const GEN_VIEWPORT_PIECE: u16 = 2;
+pub const GEN_SEGMENT_SPLIT: u16 = 4;
+pub const GEN_TEXT_CARRIER: u16 = 8;
+pub const GEN_HATCH_LOOP: u16 = 16;
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EntityKey {
     pub bytes: Vec<u8>,

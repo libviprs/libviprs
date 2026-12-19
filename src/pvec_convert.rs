@@ -82,7 +82,10 @@ use crate::pvec::flatten::{
     BlockResolver, FlatEntity, FlattenBounds, FlattenError, LineageStore, SkipReason,
     SkippedInsert, UnplacedLeaf,
 };
-use crate::pvec::identity::{EntityKey, SCHEME_DWG_HANDLE, entity_key};
+use crate::pvec::identity::{
+    EntityKey, GEN_HATCH_LOOP, GEN_SEGMENT_SPLIT, GEN_TEXT_CARRIER, GEN_VIEWPORT_PIECE,
+    GEN_WIDTH_OUTLINE, SCHEME_DWG_HANDLE, entity_key,
+};
 use crate::pvec::mapping::{kind_of, row_for};
 use crate::pvec::normalized::NormalizeError;
 use crate::pvec::ordering::key_cmp;
@@ -2259,6 +2262,11 @@ impl<'a> PvecConversion<'a> {
                     _ => (frame, None, "sheet"),
                 };
                 let mut more: Vec<Done> = Vec::new();
+                let mut generator: u16 = if matches!(widths, Some(Widths::Outline(_))) {
+                    GEN_WIDTH_OUTLINE
+                } else {
+                    0
+                };
                 let mut whole = window.is_none();
                 let mut uncut = true;
                 if let (Some(b), Some(bounds), Some(curve), false) = (
@@ -2519,6 +2527,7 @@ impl<'a> PvecConversion<'a> {
                                 done = first;
                             }
                             more = it.collect();
+                            generator |= GEN_VIEWPORT_PIECE;
                         }
                     }
                 }
@@ -2750,6 +2759,7 @@ impl<'a> PvecConversion<'a> {
                     let mut it = restarted.into_iter();
                     done = it.next().expect("a polyline leaves at least one record");
                     more = it.collect();
+                    generator |= GEN_SEGMENT_SPLIT;
                 }
                 let mut pending: Option<Body> = None;
                 let mut mask_here = false;
@@ -2969,6 +2979,11 @@ impl<'a> PvecConversion<'a> {
                             let mut it = pieces.into_iter();
                             done = it.next().expect("a mapped annotation has a carrier");
                             more = it.collect();
+                            generator |= if raw.provenance.class_name == "HATCH" {
+                                GEN_HATCH_LOOP
+                            } else {
+                                GEN_TEXT_CARRIER
+                            };
                         }
                         Ok(None) if made_clipped => {
                             *annotation_counts
@@ -3278,7 +3293,12 @@ impl<'a> PvecConversion<'a> {
                     }
                     let key = keyed
                         .then(|| {
-                            entity_key(window.map(|k| windows[k].0.handle), &raw.provenance, 0, 0)
+                            entity_key(
+                                window.map(|k| windows[k].0.handle),
+                                &raw.provenance,
+                                generator,
+                                0,
+                            )
                         })
                         .filter(|_| done.geometry.geometry().is_some());
                     let outcome = Outcome {
