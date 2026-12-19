@@ -973,11 +973,11 @@ fn the_external_library_features_stay_opt_in() {
 
         let no_defaults = cell.features.contains(&"--no-default-features");
         assert_eq!(
-            contains(graph, "libviprs-acadrust"),
+            contains(graph, "acadrust"),
             !no_defaults,
             "{} must reach acadrust through the default `dwg-acadrust` feature, and only \
-             there. It is pure Rust and ships no native code, and it comes from crates.io \
-             as libviprs-acadrust (CONTRIBUTING.md).",
+             there. It is pure Rust and ships no native code, and it is a git \
+             dependency on libviprs/acadrust (CONTRIBUTING.md).",
             cell.label
         );
 
