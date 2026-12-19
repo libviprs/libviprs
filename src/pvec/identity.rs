@@ -16,8 +16,6 @@ pub struct EntityKey {
     pub weak: bool,
 }
 
-pub const MAX_PATH_STEPS: usize = 64;
-
 #[must_use]
 pub fn entity_key(
     viewport: Option<ItemHandle>,
@@ -26,6 +24,7 @@ pub fn entity_key(
     part: u32,
 ) -> EntityKey {
     use sha2::{Digest, Sha256};
+    const MAX_PATH_STEPS: usize = 64;
     let mut bytes = vec![SCHEME_DWG_HANDLE];
     match viewport {
         Some(v) => {

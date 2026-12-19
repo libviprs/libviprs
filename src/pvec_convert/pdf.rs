@@ -542,9 +542,18 @@ impl<'a> PdfConversion<'a> {
                 paint.extend_from_slice(&(group.len() as u64).to_le_bytes());
                 paint.extend_from_slice(group.as_bytes());
             }
-            for form in &drawn.provenance.form_path {
-                paint.extend_from_slice(&(form.len() as u64).to_le_bytes());
-                paint.extend_from_slice(form.as_bytes());
+            for form in page
+                .form_clips
+                .iter()
+                .filter(|f| (f.first_sequence..f.end_sequence).contains(&drawn.provenance.sequence))
+            {
+                paint.push(0xE0);
+                paint.extend(
+                    form.corners
+                        .iter()
+                        .flatten()
+                        .flat_map(|v| v.to_bits().to_le_bytes()),
+                );
             }
             for (part, e) in path.entities.iter().enumerate() {
                 if e.geometry.geometry().is_some() {
@@ -579,6 +588,11 @@ impl<'a> PdfConversion<'a> {
                 })
                 .collect()
         };
+        let twin_of = |key: &Vec<u8>| {
+            u32::from_le_bytes(key[key.len() - 4..].try_into().expect("four bytes"))
+        };
+        let weak_twins = id_keys.values().filter(|k| twin_of(k) >= 1).count() as u64
+            + id_keys.values().filter(|k| twin_of(k) == 1).count() as u64;
         let opened = match &self.identity {
             Some(previous) => open_geometry_keyed(
                 &config,
@@ -710,11 +724,13 @@ impl<'a> PdfConversion<'a> {
         });
         if let (Some(Some((_, previous))), Some(map)) = (&self.identity, &id_map) {
             report.identity = Some(
-                identity_summary(Some(previous), map, 0, false).map_err(PdfConvertError::Write)?,
+                identity_summary(Some(previous), map, weak_twins, false)
+                    .map_err(PdfConvertError::Write)?,
             );
         } else if let (Some(None), Some(map)) = (&self.identity, &id_map) {
-            report.identity =
-                Some(identity_summary(None, map, 0, false).map_err(PdfConvertError::Write)?);
+            report.identity = Some(
+                identity_summary(None, map, weak_twins, false).map_err(PdfConvertError::Write)?,
+            );
         }
         let json = report.to_json_string().map_err(PdfConvertError::Report)?;
         publish(

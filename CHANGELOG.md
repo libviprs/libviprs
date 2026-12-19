@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **Stable keys change, and 0.8.0 id maps do not carry over** (issue #1834). Scheme 1 and scheme 2 key bytes differ from 0.8.0 and the scheme numbers stayed 1 and 2, so a map written by 0.8.0 is accepted and none of its keys match: every id retires. The bridge was dropped on purpose (identity is opt-in and it needs a PVec call that is not there). See "Id maps written by 0.8.0 do not carry over" in MIGRATION.md.
+- **`InstanceStep` gains a public field `cell`** (`Option<(u32, u32)>`, the row and column of a MINSERT cell). A struct literal outside this crate stops compiling.
+- **`PdfPathEntity` gains a public field `oc_groups`**, the optional content group names open around the path.
+- **`ConversionReport` gains a field `identity`** (`Option<IdentitySummary>`, skipped when `None`).
+- **`pvec::identity::entity_key` takes a `u16` generator** where it took a `u8`, and **`pdf_entity_key` takes `(page, curve, paint, part, twin)`** where it took `(page, curve, duplicate)`.
+
+### Added
+
+- **`IdentityOptions` and `identity_options` on `PvecConversion` and `PdfConversion`**: the previous artifact and map as paths, a path to write the id map to, and `embed` to keep the map in the artifact.
+- **`pvec::report::IdentitySummary` and the `identity` block of the report**: lineage, ordinal, carried, changed, retired, allocated, weak and successors, for DWG and PDF. PDF twins count as weak.
+- **`pvec::identity::GEN_WIDTH_OUTLINE`, `GEN_VIEWPORT_PIECE`, `GEN_SEGMENT_SPLIT`, `GEN_TEXT_CARRIER` and `GEN_HATCH_LOOP`**: the generator bits a DWG key carries, OR-ed when rules stack.
+- **`InstancePath::child_at`**, `child` with a MINSERT cell, and `pvec::writer::identity_summary`.
+
 ## [0.8.0] - 2026-12-19
 
 0.7.0 was never published to crates.io (the newest release there is 0.6.1), so 0.8.0 carries everything 0.7.0 held as well.

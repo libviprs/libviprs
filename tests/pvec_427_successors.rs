@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use libviprs::CancelToken;
 use libviprs::cad::ItemHandle;
 use libviprs::pvec::identity::entity_key;
-use libviprs::pvec::writer::{WriteConfig, write_geometry_keyed};
+use libviprs::pvec::writer::{WriteConfig, identity_summary, write_geometry_keyed};
 use libviprs::pvec::{
     EntityId, EntityStyle, FidelityClass, InstancePath, Normalized2DGeometry, OrderingPolicy,
     ProvenanceStub, RawEntity, RawGeometry, SourceUnit, order_entities,
@@ -242,4 +242,26 @@ fn issue_427_a_spilling_writer_makes_no_link_and_the_gone_part_answers_gone() {
         answer(&spilled, &map_1, &keys[&(0x30, 1)]),
         Resolution::Gone
     ));
+}
+
+#[test]
+fn issue_1834_the_report_counts_the_successor_record() {
+    let (bytes_1, map_1, _) = compile(&[(1, 1), (7, 4)], None);
+    let (_, map_2, _) = compile(&[(1, 1), (7, 3)], Some((&bytes_1, &map_1)));
+    let counted = identity_summary(Some(&map_1), &map_2, 0, true).unwrap();
+    assert_eq!(
+        (
+            counted.carried,
+            counted.retired,
+            counted.allocated,
+            counted.successors
+        ),
+        (4, 1, 0, 1)
+    );
+    assert_eq!(
+        identity_summary(Some(&map_1), &map_2, 0, false)
+            .unwrap()
+            .successors,
+        0
+    );
 }

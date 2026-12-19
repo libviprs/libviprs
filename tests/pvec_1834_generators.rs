@@ -6,10 +6,10 @@ use acadrust::entities::{
     BoundaryEdge, BoundaryPath, Hatch, HatchPattern, HatchPatternLine, Line, LwPolyline, LwVertex,
     PolylineEdge, Text, Viewport,
 };
-use acadrust::tables::{LineType, LineTypeElement};
-use acadrust::types::Vector3;
 use acadrust::objects::ObjectType;
+use acadrust::tables::{LineType, LineTypeElement};
 use acadrust::types::Vector2;
+use acadrust::types::Vector3;
 use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
 use libviprs::pvec::components::StreamSelection;
@@ -171,7 +171,10 @@ fn issue_1834_a_dashed_polyline_has_the_segment_split_generator() {
     doc.add_entity_to_layout(EntityType::LwPolyline(p), SHEET)
         .unwrap();
     let found = generators_of(&doc);
-    assert!(found.iter().any(|g| g & GEN_SEGMENT_SPLIT != 0), "{found:?}");
+    assert!(
+        found.iter().any(|g| g & GEN_SEGMENT_SPLIT != 0),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -186,5 +189,8 @@ fn issue_1834_a_curve_cut_by_a_viewport_has_the_viewport_piece_generator() {
     doc.add_entity_to_layout(EntityType::Viewport(Box::new(vp)), SHEET)
         .unwrap();
     let found = generators_of(&doc);
-    assert!(found.iter().any(|g| g & GEN_VIEWPORT_PIECE != 0), "{found:?}");
+    assert!(
+        found.iter().any(|g| g & GEN_VIEWPORT_PIECE != 0),
+        "{found:?}"
+    );
 }

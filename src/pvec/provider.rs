@@ -467,20 +467,13 @@ pub struct BlockRef {
     pub z_scale: f64,
 }
 
-/// One step of an [`InstancePath`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct InstanceStep {
-    /// The block the INSERT referenced.
     pub block_name: String,
-    /// The INSERT's own handle.
     pub insert_handle: ItemHandle,
     pub cell: Option<(u32, u32)>,
 }
 
-/// The ordered chain of INSERTs between a layout and an entity, outermost first.
-///
-/// Empty for an entity a layout owns directly. Equality here compares names and
-/// handles, which are exact identities, so deriving it is fine.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct InstancePath {
     steps: Vec<InstanceStep>,
