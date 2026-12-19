@@ -16,7 +16,7 @@ use crate::pvec::ordering::EntityId;
 use crate::pvec::pdf_bezier::{PdfNormalizedEntity, normalize_page};
 use crate::pvec::pdf_image::{PdfImageNote, PdfImageOptions, PdfImageReport, bake_page_images};
 use crate::pvec::pdf_vector::{
-    PdfFillRule, PdfMeasure, PdfVectorError, PdfVectorLimits, PdfVectorPage,
+    PdfFillRule, PdfMeasure, PdfPathSegment, PdfVectorError, PdfVectorLimits, PdfVectorPage,
     extract_page_paths_from_bytes,
 };
 use crate::pvec::publish::{PublishError, publish};
@@ -488,6 +488,44 @@ impl<'a> PdfConversion<'a> {
                 for length in &dash.array {
                     paint.extend_from_slice(&length.to_bits().to_le_bytes());
                 }
+            }
+            for clip in &drawn.active_clips {
+                let Some(clip) = page
+                    .entities
+                    .iter()
+                    .find(|e| e.provenance.sequence == *clip && e.clip.is_some())
+                else {
+                    continue;
+                };
+                paint.push(0xC0);
+                paint.push(u8::from(clip.clip == Some(PdfFillRule::EvenOdd)));
+                for segment in &clip.segments {
+                    match segment {
+                        PdfPathSegment::MoveTo(p) => {
+                            paint.push(1);
+                            paint.extend(p.iter().flat_map(|v| v.to_bits().to_le_bytes()));
+                        }
+                        PdfPathSegment::LineTo(p) => {
+                            paint.push(2);
+                            paint.extend(p.iter().flat_map(|v| v.to_bits().to_le_bytes()));
+                        }
+                        PdfPathSegment::CurveTo { c1, c2, end } => {
+                            paint.push(3);
+                            paint.extend(
+                                [c1, c2, end]
+                                    .into_iter()
+                                    .flatten()
+                                    .flat_map(|v| v.to_bits().to_le_bytes()),
+                            );
+                        }
+                        PdfPathSegment::Close => paint.push(4),
+                    }
+                }
+            }
+            for group in &drawn.oc_groups {
+                paint.push(0xD0);
+                paint.extend_from_slice(&(group.len() as u64).to_le_bytes());
+                paint.extend_from_slice(group.as_bytes());
             }
             for form in &drawn.provenance.form_path {
                 paint.extend_from_slice(&(form.len() as u64).to_le_bytes());
