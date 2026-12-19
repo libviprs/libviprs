@@ -19,7 +19,9 @@ const TWO_BY_TWO: [[f64; 4]; 4] = [
 
 fn figure(name: &str) -> f64 {
     let v: Value = serde_json::from_str(FIGURES).expect("figures parse");
-    v[name].as_f64().unwrap_or_else(|| panic!("no figure {name}"))
+    v[name]
+        .as_f64()
+        .unwrap_or_else(|| panic!("no figure {name}"))
 }
 
 fn cost(op: &str) -> f64 {
@@ -63,8 +65,14 @@ fn issue_1837_a_window_over_one_cell_of_the_synthetic_drawing_reads_one_placemen
 
 #[test]
 fn issue_1837_a_window_between_cells_or_only_touching_an_edge_reads_nothing() {
-    assert_eq!(reads(&TWO_BY_TWO, 3, [11.0, 0.0, 19.0, 10.0]), Reads::default());
-    assert_eq!(reads(&TWO_BY_TWO, 3, [10.0, 0.0, 20.0, 10.0]), Reads::default());
+    assert_eq!(
+        reads(&TWO_BY_TWO, 3, [11.0, 0.0, 19.0, 10.0]),
+        Reads::default()
+    );
+    assert_eq!(
+        reads(&TWO_BY_TWO, 3, [10.0, 0.0, 20.0, 10.0]),
+        Reads::default()
+    );
 }
 
 #[test]
@@ -158,4 +166,39 @@ fn issue_1837_the_benchmarks_doc_carries_the_entry_row_and_the_verdict() {
         assert!(s.contains(figure), "the doc states {figure}");
     }
     assert!(s.contains("ADR 0017"), "the ADR 0017 consequence is stated");
+}
+
+#[test]
+#[ignore = "prints the entry row and the script totals for docs/pvec-benchmarks.md: cargo test --test pvec_e33b_repeated_blocks -- --ignored --nocapture table"]
+fn table() {
+    let footprints = parse_boxes(FOOTPRINTS);
+    let instanced = instanced_bytes(figure("prototype_bytes") as u64, 2500);
+    println!(
+        "| repeated-blocks-1e5 | {} | {} | {} | {}x | {} | {} | {instanced} | {:.2} |",
+        figure("leaves"),
+        figure("prototype_leaves"),
+        figure("placements"),
+        figure("leaves") / figure("prototype_leaves"),
+        figure("flattened_bytes"),
+        figure("prototype_bytes"),
+        figure("flattened_bytes") / instanced as f64
+    );
+    let rate = figure("flattened_bytes") / figure("leaves");
+    let mut totals = [0.0f64; 6];
+    for w in parse_boxes(WINDOWS) {
+        let r = reads(&footprints, 40, w);
+        totals[0] += r.placements as f64;
+        totals[1] += r.flat_leaves as f64 * rate;
+        totals[2] += r.placements as f64 * 48.0 + figure("prototype_bytes");
+        totals[3] += r.flat_leaves as f64 * cost("flat_leaf_read") / 1000.0;
+        totals[4] += (r.placements as f64 * cost("placement_read")
+            + r.prototype_leaves as f64 * cost("prototype_leaf_read")
+            + r.transforms as f64 * cost("transform"))
+            / 1000.0;
+        totals[5] += r.flat_leaves as f64;
+    }
+    println!(
+        "placements {} flat leaves {} bytes read flat {:.0} instanced {:.0} time us flat {:.0} instanced {:.0}",
+        totals[0], totals[5], totals[1], totals[2], totals[3], totals[4]
+    );
 }
