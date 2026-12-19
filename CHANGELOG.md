@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+0.7.0 was never published to crates.io (the newest release there is 0.6.1), so 0.8.0 carries everything 0.7.0 held as well.
+
 ### Breaking
 
 - **The `dwg-acadsharp` feature and `cad::acadsharp` are gone from libviprs; the experimental ACadSharp provider is the `libviprs-dwg-acadsharp` crate** (issue #1826, part of #1819). `acadsharp-rs` is a git dependency whose build script links a NativeAOT archive, so it can't go to crates.io, and while libviprs named it libviprs couldn't either. The provider moved, unchanged, to `crates/libviprs-dwg-acadsharp`, a `publish = false` member of this workspace that implements the public `cad::CadDecoder` trait, so `libviprs::cad::acadsharp::{AcadSharpDecoder, ProviderLimits, SUPPORTED_DWG_VERSIONS, is_supported_version}` are now `libviprs_dwg_acadsharp::...` under the same names. `ProviderKind::AcadSharp` is gone with it: `decoder_for` and `default_decoder` only build acadrust, and a caller that wants ACadSharp builds `AcadSharpDecoder::new()` (with `with_limits(ProviderLimits::hardened())` where it used to pass `hardened`) and hands it to `convert` like any decoder. The native DWG lane runs the moved tests with `cargo test -p libviprs-dwg-acadsharp`. See "The ACadSharp provider is a crate of its own" in MIGRATION.md.
@@ -9135,6 +9139,7 @@ common 0.2.0 call sites.
 
 Phase-3 hardening: manifest v1, sinks, resume, retry, dedupe, tracing.
 
+[0.8.0]: https://github.com/libviprs/libviprs/releases/tag/v0.8.0
 [0.7.0]: https://github.com/libviprs/libviprs/releases/tag/v0.7.0
 [0.6.1]: https://github.com/libviprs/libviprs/releases/tag/v0.6.1
 [0.6.0]: https://github.com/libviprs/libviprs/releases/tag/v0.6.0
