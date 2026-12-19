@@ -250,6 +250,7 @@ pub struct PvecConversion<'a> {
     hyperlinks: bool,
     revision: Option<SourceRevision>,
     identity: Option<Option<(Vec<u8>, Vec<u8>)>>,
+    identity_seed: Option<[u8; 32]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -331,6 +332,7 @@ impl<'a> PvecConversion<'a> {
             hyperlinks: true,
             revision: None,
             identity: None,
+            identity_seed: None,
         }
     }
 
@@ -3624,6 +3626,7 @@ impl<'a> PvecConversion<'a> {
             None
         };
         let identity = self.identity.clone();
+        let identity_seed = self.identity_seed;
         let mut revision = self.revision.clone();
         let Self {
             dest,
@@ -3756,7 +3759,9 @@ impl<'a> PvecConversion<'a> {
         };
         let weak_keys = keys.iter().filter(|(_, k)| k.weak).count();
         let id_map: std::cell::RefCell<Option<Vec<u8>>> = std::cell::RefCell::new(None);
-        let seed = revision.as_ref().map_or([0u8; 32], |r| r.source_digest);
+        let seed = identity_seed
+            .or_else(|| revision.as_ref().map(|r| r.source_digest))
+            .unwrap_or([0u8; 32]);
         let open = |geometries: Vec<(EntityId, Normalized2DGeometry)>,
                     streamed: Option<Result<OpenArtifact, WriteError>>,
                     spill: Option<&SpillConfig>,

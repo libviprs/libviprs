@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::{PvecConversion, PvecConversionOutput, PvecConvertError, report_failure};
@@ -113,6 +114,8 @@ pub struct PvecLayoutSet<'a> {
     deadline: Option<Duration>,
     keep_rows: bool,
     revision: Option<String>,
+    #[allow(clippy::type_complexity)]
+    identity: Option<Box<dyn Fn(&str) -> Option<(Vec<u8>, Vec<u8>)> + 'a>>,
 }
 
 impl<'a> PvecLayoutSet<'a> {
@@ -127,7 +130,17 @@ impl<'a> PvecLayoutSet<'a> {
             deadline: None,
             keep_rows: true,
             revision: None,
+            identity: None,
         }
+    }
+
+    #[must_use]
+    pub fn identity(
+        mut self,
+        previous: impl Fn(&str) -> Option<(Vec<u8>, Vec<u8>)> + 'a,
+    ) -> Self {
+        self.identity = Some(Box::new(previous));
+        self
     }
 
     #[must_use]
@@ -200,10 +213,14 @@ impl<'a> PvecLayoutSet<'a> {
         &self,
         open: impl FnOnce(CadSource<'_>) -> Result<P, crate::pvec::ProviderError>,
     ) -> Result<(P, Option<super::SourceRevision>), LayoutSetError> {
-        let Some(label) = &self.revision else {
+        let Some(label) = self
+            .revision
+            .clone()
+            .or_else(|| self.identity.is_some().then(String::new))
+        else {
             return Ok((open(self.source).map_err(LayoutSetError::Open)?, None));
         };
-        let mut record = super::SourceRevision::new([0; 32], 0, [0; 32], 0, label.clone());
+        let mut record = super::SourceRevision::new([0; 32], 0, [0; 32], 0, label);
         let bytes = super::read_revision(self.source, 1, &mut record).map_err(|e| {
             LayoutSetError::Open(crate::pvec::ProviderError::Open {
                 provider: "source",
@@ -312,6 +329,16 @@ impl<'a> PvecLayoutSet<'a> {
             );
             c.view_profile.space = SpaceSelection::PaperLayout(layout.name.clone());
             c.revision.clone_from(&revision);
+            if let Some(previous) = &self.identity {
+                c.identity = Some(previous(&name));
+                c.identity_seed = Some(
+                    Sha256::new()
+                        .chain_update(revision.as_ref().map_or([0; 32], |r| r.source_digest))
+                        .chain_update(name.as_bytes())
+                        .finalize()
+                        .into(),
+                );
+            }
             if let Some(at) = at {
                 c.cancel = c.cancel.with_deadline(at);
             }
