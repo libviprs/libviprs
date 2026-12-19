@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **acadrust is the libviprs/acadrust fork by git at `4b2fea6a`** (issue #1954), package `acadrust` 0.6.9, in place of `libviprs-acadrust` `=0.1.0` from crates.io. A git dependency cannot be published, so the next release needs the fork published or the dependency switched back. What the provider converts does not change.
+- **acadrust is the libviprs/acadrust fork by git at `4b2fea6a`** (issue #1954), package `acadrust` 0.6.9, in place of `libviprs-acadrust` `=0.1.0` from crates.io. A git dependency cannot be published, so the next release needs the fork published or the dependency switched back. The provider suites and the pinned bytes in the tests pass unchanged against the fork, but Gate 0 was not rerun at that rev.
 
 ## [0.8.0] - 2026-12-19
 

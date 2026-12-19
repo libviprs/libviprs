@@ -280,7 +280,7 @@ vendored C beyond what the default cell already has. Being a default feature, it
 the default wasm32 cell too, and that cell now picks up `wasm-bindgen`, which is the
 one `links` key the wasm32 cells carry. It comes by git from libviprs/acadrust, pinned to a full commit sha,
 and never from a branch or the registry (`tests/acadrust_from_fork_1486.rs` scans the manifests and holds that).
-Moving the version means rerunning Gate 0
+Moving the version means rerunning Gate 0 (not yet done for the fork rev, #1954)
 (`docs/spikes/acadrust-gate0/run.sh`), and a test checks the table records the
 revision it ran against. acadrust is MPL-2.0: keep it a crate dependency on
 the fork and never copy its files into this tree.

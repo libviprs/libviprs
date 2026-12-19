@@ -1220,8 +1220,8 @@ annotated   fs-detected  tests/pvec_pdf_vector.rs::n5_1_no_lopdf_type_in_any_pub
 annotated   fs-detected  tests/pvec_provider_acadrust.rs::open_works_from_bytes_and_from_a_path_alike
 annotated   fs-detected  tests/pvec_provider_acadrust.rs::the_fixtures_are_the_ones_n1_4_recorded_and_say_what_they_are
 annotated   fs-detected  tests/pvec_provider_bench.rs::provider_bench
-annotated   fs-detected  tests/pvec_provider_boundary.rs::acadrust_is_libviprs_acadrust_at_an_exact_registry_version
 annotated   fs-detected  tests/pvec_provider_boundary.rs::acadrust_is_optional_and_the_default_dwg_acadrust_feature_turns_it_on
+annotated   fs-detected  tests/pvec_provider_boundary.rs::acadrust_is_the_libviprs_fork_at_an_exact_git_rev
 annotated   fs-detected  tests/pvec_provider_boundary.rs::no_foreign_type_appears_in_any_public_signature_of_the_provider_module
 annotated   fs-detected  tests/pvec_provider_boundary.rs::the_acadrust_provider_names_no_reader_type_in_a_public_signature
 annotated   fs-detected  tests/pvec_provider_boundary.rs::the_gate_zero_table_still_names_the_revision_it_ran_against
