@@ -9,7 +9,7 @@ use acadrust::{CadDocument, DxfWriter, EntityType};
 use libviprs::cad::CadSource;
 use libviprs::pvec::SourceUnit;
 use libviprs::pvec::publish::open_published;
-use libviprs::pvec_convert::{LayoutSetOutput, PvecLayoutSet};
+use libviprs::pvec_convert::PvecLayoutSet;
 
 fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("libviprs-1947-{tag}-{}", std::process::id()));
@@ -46,8 +46,20 @@ fn name(s: &libviprs::pvec_convert::SheetOutcome) -> String {
     s.file.file_name().unwrap().to_string_lossy().into_owned()
 }
 
-fn collect(out: &LayoutSetOutput) -> Sheets {
-    out.written()
+fn compile(dxf: &[u8], previous: Option<&Sheets>, tag: &str) -> Sheets {
+    let dir = scratch(tag);
+    let out = PvecLayoutSet::new(CadSource::Bytes(dxf), &dir)
+        .stem("plan")
+        .sheets(|c| c.unit(SourceUnit::Millimeters).producer_version("1947"))
+        .identity(move |sheet: &str| {
+            previous
+                .and_then(|p| p.get(sheet))
+                .map(|s| (s.bytes.clone(), s.map.clone()))
+        })
+        .convert()
+        .unwrap();
+    let sheets = out
+        .written()
         .map(|s| {
             let done = s.outcome.as_ref().unwrap();
             let reader = open_published(&s.file).unwrap();
@@ -65,22 +77,7 @@ fn collect(out: &LayoutSetOutput) -> Sheets {
                 },
             )
         })
-        .collect()
-}
-
-fn compile(dxf: &[u8], previous: Option<&Sheets>, tag: &str) -> Sheets {
-    let dir = scratch(tag);
-    let out = PvecLayoutSet::new(CadSource::Bytes(dxf), &dir)
-        .stem("plan")
-        .sheets(|c| c.unit(SourceUnit::Millimeters).producer_version("1947"))
-        .identity(move |sheet: &str| {
-            previous
-                .and_then(|p| p.get(sheet))
-                .map(|s| (s.bytes.clone(), s.map.clone()))
-        })
-        .convert()
-        .unwrap();
-    let sheets = collect(&out);
+        .collect();
     let _ = fs::remove_dir_all(&dir);
     sheets
 }
@@ -163,12 +160,8 @@ fn issue_1947_the_lookup_is_asked_for_each_sheet_by_file_name() {
     })
     .convert()
     .unwrap();
-    let mut written: Vec<_> = out.written().map(name).collect();
-    written.sort();
-    let mut asked = asked.into_inner();
-    asked.sort();
-    assert!(written.iter().all(|f| asked.contains(f)));
-    assert!(asked.iter().all(|f| f.starts_with("plan.0") && f.ends_with(".pvec")));
+    let attempted: Vec<_> = out.sheets.iter().map(name).collect();
+    assert_eq!(asked.into_inner(), attempted);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -189,4 +182,15 @@ fn issue_1947_without_identity_no_sheet_has_a_map_or_a_header() {
         assert!(open_published(&s.file).unwrap().identity().unwrap().is_none());
     }
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1947_no_sheet_seeds_its_lineage_from_zero_bytes() {
+    let one = compile(&drawing(&[("SHEET_A", 10.0), ("SHEET_B", 20.0)]), None, "zero-a");
+    let other = compile(&drawing(&[("SHEET_A", 11.0), ("SHEET_B", 21.0)]), None, "zero-b");
+    assert_eq!(one.keys().collect::<Vec<_>>(), other.keys().collect::<Vec<_>>());
+    for (file, sheet) in &one {
+        assert_ne!(sheet.lineage, other[file].lineage, "{file} was seeded from the source digest");
+    }
 }
