@@ -44,7 +44,11 @@ fn sheet() -> CadDocument {
 
 fn wide_polyline() -> EntityType {
     let mut p = LwPolyline::new();
-    for (x, y, start, end) in [(0.5, 8.0, 0.2, 0.6), (10.5, 8.0, 0.6, 0.2), (10.5, 18.0, 0.0, 0.0)] {
+    for (x, y, start, end) in [
+        (0.5, 8.0, 0.2, 0.6),
+        (10.5, 8.0, 0.6, 0.2),
+        (10.5, 18.0, 0.0, 0.0),
+    ] {
         let mut v = LwVertex::new(Vector2::new(x, y));
         v.start_width = start;
         v.end_width = end;

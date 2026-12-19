@@ -1,4 +1,8 @@
-#![cfg(all(feature = "pvec-convert", feature = "dwg-acadrust", feature = "pvec-raster"))]
+#![cfg(all(
+    feature = "pvec-convert",
+    feature = "dwg-acadrust",
+    feature = "pvec-raster"
+))]
 
 use acadrust::entities::Line;
 use acadrust::types::Handle;
@@ -6,6 +10,7 @@ use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
 use libviprs::pvec::SourceUnit;
 use libviprs::pvec_convert::{PdfConversion, PvecConversion};
+use lopdf::dictionary;
 
 fn drawing(lines: &[(u64, f64)]) -> Vec<u8> {
     let mut doc = CadDocument::new();
@@ -38,7 +43,11 @@ fn compile(
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1834_the_first_revision_reports_what_it_allocated() {
-    let (report, _, _) = compile(&drawing(&[(0x100, 0.0), (0x101, 20.0), (0x102, 40.0)]), None, "first");
+    let (report, _, _) = compile(
+        &drawing(&[(0x100, 0.0), (0x101, 20.0), (0x102, 40.0)]),
+        None,
+        "first",
+    );
     let block = report.identity.expect("an identity block");
     assert_eq!(block.ordinal, 0);
     assert_eq!(block.lineage.len(), 32);
@@ -52,8 +61,11 @@ fn issue_1834_the_first_revision_reports_what_it_allocated() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1834_a_later_revision_reports_carried_changed_retired_and_allocated() {
-    let (_, artifact, map) =
-        compile(&drawing(&[(0x100, 0.0), (0x101, 20.0), (0x102, 40.0)]), None, "a");
+    let (_, artifact, map) = compile(
+        &drawing(&[(0x100, 0.0), (0x101, 20.0), (0x102, 40.0)]),
+        None,
+        "a",
+    );
     let (report, _, _) = compile(
         &drawing(&[(0x100, 0.0), (0x101, 25.0), (0x103, 60.0)]),
         Some((artifact, map)),
@@ -72,10 +84,13 @@ fn issue_1834_a_later_revision_reports_carried_changed_retired_and_allocated() {
 fn issue_1834_a_conversion_without_identity_has_no_block() {
     let dir = std::env::temp_dir().join(format!("libviprs-1834-rep-none-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let done = PvecConversion::new(CadSource::Bytes(&drawing(&[(0x100, 0.0)])), &dir.join("o.pvec"))
-        .unit(SourceUnit::Millimeters)
-        .convert()
-        .unwrap();
+    let done = PvecConversion::new(
+        CadSource::Bytes(&drawing(&[(0x100, 0.0)])),
+        &dir.join("o.pvec"),
+    )
+    .unit(SourceUnit::Millimeters)
+    .convert()
+    .unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(done.report.identity.is_none());
 }
@@ -98,18 +113,18 @@ fn issue_1834_a_pdf_conversion_reports_the_block_too() {
         lopdf::Dictionary::new(),
         b"10 10 m 100 10 l S".to_vec(),
     ));
-    let page = doc.add_object(lopdf::dictionary! {
+    let page = doc.add_object(dictionary! {
         "Type" => "Page", "Parent" => pages,
         "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
         "Contents" => stream,
     });
     doc.objects.insert(
         pages,
-        lopdf::Object::Dictionary(lopdf::dictionary! {
+        lopdf::Object::Dictionary(dictionary! {
             "Type" => "Pages", "Kids" => vec![lopdf::Object::from(page)], "Count" => 1,
         }),
     );
-    let catalog = doc.add_object(lopdf::dictionary! { "Type" => "Catalog", "Pages" => pages });
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
     doc.trailer.set("Root", catalog);
     let mut bytes = Vec::new();
     doc.save_to(&mut bytes).unwrap();

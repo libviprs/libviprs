@@ -26,7 +26,7 @@ use crate::pvec::report::{
 };
 use crate::pvec::units::SourceUnit;
 use crate::pvec::writer::{
-    KeyedInput, WriteConfig, WriteError, open_geometry, open_geometry_keyed,
+    KeyedInput, WriteConfig, WriteError, identity_summary, open_geometry, open_geometry_keyed,
 };
 use crate::raster_pvec::container::RasterWriteError;
 
@@ -81,6 +81,8 @@ pub struct PdfConversion<'a> {
     observer: Option<Arc<dyn EngineObserver>>,
     revision: Option<pvec_facade::unstable::SourceRevision>,
     identity: Option<Option<(Vec<u8>, Vec<u8>)>>,
+    identity_embed: bool,
+    id_map_out: Option<PathBuf>,
 }
 
 impl<'a> PdfConversion<'a> {
@@ -96,6 +98,8 @@ impl<'a> PdfConversion<'a> {
             observer: None,
             revision: None,
             identity: None,
+            identity_embed: false,
+            id_map_out: None,
         }
     }
 
@@ -112,6 +116,17 @@ impl<'a> PdfConversion<'a> {
         }
         self.identity = Some(previous);
         self
+    }
+
+    pub fn identity_options(
+        mut self,
+        options: super::IdentityOptions<'_>,
+    ) -> std::io::Result<Self> {
+        let previous = options.load_previous()?;
+        self = self.identity(previous);
+        self.identity_embed = options.embed;
+        self.id_map_out = options.id_map_out.map(Path::to_path_buf);
+        Ok(self)
     }
 
     #[must_use]
@@ -574,6 +589,7 @@ impl<'a> PdfConversion<'a> {
                     keys: &id_keys,
                     seed: &seed,
                     previous: previous.as_ref().map(|(b, m)| (b.as_slice(), m.as_slice())),
+                    embed: self.identity_embed,
                 },
                 None,
                 &self.cancel,
@@ -692,6 +708,14 @@ impl<'a> PdfConversion<'a> {
             text_omitted: page.text.omitted(),
             calibration: Some(calibration_summary),
         });
+        if let (Some(Some((_, previous))), Some(map)) = (&self.identity, &id_map) {
+            report.identity = Some(
+                identity_summary(Some(previous), map, 0, false).map_err(PdfConvertError::Write)?,
+            );
+        } else if let (Some(None), Some(map)) = (&self.identity, &id_map) {
+            report.identity =
+                Some(identity_summary(None, map, 0, false).map_err(PdfConvertError::Write)?);
+        }
         let json = report.to_json_string().map_err(PdfConvertError::Report)?;
         publish(
             self.dest,
@@ -705,6 +729,9 @@ impl<'a> PdfConversion<'a> {
             other => PdfConvertError::Publish(other),
         })?;
         tell(EngineEvent::ConversionPublished);
+        if let (Some(path), Some(map)) = (&self.id_map_out, &id_map) {
+            std::fs::write(path, map).map_err(|e| PdfConvertError::Publish(PublishError::Io(e)))?;
+        }
         Ok(PdfConversionOutput {
             artifact: self.dest.to_path_buf(),
             report,

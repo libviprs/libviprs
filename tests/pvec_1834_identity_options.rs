@@ -29,16 +29,19 @@ fn scratch(tag: &str) -> std::path::PathBuf {
 fn issue_1834_the_id_map_goes_to_the_path_asked_for() {
     let dir = scratch("map");
     let map_path = dir.join("ids.map");
-    let done = PvecConversion::new(CadSource::Bytes(&drawing(&[(0x100, 0.0)])), &dir.join("o.pvec"))
-        .unit(SourceUnit::Millimeters)
-        .identity_options(IdentityOptions {
-            previous: None,
-            id_map_out: Some(&map_path),
-            embed: false,
-        })
-        .unwrap()
-        .convert()
-        .unwrap();
+    let done = PvecConversion::new(
+        CadSource::Bytes(&drawing(&[(0x100, 0.0)])),
+        &dir.join("o.pvec"),
+    )
+    .unit(SourceUnit::Millimeters)
+    .identity_options(IdentityOptions {
+        previous: None,
+        id_map_out: Some(&map_path),
+        embed: false,
+    })
+    .unwrap()
+    .convert()
+    .unwrap();
     let written = std::fs::read(&map_path).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(Some(written), done.id_map);
@@ -60,7 +63,12 @@ fn issue_1834_embed_keeps_the_map_in_the_artifact() {
             .unwrap()
             .convert()
             .unwrap();
-        open_published(&dest).unwrap().identity().unwrap().unwrap().flags
+        open_published(&dest)
+            .unwrap()
+            .identity()
+            .unwrap()
+            .unwrap()
+            .flags
     };
     let kept = convert(true, "a.pvec");
     let left = convert(false, "b.pvec");

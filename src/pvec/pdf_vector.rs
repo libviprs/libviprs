@@ -1406,9 +1406,7 @@ impl Run<'_> {
                         _ => None,
                     };
                     let hide = match (target, &self.oc) {
-                        (Some(target), Some(oc)) => {
-                            !oc.shows(self.doc, target, PdfLayerMode::View)
-                        }
+                        (Some(target), Some(oc)) => !oc.shows(self.doc, target, PdfLayerMode::View),
                         _ => false,
                     };
                     self.oc_open
