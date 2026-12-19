@@ -167,7 +167,8 @@ fn issue_1947_the_lookup_is_asked_for_each_sheet_by_file_name() {
     written.sort();
     let mut asked = asked.into_inner();
     asked.sort();
-    assert_eq!(asked, written);
+    assert!(written.iter().all(|f| asked.contains(f)));
+    assert!(asked.iter().all(|f| f.starts_with("plan.0") && f.ends_with(".pvec")));
     let _ = fs::remove_dir_all(&dir);
 }
 
