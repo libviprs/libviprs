@@ -72,16 +72,14 @@ fn issue_1826_the_changelog_says_it_breaks() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("CHANGELOG.md"),
     )
     .unwrap();
-    let unreleased = log.split("\n## [").nth(1).expect("an Unreleased section");
-    assert!(
-        unreleased.starts_with("Unreleased]"),
-        "{}",
-        &unreleased[..40]
-    );
-    let breaking = unreleased
+    let release = log
+        .split("\n## [")
+        .find(|s| s.starts_with("0.8.0]"))
+        .expect("a 0.8.0 section");
+    let breaking = release
         .split("\n### ")
         .find(|s| s.starts_with("Breaking"))
-        .expect("the Unreleased section has a Breaking heading");
+        .expect("the 0.8.0 section has a Breaking heading");
     assert!(
         breaking.contains("dwg-acadsharp") && breaking.contains("libviprs-dwg-acadsharp"),
         "the Breaking entry names neither the feature that went nor where it went: {breaking}"
