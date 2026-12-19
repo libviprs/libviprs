@@ -41,7 +41,7 @@ the pin with the policy PVec exports, so a change of PVec's policy is a red test
 `tests/common/pvec_gold.rs`.
 
 **5. The provider compatibility range.** The default provider is `acadrust`, at version
-`0.1.0` (`libviprs-acadrust` from crates.io), and it takes DWG versions AC1014 to AC1032. A drawing below AC1014 is
+`0.6.9` (the libviprs/acadrust fork by git), and it takes DWG versions AC1014 to AC1032. A drawing below AC1014 is
 refused at conversion start. `docs/pvec-version-compatibility.md` has the table.
 
 ## The baselines it was frozen against

@@ -19,8 +19,7 @@ fn manifest_complaints(text: &str) -> Vec<String> {
     for deps in tables {
         for (name, spec) in deps {
             let renamed = spec.get("package").and_then(toml::Value::as_str);
-            let is_ours = renamed == Some("libviprs-acadrust");
-            if name != "acadrust" && renamed != Some("acadrust") && !is_ours {
+            if name != "acadrust" && renamed != Some("acadrust") && renamed != Some("libviprs-acadrust") {
                 continue;
             }
             if spec.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
@@ -29,18 +28,18 @@ fn manifest_complaints(text: &str) -> Vec<String> {
             if spec.get("path").is_some() {
                 continue;
             }
-            if spec.get("git").is_some() {
-                out.push("acadrust comes from a git source, not from crates.io".into());
+            if spec.get("git").and_then(toml::Value::as_str) != Some("https://github.com/libviprs/acadrust") {
+                out.push("acadrust does not come from the libviprs fork by git".into());
             }
             if spec.get("registry").is_some() {
                 out.push("acadrust names a registry".into());
             }
-            if !is_ours {
-                out.push("acadrust is not taken as package libviprs-acadrust".into());
+            if spec.get("package").is_some() {
+                out.push("acadrust carries a package alias".into());
             }
-            let version = spec.get("version").and_then(toml::Value::as_str);
-            if !version.is_some_and(|v| v.starts_with('=')) {
-                out.push("acadrust is not pinned to an exact version".into());
+            let rev = spec.get("rev").and_then(toml::Value::as_str);
+            if !rev.is_some_and(|r| r.len() == 40 && r.chars().all(|c| c.is_ascii_hexdigit())) {
+                out.push("acadrust is not pinned to a full commit sha".into());
             }
         }
     }
@@ -61,7 +60,7 @@ fn lock_complaints(text: &str) -> Vec<String> {
             continue;
         }
         match pkg.get("source").and_then(toml::Value::as_str) {
-            Some(s) if name == Some("libviprs-acadrust") && s.starts_with("registry+") => {}
+            Some(s) if name == Some("acadrust") && s.starts_with("git+https://github.com/libviprs/acadrust?rev=") => {}
             other => out.push(format!("a lockfile resolves {name:?} from {other:?}")),
         }
     }
@@ -69,7 +68,7 @@ fn lock_complaints(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn acadrust_is_only_ever_libviprs_acadrust_from_the_registry() {
+fn acadrust_is_only_ever_the_libviprs_fork_at_an_exact_rev() {
     let manifests = [
         ("Cargo.toml", include_str!("../Cargo.toml")),
         ("fuzz/Cargo.toml", include_str!("../fuzz/Cargo.toml")),
@@ -87,14 +86,15 @@ fn acadrust_is_only_ever_libviprs_acadrust_from_the_registry() {
         assert!(complaints.is_empty(), "{name}: {complaints:?}");
     }
     assert!(
-        include_str!("../Cargo.toml")
-            .contains("acadrust = { package = \"libviprs-acadrust\", version = \"=0.1.0\" }"),
-        "the root manifest must take libviprs-acadrust at =0.1.0"
+        include_str!("../Cargo.toml").contains(
+            "acadrust = { git = \"https://github.com/libviprs/acadrust\", rev = \"4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\" }"
+        ),
+        "the root manifest must take the acadrust fork at 4b2fea6a"
     );
 }
 
 #[test]
-fn the_scan_catches_a_git_or_unpinned_acadrust() {
+fn the_scan_catches_a_registry_branch_or_aliased_acadrust() {
     assert!(!manifest_complaints("[dependencies]\nacadrust = \"0.6\"\n").is_empty());
     assert!(
         !manifest_complaints(
@@ -102,15 +102,16 @@ fn the_scan_catches_a_git_or_unpinned_acadrust() {
         )
         .is_empty()
     );
-    assert!(!manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/libviprs/acadrust\", rev = \"72af48970e306ef1d50dd751b227df2b4fc3fb99\" }\n").is_empty());
+    assert!(!manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/libviprs/acadrust\", branch = \"main\" }\n").is_empty());
+    assert!(!manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/hakanaktt/acadrust\", rev = \"4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\" }\n").is_empty());
     assert!(
         !manifest_complaints(
             "[target.'cfg(unix)'.dependencies]\nx = { package = \"acadrust\", version = \"1\" }\n"
         )
         .is_empty()
     );
-    assert!(!manifest_complaints("[dependencies]\nacadrust = { package = \"libviprs-acadrust\", version = \"0.1.0\" }\n").is_empty());
-    assert!(manifest_complaints("[dependencies]\nacadrust = { package = \"libviprs-acadrust\", version = \"=0.1.0\" }\n").is_empty());
+    assert!(!manifest_complaints("[dependencies]\nacadrust = { package = \"libviprs-acadrust\", version = \"=0.1.0\" }\n").is_empty());
+    assert!(manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/libviprs/acadrust\", rev = \"4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\" }\n").is_empty());
     assert!(
         manifest_complaints("[dependencies]\nacadrust = { workspace = true, optional = true }\n")
             .is_empty()
@@ -118,8 +119,8 @@ fn the_scan_catches_a_git_or_unpinned_acadrust() {
     assert!(
         manifest_complaints("[dependencies]\nacadrust = { path = \"../acadrust\" }\n").is_empty()
     );
-    let git = "[[package]]\nname = \"acadrust\"\nversion = \"0.6.9\"\nsource = \"git+https://github.com/libviprs/acadrust?rev=72af48970e306ef1d50dd751b227df2b4fc3fb99#72af48970e306ef1d50dd751b227df2b4fc3fb99\"\n";
-    assert!(!lock_complaints(git).is_empty());
+    let git = "[[package]]\nname = \"acadrust\"\nversion = \"0.6.9\"\nsource = \"git+https://github.com/libviprs/acadrust?rev=4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927#4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\"\n";
+    assert!(lock_complaints(git).is_empty());
     let registry = "[[package]]\nname = \"libviprs-acadrust\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
-    assert!(lock_complaints(registry).is_empty());
+    assert!(!lock_complaints(registry).is_empty());
 }

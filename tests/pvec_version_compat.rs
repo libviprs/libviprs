@@ -42,7 +42,16 @@ fn pin() -> Value {
     serde_json::from_str(&read(PIN)).unwrap_or_else(|e| panic!("{PIN} is not JSON: {e}"))
 }
 
-/// The version a registry dependency in `Cargo.toml` is pinned to, without its `=`.
+fn cargo_rev(dep: &str) -> String {
+    read("Cargo.toml")
+        .lines()
+        .find(|l| l.starts_with(&format!("{dep} = {{")))
+        .and_then(|l| l.split("rev = \"").nth(1))
+        .and_then(|r| r.split('"').next())
+        .map(str::to_string)
+        .unwrap_or_else(|| panic!("no pinned rev for {dep} in Cargo.toml"))
+}
+
 fn cargo_version(dep: &str) -> String {
     read("Cargo.toml")
         .lines()
@@ -169,10 +178,10 @@ fn pin_problems(pin: &Value) -> Vec<String> {
         ));
     }
     let p = &pin["providers"]["acadrust"];
-    if p["crate_version"].as_str() != Some(&cargo_version("acadrust")) {
+    if p["git_rev"].as_str() != Some(&cargo_rev("acadrust")) {
         out.push(format!(
-            "the pinned acadrust version {} is not the one Cargo.toml links",
-            p["crate_version"]
+            "the pinned acadrust rev {} is not the one Cargo.toml links",
+            p["git_rev"]
         ));
     }
     let code: Vec<String> = SUPPORTED_DWG_VERSIONS
