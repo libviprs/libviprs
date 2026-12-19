@@ -6,9 +6,6 @@ use serde_json::Value;
 
 const FOOTPRINTS: &str = include_str!("fixtures/pvec/e33b_repeated_blocks_footprints.csv");
 const WINDOWS: &str = include_str!("fixtures/pvec/e33b_repeated_blocks_windows.csv");
-const FIGURES: &str = include_str!("fixtures/pvec/e33b_repeated_blocks.json");
-const COSTS: &str = include_str!("fixtures/g35_viewport_cost_rows.json");
-const DOC: &str = include_str!("../docs/pvec-benchmarks.md");
 
 const TWO_BY_TWO: [[f64; 4]; 4] = [
     [0.0, 0.0, 10.0, 10.0],
@@ -18,14 +15,16 @@ const TWO_BY_TWO: [[f64; 4]; 4] = [
 ];
 
 fn figure(name: &str) -> f64 {
-    let v: Value = serde_json::from_str(FIGURES).expect("figures parse");
+    let v: Value = serde_json::from_str(include_str!("fixtures/pvec/e33b_repeated_blocks.json"))
+        .expect("figures parse");
     v[name]
         .as_f64()
         .unwrap_or_else(|| panic!("no figure {name}"))
 }
 
 fn cost(op: &str) -> f64 {
-    let v: Value = serde_json::from_str(COSTS).expect("costs parse");
+    let v: Value = serde_json::from_str(include_str!("fixtures/g35_viewport_cost_rows.json"))
+        .expect("costs parse");
     v["rows"]
         .as_array()
         .expect("rows")
@@ -156,13 +155,50 @@ fn issue_1837_the_instanced_form_wins_no_window_on_time_at_the_recorded_costs() 
 }
 
 #[test]
+fn issue_1837_the_three_placement_file_costs_1128_bytes_a_copy_past_the_first() {
+    let copy = (figure("three_placement_bytes") - figure("prototype_bytes")) / 2.0;
+    assert_eq!(copy, 1128.0);
+}
+
+#[test]
+fn issue_1837_at_a_lines_own_transform_price_the_instanced_form_wins_half_the_windows() {
+    let footprints = parse_boxes(FOOTPRINTS);
+    let (mut flat_total, mut inst_total, mut wins) = (0.0, 0.0, 0);
+    for w in parse_boxes(WINDOWS) {
+        let r = reads(&footprints, 40, w);
+        let flat = r.flat_leaves as f64 * cost("flat_leaf_read");
+        let inst = r.placements as f64 * cost("placement_read")
+            + r.prototype_leaves as f64 * cost("prototype_leaf_read")
+            + r.transforms as f64 * 5.04;
+        flat_total += flat;
+        inst_total += inst;
+        wins += usize::from(inst < flat);
+    }
+    assert_eq!(wins, 100);
+    let ratio = inst_total / flat_total;
+    assert!((0.955..0.965).contains(&ratio), "{ratio}");
+}
+
+#[test]
 fn issue_1837_the_benchmarks_doc_carries_the_entry_row_and_the_verdict() {
-    let at = DOC
+    let doc = include_str!("../docs/pvec-benchmarks.md");
+    let at = doc
         .find("## Instanced form byte model")
         .expect("a section for the model");
-    let s = &DOC[at..];
+    let s = &doc[at..];
     assert!(s.contains("| repeated-blocks-1e5 |"), "a row for the entry");
-    for figure in ["2,210,048", "123,128", "17.95", "199 of 200"] {
+    for figure in [
+        "2,210,048",
+        "123,128",
+        "17.95",
+        "199 of 200",
+        "100 of 200",
+        "0.96",
+        "9.95 ns",
+        "reopening branch",
+        "Blocks::flatten",
+        "1,128",
+    ] {
         assert!(s.contains(figure), "the doc states {figure}");
     }
     assert!(s.contains("ADR 0017"), "the ADR 0017 consequence is stated");
