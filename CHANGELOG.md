@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pvec::identity::GEN_WIDTH_OUTLINE`, `GEN_VIEWPORT_PIECE`, `GEN_SEGMENT_SPLIT`, `GEN_TEXT_CARRIER` and `GEN_HATCH_LOOP`**: the generator bits a DWG key carries, OR-ed when rules stack.
 - **`InstancePath::child_at`**, `child` with a MINSERT cell, and `pvec::writer::identity_summary`.
 
+### Changed
+
+- **acadrust is the libviprs/acadrust fork by git at `4b2fea6a`** (issue #1954), package `acadrust` 0.6.9, in place of `libviprs-acadrust` `=0.1.0` from crates.io. A git dependency cannot be published, so the next release needs the fork published or the dependency switched back. What the provider converts does not change.
+
 ## [0.8.0] - 2026-12-19
 
 0.7.0 was never published to crates.io (the newest release there is 0.6.1), so 0.8.0 carries everything 0.7.0 held as well.

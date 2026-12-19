@@ -324,7 +324,7 @@ pdfium-render = { version = "0.9.4", default-features = false, features = [
 ] }
 proptest = "1"
 acadsharp-rs = { git = "https://github.com/libviprs/acadsharp-rs", rev = "f23f37bd453e02e660ef655faa381c45509d8ac1", version = "0.1.0" }
-acadrust = { package = "libviprs-acadrust", version = "=0.1.0" }
+acadrust = { git = "https://github.com/libviprs/acadrust", rev = "4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927" }
 pvec-numeric = { version = "=0.2.0" }
 pvec-geometry = { version = "=0.2.0" }
 pvec-entity = { version = "=0.2.0" }
