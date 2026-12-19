@@ -838,3 +838,26 @@ fn issue_1609_a_wall_elevation_insert_is_still_skipped() {
         assert_eq!(out.skipped[0].reason, SkipReason::NormalNotZ);
     }
 }
+
+#[test]
+fn issue_1834_every_cell_of_a_minsert_gets_its_own_key() {
+    let grid = ArrayGrid {
+        rows: 2,
+        columns: 3,
+        row_spacing: 10.0,
+        column_spacing: 5.0,
+    };
+    let mock = Mock::new(
+        vec![insert_with(Some(0x10), "CELL", ID, [0.0, 0.0, 1.0], grid)],
+        vec![("CELL", vec![line(0x20, [0.0, 0.0], [1.0, 0.0])])],
+    );
+    let (out, _, _) = run(&mock, FlattenBounds::default()).unwrap();
+    let keys: Vec<Vec<u8>> = out
+        .entities
+        .iter()
+        .map(|e| libviprs::pvec::identity::entity_key(None, &e.entity.provenance, 0, 0).bytes)
+        .collect();
+    let distinct: std::collections::BTreeSet<&Vec<u8>> = keys.iter().collect();
+    assert_eq!(keys.len(), 6);
+    assert_eq!(distinct.len(), 6);
+}

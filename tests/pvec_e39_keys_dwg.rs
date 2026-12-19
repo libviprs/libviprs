@@ -124,3 +124,41 @@ fn a_permutation_of_the_traversal_order_never_changes_a_key() {
         }
     }
 }
+
+#[test]
+fn issue_1834_a_handle_less_key_stays_under_one_kib_whatever_the_layer_name_is() {
+    let mut long = stub(None, &InstancePath::root());
+    long.layer = "L".repeat(5000);
+    long.class_name = "C".repeat(5000);
+    assert!(entity_key(None, &long, 0, 0).bytes.len() <= 1024);
+}
+
+#[test]
+fn issue_1834_two_handle_less_entities_that_differ_in_layer_keep_different_keys_when_long() {
+    let mut a = stub(None, &InstancePath::root());
+    let mut b = stub(None, &InstancePath::root());
+    a.layer = format!("{}A", "L".repeat(5000));
+    b.layer = format!("{}B", "L".repeat(5000));
+    assert_ne!(entity_key(None, &a, 0, 0).bytes, entity_key(None, &b, 0, 0).bytes);
+}
+
+#[test]
+fn issue_1834_a_path_of_two_hundred_steps_still_gives_a_key_of_at_most_one_kib() {
+    let mut path = InstancePath::root();
+    for n in 0..200u64 {
+        path = path.child("B", h(0x1000 + n));
+    }
+    assert!(entity_key(None, &stub(Some(0x4a), &path), 0, 0).bytes.len() <= 1024);
+}
+
+#[test]
+fn issue_1834_paths_that_differ_only_below_the_sixty_fourth_step_keep_different_keys() {
+    let build = |last: u64| {
+        let mut path = InstancePath::root();
+        for n in 0..100u64 {
+            path = path.child("B", h(if n == 99 { last } else { 0x1000 + n }));
+        }
+        entity_key(None, &stub(Some(0x4a), &path), 0, 0).bytes
+    };
+    assert_ne!(build(1), build(2));
+}

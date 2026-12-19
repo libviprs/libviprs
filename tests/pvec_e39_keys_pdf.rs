@@ -134,3 +134,30 @@ fn issue_1842_scheme_two_key_bytes_are_pinned() {
     let hex: String = a.keys[0].iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(hex, "0201000000bab559bad684dd2c08ca94be4da8330e00000000");
 }
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1834_a_path_painted_in_another_colour_is_a_new_entity() {
+    let a = compile("1 0 0 RG 10 10 m 100 10 l S", false, None, "colour-a");
+    let b = compile("0 0 1 RG 10 10 m 100 10 l S", false, Some(&a), "colour-b");
+    let top = ids(&a).into_iter().max().unwrap();
+    assert!(ids(&b).into_iter().all(|id| id > top));
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1834_a_path_stroked_wider_is_a_new_entity() {
+    let a = compile("1 w 10 10 m 100 10 l S", false, None, "width-a");
+    let b = compile("3 w 10 10 m 100 10 l S", false, Some(&a), "width-b");
+    let top = ids(&a).into_iter().max().unwrap();
+    assert!(ids(&b).into_iter().all(|id| id > top));
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1834_the_same_path_stroked_and_filled_keeps_a_different_key_from_the_stroke_alone() {
+    let a = compile("10 10 m 100 10 l 100 50 l h S", false, None, "paint-a");
+    let b = compile("10 10 m 100 10 l 100 50 l h f", false, Some(&a), "paint-b");
+    let top = ids(&a).into_iter().max().unwrap();
+    assert!(ids(&b).into_iter().all(|id| id > top));
+}
