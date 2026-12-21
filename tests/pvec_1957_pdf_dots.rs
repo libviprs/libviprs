@@ -173,3 +173,47 @@ fn issue_1957_the_file_with_dots_passes_the_container_checks() {
     assert!(!streams.is_empty());
     assert_eq!(reader.entities().unwrap().len(), 200);
 }
+
+#[test]
+fn issue_1957_a_dot_within_the_edge_tolerance_of_a_clip_is_kept_and_stays_inside() {
+    let c = convert("q 0 0 50 100 re W n 1 J 2 w 50.00005 30 m 50.00005 30 l S Q");
+    assert_eq!(c.dots.len(), 1);
+    let edge = 50.0 / 72.0;
+    let dot = &c.dots[0];
+    assert!(dot.start[0] <= edge + 1e-12 && dot.end[0] <= edge + 1e-12, "{:?} {:?}", dot.start, dot.end);
+    assert!(length(dot) > 1e-9);
+}
+
+#[test]
+fn issue_1957_a_dot_on_the_clip_edge_does_not_leave_the_clip() {
+    let c = convert("q 0 0 50 100 re W n 1 J 2 w 50 30 m 50 30 l S Q");
+    assert_eq!(c.dots.len(), 1);
+    let edge = 50.0 / 72.0;
+    let dot = &c.dots[0];
+    assert!(dot.start[0] <= edge + 1e-12 && dot.end[0] <= edge + 1e-12, "{:?} {:?}", dot.start, dot.end);
+    assert!(length(dot) > 1e-9);
+}
+
+#[test]
+fn issue_1957_a_dot_past_the_edge_tolerance_is_dropped() {
+    assert!(matches!(
+        try_convert("q 0 0 50 100 re W n 1 J 2 w 50.001 30 m 50.001 30 l S Q").unwrap_err(),
+        PdfToPvecError::NoPaths
+    ));
+}
+
+#[test]
+fn issue_1957_a_dot_is_solid_whatever_the_dash_phase() {
+    let c = convert("[1 3] 2 d 1 J 2 w 20 30 m 20 30 l S");
+    assert_eq!(c.dots.len(), 1);
+    assert!(c.styles.styles[0].dashes.is_empty());
+    assert_eq!(c.styles.styles[0].phase, 0.0);
+}
+
+#[test]
+fn issue_1957_a_dashed_line_keeps_its_dashes_beside_a_solid_dot() {
+    let c = convert("[4 2] 0 d 1 J 2 w 10 10 m 90 10 l S 20 30 m 20 30 l S");
+    assert_eq!(c.styles.styles.len(), 2);
+    assert!(c.styles.styles.iter().any(|s| !s.dashes.is_empty()));
+    assert!(c.styles.styles.iter().any(|s| s.dashes.is_empty()));
+}
