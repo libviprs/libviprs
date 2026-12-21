@@ -101,6 +101,8 @@ pub fn pdf_page_to_pvec_report(
         clip: Option<ExactBounds>,
         page_height: f64,
     ) -> Vec<(u32, Vec<[f64; 2]>)> {
+        const EDGE_TOLERANCE: f64 = 1e-4;
+
         /// The pieces of a polyline that lie inside the rectangle, each continuous.
         fn clip_polyline(points: &[[f64; 2]], rect: ExactBounds) -> Vec<Vec<[f64; 2]>> {
             /// Liang-Barsky: the part of the segment inside the rectangle.
@@ -146,7 +148,6 @@ pub fn pdf_page_to_pvec_report(
             // off where the PDF's own numbers put it (161.88 is not exact in binary), so the cut
             // runs against the rectangle grown by a tolerance in source units, and the ends are
             // pulled back onto the real edge.
-            const EDGE_TOLERANCE: f64 = 1e-4;
             let grown = ExactBounds {
                 min: [rect.min[0] - EDGE_TOLERANCE, rect.min[1] - EDGE_TOLERANCE],
                 max: [rect.max[0] + EDGE_TOLERANCE, rect.max[1] + EDGE_TOLERANCE],
@@ -193,17 +194,29 @@ pub fn pdf_page_to_pvec_report(
             {
                 let [x, y] = points[0];
                 let inside = clip.is_none_or(|clip| {
-                    (clip.min[0]..=clip.max[0]).contains(&x)
-                        && (clip.min[1]..=clip.max[1]).contains(&y)
+                    (clip.min[0] - EDGE_TOLERANCE..=clip.max[0] + EDGE_TOLERANCE).contains(&x)
+                        && (clip.min[1] - EDGE_TOLERANCE..=clip.max[1] + EDGE_TOLERANCE)
+                            .contains(&y)
                 });
                 if inside {
+                    let [x, y] = clip.map_or([x, y], |clip| {
+                        [
+                            x.clamp(clip.min[0], clip.max[0]),
+                            y.clamp(clip.min[1], clip.max[1]),
+                        ]
+                    });
                     let width = entity.stroke_params.width.unwrap_or(1.0) * entity.ctm_scale;
                     let length = width.max(1.0 / 1200.0 * 72.0) / 16.0;
+                    let end = if clip.is_none_or(|clip| x + length <= clip.max[0]) {
+                        x + length
+                    } else {
+                        x - length
+                    };
                     runs.push((
-                        1,
+                        3,
                         vec![
                             source_point([x, y], page_height),
-                            source_point([x + length, y], page_height),
+                            source_point([end, y], page_height),
                         ],
                     ));
                 }
@@ -490,10 +503,14 @@ pub fn pdf_page_to_pvec_report(
         }
         // The PDF paints a path's fill and then its stroke, so the rings come first.
         let mut runs = entity_runs(entity, clip, page.height);
-        runs.sort_by_key(|(style, _)| std::cmp::Reverse(*style));
+        runs.sort_by_key(|(style, _)| {
+            std::cmp::Reverse(if *style == 3 { 1 } else { *style })
+        });
         let mut rings = Vec::new();
         let mut strokes = Vec::new();
         for (style, points) in runs {
+            let dot = style == 3;
+            let style = if dot { 1 } else { style };
             // One polyline entity: repeated points dropped, a single point (or none) skipped, the
             // cell the centre of its bounds falls in on a 16 by 16 grid over the page.
             let points = points
@@ -518,7 +535,8 @@ pub fn pdf_page_to_pvec_report(
                 // line the output can draw.
                 let to_inches = entity.ctm_scale / 72.0;
                 let width = entity.stroke_params.width.unwrap_or(1.0) * to_inches;
-                let (dashes, phase) = entity.stroke_params.dash.as_ref().map_or_else(
+                let dash = entity.stroke_params.dash.as_ref().filter(|_| !dot);
+                let (dashes, phase) = dash.map_or_else(
                     || (Vec::new(), 0.0),
                     |dash| {
                         (
