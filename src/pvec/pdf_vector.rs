@@ -81,6 +81,7 @@ pub struct PdfDash {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PdfStrokeParams {
     pub width: Option<f64>,
+    pub round_cap: bool,
     pub dash: Option<PdfDash>,
 }
 
@@ -1546,6 +1547,7 @@ impl Run<'_> {
                 "b" => self.paint(&mut path, &ctm, op, Some(PdfFillRule::NonZero), true, true)?,
                 "b*" => self.paint(&mut path, &ctm, op, Some(PdfFillRule::EvenOdd), true, true)?,
                 "w" => self.stroke.width = Some(self.operands(op, 1)?[0]),
+                "J" => self.stroke.round_cap = self.operands(op, 1)?[0] == 1.0,
                 "d" => self.dash(op)?,
                 "g" | "G" | "rg" | "RG" | "k" | "K" | "cs" | "CS" | "sc" | "SC" => {
                     *self

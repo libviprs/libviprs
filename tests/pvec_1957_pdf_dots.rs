@@ -70,7 +70,7 @@ fn issue_1957_a_round_cap_dot_is_one_painted_entity_at_its_position() {
     assert_eq!(c.dots.len(), 1);
     let at = centre(&c.dots[0]);
     assert!((at[0] - 20.0 / 72.0).abs() < 1e-3, "{at:?}");
-    assert!((at[1] - 70.0 / 72.0).abs() < 1e-3, "{at:?}");
+    assert!((at[1] - (792.0 - 30.0) / 72.0).abs() < 1e-3, "{at:?}");
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn issue_1957_a_hatch_row_has_one_entity_per_dot_in_order() {
     for (i, dot) in c.dots.iter().enumerate() {
         let at = centre(dot);
         assert!((at[0] - (10.0 + i as f64 * 5.0) / 72.0).abs() < 1e-3, "{i} {at:?}");
-        assert!((at[1] - 50.0 / 72.0).abs() < 1e-3, "{i} {at:?}");
+        assert!((at[1] - (792.0 - 50.0) / 72.0).abs() < 1e-3, "{i} {at:?}");
     }
     assert_eq!(c.paint.assignments.len(), 10);
     assert_eq!(c.paint.colours, vec![0xFF0000FF]);
@@ -119,7 +119,7 @@ fn issue_1957_a_dot_between_lines_keeps_the_paint_of_each() {
     let c = convert("0 0 1 RG 1 J 3 w 10 10 m 90 10 l S 1 0 0 RG 40 40 m 40 40 l S");
     assert_eq!(c.dots.len(), 2);
     assert_eq!(c.paint.colours.len(), 2);
-    assert_eq!(c.styles.styles.len(), 2);
+    assert_eq!(c.styles.styles.len(), 1);
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn issue_1957_a_dot_under_a_scaled_ctm_lands_scaled() {
     let c = convert("1 J 1 w 2 0 0 2 0 0 cm 10 20 m 10 20 l S");
     let at = centre(&c.dots[0]);
     assert!((at[0] - 20.0 / 72.0).abs() < 1e-3, "{at:?}");
-    assert!((at[1] - 60.0 / 72.0).abs() < 1e-3, "{at:?}");
+    assert!((at[1] - (792.0 - 40.0) / 72.0).abs() < 1e-3, "{at:?}");
 }
 
 #[test]

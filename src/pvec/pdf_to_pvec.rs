@@ -184,7 +184,31 @@ pub fn pdf_page_to_pvec_report(
         let strokes = entity.paint.stroke;
         let mut runs = Vec::new();
         for (mut points, closed) in subpaths(entity) {
+            let drawn_points = points.len();
             points.dedup();
+            if strokes
+                && entity.stroke_params.round_cap
+                && points.len() == 1
+                && (drawn_points > 1 || closed)
+            {
+                let [x, y] = points[0];
+                let inside = clip.is_none_or(|clip| {
+                    (clip.min[0]..=clip.max[0]).contains(&x)
+                        && (clip.min[1]..=clip.max[1]).contains(&y)
+                });
+                if inside {
+                    let width = entity.stroke_params.width.unwrap_or(1.0) * entity.ctm_scale;
+                    let length = width.max(1.0 / 1200.0 * 72.0) / 16.0;
+                    runs.push((
+                        1,
+                        vec![
+                            source_point([x, y], page_height),
+                            source_point([x + length, y], page_height),
+                        ],
+                    ));
+                }
+                continue;
+            }
             // A fill closes its subpath implicitly, so three distinct points are a polygon whether or
             // not it has an `h`. A trailing point equal to the first is the closing edge already.
             let mut ring = points.clone();

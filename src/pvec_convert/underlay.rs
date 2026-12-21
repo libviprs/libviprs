@@ -577,6 +577,7 @@ pub(super) fn draw(
             text_clipped: false,
             stroke_params: PdfStrokeParams {
                 width: None,
+                round_cap: false,
                 dash: None,
             },
             provenance: op.provenance.clone(),
