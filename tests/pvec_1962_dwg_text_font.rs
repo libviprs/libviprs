@@ -258,3 +258,44 @@ fn a_drawing_whose_text_all_uses_the_default_style_gives_no_text_font_stream() {
         assert_eq!(converted.font, None);
     }
 }
+
+fn hostile_style(family: &str) -> CadDocument {
+    let mut doc = CadDocument::new();
+    frame(&mut doc);
+    let mut style = TextStyle::new("HOSTILE");
+    style.font_file = "arial.ttf".into();
+    style.true_type_font = family.into();
+    doc.text_styles.add(style).unwrap();
+    text(&mut doc, "HOSTILE NOTE", 0.0, "HOSTILE", 1.0);
+    doc
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn an_arabic_letter_mark_in_a_family_name_is_dropped_and_the_drawing_still_converts() {
+    let doc = hostile_style("Arial\u{061c}Narrow");
+    for converted in [
+        convert("alm-dwg", &dwg(&doc)),
+        convert("alm-dxf", &dxf(&doc)),
+    ] {
+        let face = converted
+            .face_of("HOSTILE NOTE")
+            .expect("the text has no face");
+        assert_eq!(face.name, "ArialNarrow", "{face:?}");
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn bidi_and_replacement_characters_are_dropped_from_a_family_name() {
+    let doc = hostile_style("Ar\u{202e}ial\u{2066}\u{fffd}Narrow\u{200f}");
+    for converted in [
+        convert("bidi-dwg", &dwg(&doc)),
+        convert("bidi-dxf", &dxf(&doc)),
+    ] {
+        let face = converted
+            .face_of("HOSTILE NOTE")
+            .expect("the text has no face");
+        assert_eq!(face.name, "ArialNarrow", "{face:?}");
+    }
+}
