@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`InstanceStep` gains a public field `cell`** (`Option<(u32, u32)>`, the row and column of a MINSERT cell). A struct literal outside this crate stops compiling.
 - **`PdfPathEntity` gains a public field `oc_groups`**, the optional content group names open around the path.
 - **`ConversionReport` gains a field `identity`** (`Option<IdentitySummary>`, skipped when `None`).
+- **`PdfTextRun` gains a public field `font`** (`Option<PdfFontIdentity>`, issue #1960): the class, bold, italic, narrow, weight, width and clean base name of the run's font, `None` for a Type3 font or one with no `/BaseFont`. `PdfFontIdentity` and `PdfFontClass` are new and exported from `pvec`. A struct literal outside this crate stops compiling.
 - **`pvec::identity::entity_key` takes a `u16` generator** where it took a `u8`, and **`pdf_entity_key` takes `(page, curve, paint, part, twin)`** where it took `(page, curve, duplicate)`.
 
 ### Added
