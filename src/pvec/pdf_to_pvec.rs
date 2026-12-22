@@ -26,12 +26,16 @@ use super::pdf_image::{PdfImageOptions, PdfImageReport, bake_page_images};
 use super::pdf_paint::PaintLog;
 use super::pdf_ring_cut::cut_ring;
 use super::pdf_shading::PdfFillPattern;
+use super::pdf_text::PdfFontClass;
 use super::pdf_vector::{
     PdfFillRule, PdfPaintIntent, PdfPathEntity, PdfPathSegment, PdfProvenance, PdfStrokeParams,
     PdfVectorPage,
 };
 use pvec_capabilities::Registry;
-use pvec_components::{RASTER_CAPABILITY, RasterId, TextRecord, TextStream, encode_rasters};
+use pvec_components::{
+    FontClass, FontFace, FontRun, MAX_FONT_FACES, RASTER_CAPABILITY, RasterId, TextFontStream,
+    TextRecord, TextStream, encode_rasters,
+};
 use pvec_container::{
     Bounds, LengthUnit, Metadata,
     writer::{ContainerWriter, EntityMeta, WriterConfig},
@@ -328,7 +332,7 @@ pub fn pdf_page_to_pvec_report(
             },
         )
     });
-    let image_report = bake.as_ref().map_or_else(
+    let mut image_report = bake.as_ref().map_or_else(
         || PdfImageReport {
             images: page.images.len() as u64,
             not_baked: (!page.images.is_empty()).then(|| "not-requested".to_owned()),
@@ -662,6 +666,9 @@ pub fn pdf_page_to_pvec_report(
     // the text its bounds and the colour of stream 24 something to hang on. The rotation is the
     // direction of the baseline in source space, which has y down.
     let mut records = Vec::new();
+    let mut faces: Vec<FontFace> = Vec::new();
+    let mut face_index: std::collections::HashMap<FontFace, u32> = std::collections::HashMap::new();
+    let mut font_runs: Vec<FontRun> = Vec::new();
     for &(run, start, end, height) in &texts {
         let (anchor_bounds, cell) = bounds_and_cell(&[start, end], bounds);
         let id =
@@ -694,6 +701,57 @@ pub fn pdf_page_to_pvec_report(
         if text.len() > 4096 {
             text = &text[..text.floor_char_boundary(4096)];
         }
+        let face = run
+            .font
+            .as_ref()
+            .map(|font| FontFace {
+                class: match font.class {
+                    PdfFontClass::Unknown => FontClass::Unknown,
+                    PdfFontClass::Sans => FontClass::Sans,
+                    PdfFontClass::Serif => FontClass::Serif,
+                    PdfFontClass::Monospace => FontClass::Monospace,
+                    PdfFontClass::Script => FontClass::Script,
+                    PdfFontClass::Symbol => FontClass::Symbol,
+                },
+                bold: font.bold,
+                italic: font.italic,
+                narrow: font.narrow,
+                weight: font.weight,
+                width: font.width,
+                name: font.name.clone(),
+            })
+            .filter(|face| {
+                face.class != FontClass::Unknown
+                    || face.bold
+                    || face.italic
+                    || face.narrow
+                    || face.weight != 0
+                    || face.width != 0
+                    || !face.name.is_empty()
+            });
+        let record = records.len() as u32;
+        let index = face.and_then(|face| match face_index.get(&face) {
+            Some(&index) => Some(index),
+            None if faces.len() < MAX_FONT_FACES => {
+                let index = faces.len() as u32;
+                face_index.insert(face.clone(), index);
+                faces.push(face);
+                Some(index)
+            }
+            None => None,
+        });
+        if let Some(index) = index {
+            match font_runs.last_mut() {
+                Some(last) if last.face == index && last.first + last.count == record => {
+                    last.count += 1
+                }
+                _ => font_runs.push(FontRun {
+                    first: record,
+                    count: 1,
+                    face: index,
+                }),
+            }
+        }
         records.push(TextRecord {
             entity: id,
             x: start[0],
@@ -704,10 +762,26 @@ pub fn pdf_page_to_pvec_report(
         });
     }
     if !records.is_empty() {
-        let stream = TextStream { records }
-            .into_stream(&registry)
+        let text_stream = TextStream { records };
+        writer
+            .push_stream(
+                text_stream
+                    .into_stream(&registry)
+                    .map_err(|e| refused(&e))?,
+            )
             .map_err(|e| refused(&e))?;
-        writer.push_stream(stream).map_err(|e| refused(&e))?;
+        if !font_runs.is_empty() {
+            image_report.text_faces = faces.len() as u64;
+            image_report.text_font_runs = font_runs.len() as u64;
+            let fonts = TextFontStream {
+                faces,
+                runs: font_runs,
+            };
+            fonts.validate(&text_stream).map_err(|e| refused(&e))?;
+            writer
+                .push_stream(fonts.into_stream(&registry).map_err(|e| refused(&e))?)
+                .map_err(|e| refused(&e))?;
+        }
     }
     if let Some(bake) = bake {
         let placements = bake
