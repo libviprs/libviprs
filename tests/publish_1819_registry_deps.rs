@@ -27,8 +27,8 @@ fn issue_1819_every_pvec_crate_libviprs_builds_against_comes_from_crates_io() {
         assert!(t.get("rev").is_none(), "{name} still has a rev: {d}");
         assert_eq!(
             t.get("version").and_then(Value::as_str),
-            Some("=0.2.0"),
-            "{name} is not pinned to the published 0.2.0: {d}"
+            Some("=0.2.1"),
+            "{name} is not pinned to the published 0.2.1: {d}"
         );
     }
     assert_eq!(
