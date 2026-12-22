@@ -502,9 +502,7 @@ pub fn pdf_page_to_pvec_report(
             && entity.fill_alpha == 255
             && entity.fill_colour.iter().all(|&c| c >= 250);
         let mut runs = entity_runs(entity, clip, page.height);
-        runs.sort_by_key(|(style, _)| {
-            std::cmp::Reverse(if *style == 3 { 1 } else { *style })
-        });
+        runs.sort_by_key(|(style, _)| std::cmp::Reverse(if *style == 3 { 1 } else { *style }));
         let mut rings = Vec::new();
         let mut strokes = Vec::new();
         for (style, points) in runs {
