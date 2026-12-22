@@ -325,13 +325,13 @@ pdfium-render = { version = "0.9.4", default-features = false, features = [
 proptest = "1"
 acadsharp-rs = { git = "https://github.com/libviprs/acadsharp-rs", rev = "f23f37bd453e02e660ef655faa381c45509d8ac1", version = "0.1.0" }
 acadrust = { git = "https://github.com/libviprs/acadrust", rev = "4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927" }
-pvec-numeric = { version = "=0.2.0" }
-pvec-geometry = { version = "=0.2.0" }
-pvec-entity = { version = "=0.2.0" }
-pvec-capabilities = { version = "=0.2.0" }
-pvec-facade = { package = "pvec-facade", version = "=0.2.0", features = ["unstable-stream"] }
-pvec-container = { version = "=0.2.0" }
-pvec-components = { version = "=0.2.0" }
+pvec-numeric = { git = "https://github.com/libviprs/pvec", rev = "d7ee5922b35500582314ec76ddab0f8b8e1b8b29" }
+pvec-geometry = { git = "https://github.com/libviprs/pvec", rev = "d7ee5922b35500582314ec76ddab0f8b8e1b8b29" }
+pvec-entity = { git = "https://github.com/libviprs/pvec", rev = "d7ee5922b35500582314ec76ddab0f8b8e1b8b29" }
+pvec-capabilities = { git = "https://github.com/libviprs/pvec", rev = "d7ee5922b35500582314ec76ddab0f8b8e1b8b29" }
+pvec-facade = { package = "pvec-facade", git = "https://github.com/libviprs/pvec", rev = "d7ee5922b35500582314ec76ddab0f8b8e1b8b29", features = ["unstable-stream"] }
+pvec-container = { git = "https://github.com/libviprs/pvec", rev = "d7ee5922b35500582314ec76ddab0f8b8e1b8b29" }
+pvec-components = { git = "https://github.com/libviprs/pvec", rev = "d7ee5922b35500582314ec76ddab0f8b8e1b8b29" }
 # `phasecor`). Chosen over an FFTW binding to keep the crate pure Rust; its
 # mixed-radix planner (with Bluestein fallback) handles every image size, not
 # just powers of two, matching what libvips gets from FFTW.
@@ -814,7 +814,7 @@ name = "pvec_302_scene_gate"
 required-features = ["pvec-write"]
 
 [dev-dependencies]
-pvec-scene = { git = "https://github.com/libviprs/pvec", rev = "6a292ee1cddc4680f542907bb56b9f9294aeb754" }
+pvec-scene = { git = "https://github.com/libviprs/pvec", rev = "d7ee5922b35500582314ec76ddab0f8b8e1b8b29" }
 # Runs the fuzz targets' bodies on their seed corpus in the ordinary suite (tests/pvec_1437_fuzz_seeds.rs).
 arbitrary = { workspace = true }
 loom = { workspace = true }
@@ -907,8 +907,3 @@ required-features = ["pvec-convert"]
 [[test]]
 name = "pvec_1633_invisible_flag"
 required-features = ["pvec-convert"]
-
-[patch."https://github.com/libviprs/pvec"]
-pvec-capabilities = { version = "=0.2.0" }
-pvec-components = { version = "=0.2.0" }
-pvec-entity = { version = "=0.2.0" }

@@ -228,8 +228,7 @@ fn an_oblique_style_is_italic() {
     let mut slanted = true_type("SLANTED", 0);
     slanted.oblique_angle = 15f64.to_radians();
     doc.text_styles.add(slanted).unwrap();
-    let mut note =
-        Text::with_value("SLANTED NOTE", Vector3::new(0.0, 0.0, 0.0)).with_height(2.5);
+    let mut note = Text::with_value("SLANTED NOTE", Vector3::new(0.0, 0.0, 0.0)).with_height(2.5);
     note.style = "SLANTED".into();
     note.oblique_angle = 15f64.to_radians();
     doc.add_entity(EntityType::Text(note)).unwrap();
@@ -251,7 +250,10 @@ fn a_drawing_whose_text_all_uses_the_default_style_gives_no_text_font_stream() {
     frame(&mut doc);
     text(&mut doc, "PLAIN", 0.0, "Standard", 1.0);
     text(&mut doc, "PLAIN TOO", 10.0, "Standard", 1.0);
-    for converted in [convert("plain-dwg", &dwg(&doc)), convert("plain-dxf", &dxf(&doc))] {
+    for converted in [
+        convert("plain-dwg", &dwg(&doc)),
+        convert("plain-dxf", &dxf(&doc)),
+    ] {
         assert_eq!(converted.texts.len(), 2, "{:?}", converted.texts);
         assert_eq!(converted.font, None);
     }
