@@ -24,6 +24,27 @@ fn apply(m: &Matrix, p: PdfPoint) -> PdfPoint {
     ]
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PdfFontClass {
+    Unknown,
+    Sans,
+    Serif,
+    Monospace,
+    Script,
+    Symbol,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PdfFontIdentity {
+    pub class: PdfFontClass,
+    pub bold: bool,
+    pub italic: bool,
+    pub narrow: bool,
+    pub weight: u16,
+    pub width: u16,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PdfTextRun {
     pub text: String,
@@ -35,6 +56,7 @@ pub struct PdfTextRun {
     pub paint_order: u64,
     pub active_clips: Vec<u64>,
     pub text_clipped: bool,
+    pub font: Option<PdfFontIdentity>,
 }
 
 struct Font {
@@ -270,6 +292,7 @@ impl TextTracker {
                 paint_order,
                 active_clips: active_clips.to_vec(),
                 text_clipped,
+                font: None,
             });
         }
         let (dx, dy) = if vertical {
