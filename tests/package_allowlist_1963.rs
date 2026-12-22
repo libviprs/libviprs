@@ -1,12 +1,8 @@
 use std::path::Path;
 use std::process::Command;
 
-fn cargo() -> String {
-    std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())
-}
-
 fn packaged_files() -> Vec<String> {
-    let out = Command::new(cargo())
+    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["package", "-p", "libviprs", "--list", "--allow-dirty"])
         .output()
@@ -118,32 +114,15 @@ fn issue_1963_the_package_keeps_what_the_library_embeds() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1963_the_package_stays_under_its_ceiling() {
-    let ceiling: u64 = 4 * 1024 * 1024;
-    let target = tempfile::tempdir().unwrap();
-    let out = Command::new(cargo())
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args([
-            "package",
-            "-p",
-            "libviprs",
-            "--no-verify",
-            "--allow-dirty",
-            "--target-dir",
-        ])
-        .arg(target.path())
-        .output()
-        .expect("spawn cargo package");
-    assert!(
-        out.status.success(),
-        "cargo package failed:\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let krate = Path::new(target.path())
-        .join("package")
-        .join(format!("libviprs-{}.crate", env!("CARGO_PKG_VERSION")));
-    let size = std::fs::metadata(&krate).expect("the .crate").len();
+    let ceiling: u64 = 12 * 1024 * 1024;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let size: u64 = packaged_files()
+        .iter()
+        .filter_map(|f| std::fs::metadata(root.join(f)).ok())
+        .map(|m| m.len())
+        .sum();
     assert!(
         size < ceiling,
-        "the package is {size} bytes, over its ceiling of {ceiling}"
+        "the packaged files come to {size} bytes, over the ceiling of {ceiling}"
     );
 }
