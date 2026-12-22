@@ -9,12 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-- **`PdfImageReport` gains two public fields, `text_faces` and `text_font_runs`** (issue #1961), the faces and runs of the text_font stream (capability 32) `pdf_page_to_pvec_report` wrote. The type is `#[non_exhaustive]`, so code outside this crate keeps compiling, but a report compared with one built from `Default` now differs on a page whose text states a font.
 - **Stable keys change, and 0.8.0 id maps do not carry over** (issue #1834). Scheme 1 and scheme 2 key bytes differ from 0.8.0 and the scheme numbers stayed 1 and 2, so a map written by 0.8.0 is accepted and none of its keys match: every id retires. The bridge was dropped on purpose (identity is opt-in and it needs a PVec call that is not there). See "Id maps written by 0.8.0 do not carry over" in MIGRATION.md.
 - **`InstanceStep` gains a public field `cell`** (`Option<(u32, u32)>`, the row and column of a MINSERT cell). A struct literal outside this crate stops compiling.
 - **`PdfPathEntity` gains a public field `oc_groups`**, the optional content group names open around the path.
 - **`ConversionReport` gains a field `identity`** (`Option<IdentitySummary>`, skipped when `None`).
+- **`PdfTextRun` gains a public field `font`** (`Option<PdfFontIdentity>`, issue #1960): the class, bold, italic, narrow, weight, width and clean base name of the run's font, `None` for a Type3 font or one with no `/BaseFont`. `PdfFontIdentity` and `PdfFontClass` are new and exported from `pvec`. A struct literal outside this crate stops compiling.
 - **`pvec::identity::entity_key` takes a `u16` generator** where it took a `u8`, and **`pdf_entity_key` takes `(page, curve, paint, part, twin)`** where it took `(page, curve, duplicate)`.
+- **`PdfImageReport` gains two public fields, `text_faces` and `text_font_runs`** (issue #1961), the faces and runs of the text_font stream (capability 32) `pdf_page_to_pvec_report` wrote. The type is `#[non_exhaustive]`, so code outside this crate keeps compiling, but a report compared with one built from `Default` now differs on a page whose text states a font.
 
 ### Added
 
