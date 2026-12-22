@@ -3,9 +3,8 @@
 //! This is the mapping iasbuilt/server's `convert_pdf` runs on main (the white-fill, closed-polygon
 //! and rectangular-clip handling from server #336), so the server and PlanViewer's test generator
 //! share one copy. Each painted path becomes polylines in inches with the origin at the top left
-//! (style 2 for a filled polygon, 1 for a stroke), curves flattened to 16 steps. A white fill is
-//! dropped (a stroked one keeps its outline), and a path inside a rectangular clip is cut to it
-//! through `apply_clip_policy`. `tests/pvec_1578_pdf_page_to_pvec.rs` pins the bytes on
+//! (style 2 for a filled polygon, 1 for a stroke), curves flattened to 16 steps. A path inside a
+//! rectangular clip is cut to it through `apply_clip_policy`. `tests/pvec_1578_pdf_page_to_pvec.rs` pins the bytes on
 //! `blueprint-mix.pdf`. The stroke colour and alpha (stream 24) and the stroke width and dashes (the line style stream) are written for every stroke (L2); the geometry blocks are the ones server main writes, the test pins the whole file.
 //!
 //! This module flattens curves and compares coordinates exactly, which ADR NG-10 (NG-B2, NG-B6)
@@ -175,13 +174,7 @@ pub fn pdf_page_to_pvec_report(
             pieces
         }
 
-        // The viewer paints the page white, so an opaque white fill adds nothing. One that is also
-        // stroked keeps its outline. A white fill under 255 alpha is a wash over what is below it,
-        // so it stays. A shading fill is not white whatever the last plain colour was.
-        let fills = entity.paint.fill.is_some()
-            && (entity.fill_pattern.is_some()
-                || entity.fill_alpha < 255
-                || entity.fill_colour.iter().any(|&c| c < 250));
+        let fills = entity.paint.fill.is_some();
         let strokes = entity.paint.stroke;
         let mut runs = Vec::new();
         for (mut points, closed) in subpaths(entity) {
@@ -357,29 +350,34 @@ pub fn pdf_page_to_pvec_report(
                 .then_some((run, start, end, height))
         })
         .collect();
-    // The rasters and the text records are painted where their `sequence` says (the number of
-    // entities before them): an image before a text run of the same number, both before the entity
-    // of that number.
-    let mut extras: Vec<(u64, ItemKind, u32, Vec<u64>)> = Vec::new();
+    let mut extras: Vec<(u64, ItemKind, u32, Vec<u64>, Bounds)> = Vec::new();
     for (raster, baked) in bake.iter().flat_map(|bake| &bake.written).enumerate() {
         let image = &page.images[baked.index];
+        let [a, b, c, d, e, f] = image.ctm;
+        let corners = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
+            .map(|[u, v]| source_point([a * u + c * v + e, b * u + d * v + f], page.height));
         extras.push((
             image.provenance.sequence,
             ItemKind::Raster,
             raster as u32,
             general_chain(&image.active_clips),
+            bounds_and_cell(&corners, bounds).0,
         ));
     }
-    for (record, (run, ..)) in texts.iter().enumerate() {
+    for (record, &(run, start, end, height)) in texts.iter().enumerate() {
+        let corners =
+            [start, end].map(|[x, y]| [[x - height, y - height], [x + height, y + height]]);
         extras.push((
             run.sequence,
             ItemKind::Text,
             record as u32,
             general_chain(&run.active_clips),
+            bounds_and_cell(corners.as_flattened(), bounds).0,
         ));
     }
     extras.sort_by_key(|extra| extra.0);
     let mut extras = extras.into_iter().peekable();
+    let mut earlier: Vec<Bounds> = Vec::new();
     let decisions: BTreeMap<u64, _> = clips
         .iter()
         .flat_map(|clips| &clips.decisions)
@@ -444,13 +442,12 @@ pub fn pdf_page_to_pvec_report(
     // An `sh` goes before the entity that had its sequence number, and after one painted earlier.
     painted.sort_by_key(|&(entity, is_sh)| (entity.provenance.sequence, !is_sh));
     for (entity, is_sh) in painted {
-        // Rasters and text painted before this entity (an `sh` has the number of the entity it
-        // goes before, and comes first among them).
         let sequence = entity.provenance.sequence;
-        while let Some((_, kind, number, chain)) =
+        while let Some((_, kind, number, chain, extent)) =
             extras.next_if(|extra| extra.0 < sequence || (!is_sh && extra.0 == sequence))
         {
             log.item(kind, number);
+            earlier.push(extent);
             if !chain.is_empty() {
                 clipped.push((kind, number, chain));
             }
@@ -501,7 +498,9 @@ pub fn pdf_page_to_pvec_report(
                 continue;
             }
         }
-        // The PDF paints a path's fill and then its stroke, so the rings come first.
+        let opaque_white = entity.fill_pattern.is_none()
+            && entity.fill_alpha == 255
+            && entity.fill_colour.iter().all(|&c| c >= 250);
         let mut runs = entity_runs(entity, clip, page.height);
         runs.sort_by_key(|(style, _)| {
             std::cmp::Reverse(if *style == 3 { 1 } else { *style })
@@ -511,8 +510,6 @@ pub fn pdf_page_to_pvec_report(
         for (style, points) in runs {
             let dot = style == 3;
             let style = if dot { 1 } else { style };
-            // One polyline entity: repeated points dropped, a single point (or none) skipped, the
-            // cell the centre of its bounds falls in on a 16 by 16 grid over the page.
             let points = points
                 .iter()
                 .copied()
@@ -526,6 +523,15 @@ pub fn pdf_page_to_pvec_report(
                 continue;
             }
             let (entity_bounds, cell) = bounds_and_cell(&points, bounds);
+            let under = |item: &Bounds| {
+                item.min[0] <= entity_bounds.max[0]
+                    && entity_bounds.min[0] <= item.max[0]
+                    && item.min[1] <= entity_bounds.max[1]
+                    && entity_bounds.min[1] <= item.max[1]
+            };
+            if style == 2 && opaque_white && !earlier.iter().any(under) {
+                continue;
+            }
             let id = EntityId::new(next_id)
                 .map_err(|error| PdfToPvecError::Entity(error.to_string()))?;
             if style == 1 {
@@ -573,6 +579,7 @@ pub fn pdf_page_to_pvec_report(
                     &points,
                 )
                 .map_err(|error| PdfToPvecError::Entity(error.to_string()))?;
+            earlier.push(entity_bounds);
             if style == 1 && !chain.is_empty() {
                 clipped.push((ItemKind::Stroke, id.index(), chain.clone()));
             }
@@ -598,8 +605,7 @@ pub fn pdf_page_to_pvec_report(
             log.item(ItemKind::Stroke, id.index());
         }
     }
-    // What is left was painted after every entity.
-    for (_, kind, number, chain) in extras {
+    for (_, kind, number, chain, _) in extras {
         log.item(kind, number);
         if !chain.is_empty() {
             clipped.push((kind, number, chain));
