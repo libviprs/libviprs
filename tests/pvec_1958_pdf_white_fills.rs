@@ -172,12 +172,12 @@ fn issue_1958_a_white_fill_over_an_earlier_raster_is_kept() {
 #[test]
 fn issue_1958_a_white_fill_away_from_earlier_text_and_rasters_is_dropped() {
     let w = convert(&format!(
-        "BT /F1 12 Tf 120 150 Td (Hi) Tj ET q 30 0 0 30 150 10 cm /Im1 Do Q {MASK}{LINE}"
+        "q 30 0 0 30 150 10 cm /Im1 Do Q BT /F1 12 Tf 120 150 Td (Hi) Tj ET {MASK}{LINE}"
     ));
     assert_eq!(white_hatches(&w), 0);
     assert_eq!(
         kinds(&w),
-        [ItemKind::Text, ItemKind::Raster, ItemKind::Stroke]
+        [ItemKind::Raster, ItemKind::Text, ItemKind::Stroke]
     );
 }
 
