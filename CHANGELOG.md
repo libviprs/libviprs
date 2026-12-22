@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`PdfPathEntity` gains a public field `oc_groups`**, the optional content group names open around the path.
 - **`ConversionReport` gains a field `identity`** (`Option<IdentitySummary>`, skipped when `None`).
 - **`pvec::identity::entity_key` takes a `u16` generator** where it took a `u8`, and **`pdf_entity_key` takes `(page, curve, paint, part, twin)`** where it took `(page, curve, duplicate)`.
+- **`TextStyleRef` gains two public fields, `bold` and `italic`** (issue #1962), read from the bold and italic bits of the style's TrueType flags. The type is not `#[non_exhaustive]`, so a struct literal outside this crate no longer compiles.
 
 ### Added
 

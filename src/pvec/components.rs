@@ -554,12 +554,10 @@ pub(crate) fn annotation_streams(
                 "" => file.rsplit_once('.').map_or(file, |(stem, _)| stem),
                 family => family,
             };
+            let bidi = |c: char| matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
             let mut name: String = named
                 .chars()
-                .filter(|c| {
-                    !c.is_control()
-                        && !matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-                })
+                .filter(|c| !c.is_control() && !bidi(*c) && *c != '\u{fffd}')
                 .collect();
             name.truncate(name.floor_char_boundary(MAX_FONT_NAME));
             let percent = (t.width_factor * 100.0).round();
