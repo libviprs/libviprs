@@ -691,6 +691,8 @@ pub struct TextStyleRef {
     pub big_font_file: String,
     /// The TrueType family of the style, empty when there is none.
     pub true_type_font: String,
+    pub bold: bool,
+    pub italic: bool,
 }
 
 /// One vertex of a polyline: position and the bulge toward the next vertex.

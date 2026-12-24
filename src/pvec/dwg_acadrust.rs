@@ -2069,24 +2069,14 @@ impl DwgProvider for AcadrustProvider {
                 .iter()
                 .find(|s| s.name.eq_ignore_ascii_case(name))
         });
-        Some(TextStyleRef {
-            style_name: name.clone(),
-            font_file: entry.map(|s| s.font_file.clone()).unwrap_or_default(),
-            big_font_file: entry.map(|s| s.big_font_file.clone()).unwrap_or_default(),
-            true_type_font: entry.map(|s| s.true_type_font.clone()).unwrap_or_default(),
-        })
+        Some(style_ref(name, entry))
     }
 
     fn text_style_table(&self) -> Vec<TextStyleRef> {
         self.doc
             .text_styles
             .iter()
-            .map(|s| TextStyleRef {
-                style_name: s.name.clone(),
-                font_file: s.font_file.clone(),
-                big_font_file: s.big_font_file.clone(),
-                true_type_font: s.true_type_font.clone(),
-            })
+            .map(|s| style_ref(&s.name, Some(s)))
             .collect()
     }
 
@@ -2489,15 +2479,7 @@ impl DwgProvider for AcadrustProvider {
                     .iter()
                     .find(|s| s.name.eq_ignore_ascii_case(name))
             });
-            out.insert(
-                key,
-                TextStyleRef {
-                    style_name: name.clone(),
-                    font_file: entry.map(|s| s.font_file.clone()).unwrap_or_default(),
-                    big_font_file: entry.map(|s| s.big_font_file.clone()).unwrap_or_default(),
-                    true_type_font: entry.map(|s| s.true_type_font.clone()).unwrap_or_default(),
-                },
-            );
+            out.insert(key, style_ref(name, entry));
         }
         Ok(out)
     }
@@ -2798,6 +2780,18 @@ fn table_block_name(doc: &acr::CadDocument, t: &acr::entities::Table) -> String 
     t.block_record_handle
         .and_then(|h| doc.block_records.iter().find(|r| r.handle == h))
         .map_or_else(|| t.block_name.clone(), |r| r.name.clone())
+}
+
+fn style_ref(name: &str, entry: Option<&acr::tables::TextStyle>) -> TextStyleRef {
+    let true_type_flags = entry.map_or(0, |s| s.true_type_font_flags);
+    TextStyleRef {
+        style_name: name.to_owned(),
+        font_file: entry.map(|s| s.font_file.clone()).unwrap_or_default(),
+        big_font_file: entry.map(|s| s.big_font_file.clone()).unwrap_or_default(),
+        true_type_font: entry.map(|s| s.true_type_font.clone()).unwrap_or_default(),
+        bold: true_type_flags & 0x0200_0000 != 0,
+        italic: true_type_flags & 0x0100_0000 != 0,
+    }
 }
 
 fn item_handle(h: acr::Handle) -> Option<ItemHandle> {

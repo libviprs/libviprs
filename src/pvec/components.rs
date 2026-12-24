@@ -23,7 +23,10 @@ use std::collections::BTreeMap;
 
 use pvec_capabilities::Registry;
 #[cfg(feature = "pvec-convert")]
-use pvec_components::{HatchRecord, TextRecord, TextStream};
+use pvec_components::{
+    FontClass, FontFace, FontRun, HatchRecord, MAX_FONT_FACES, MAX_FONT_NAME, TextFontStream,
+    TextRecord, TextStream,
+};
 use pvec_facade::EntityId as PvecEntityId;
 // Also reached by `pdf_to_pvec` and `pdf_clip_stream`, which write streams of their own (#1578).
 pub(super) use pvec_facade::components::{
@@ -394,7 +397,6 @@ pub(crate) struct TextBody {
     pub height: f64,
     pub rotation: f64,
     pub text: String,
-    /// The style the text names, when the conversion was asked for fonts (#1744).
     pub style: Option<super::provider::TextStyleRef>,
     /// Where the layout anchored the run (0 left, a half centre, 1 right) and the width it gave it, in
     /// the sheet's unit.
@@ -521,6 +523,9 @@ pub(crate) fn annotation_streams(
     };
     let mut anchors: Anchors = (Vec::new(), Vec::new(), std::collections::BTreeSet::new());
     let mut records = Vec::new();
+    let mut faces: Vec<FontFace> = Vec::new();
+    let mut face_index: std::collections::HashMap<FontFace, u32> = std::collections::HashMap::new();
+    let mut runs: Vec<FontRun> = Vec::new();
     for (id, t) in texts {
         let Some(&entity) = pvec_ids.get(id) else {
             continue;
@@ -535,6 +540,72 @@ pub(crate) fn annotation_streams(
         if text.len() > MAX_TEXT {
             text = &text[..text.floor_char_boundary(MAX_TEXT)];
         }
+        let face = t.style.as_ref().and_then(|style| {
+            let file = style.font_file.trim();
+            let true_type =
+                !style.true_type_font.trim().is_empty() || file.to_ascii_lowercase().ends_with(".ttf");
+            let unmodified = t.width_factor == 1.0 && t.oblique == 0.0;
+            if unmodified && !true_type && style.style_name.eq_ignore_ascii_case("Standard") {
+                return None;
+            }
+            let file = file.rsplit(['\\', '/']).next().unwrap_or_default();
+            let named = match style.true_type_font.trim() {
+                "" => file.rsplit_once('.').map_or(file, |(stem, _)| stem),
+                family => family,
+            };
+            let bidi = |c: char| matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+            let mut name: String = named
+                .chars()
+                .filter(|c| !c.is_control() && !bidi(*c) && *c != '\u{fffd}')
+                .collect();
+            name.truncate(name.floor_char_boundary(MAX_FONT_NAME));
+            let percent = (t.width_factor * 100.0).round();
+            let face = FontFace {
+                class: if true_type || file.is_empty() {
+                    FontClass::Unknown
+                } else {
+                    FontClass::Stroke
+                },
+                bold: style.bold,
+                italic: style.italic || (t.oblique.is_finite() && t.oblique != 0.0),
+                narrow: percent > 0.0 && percent <= 90.0,
+                weight: 0,
+                width: if t.width_factor != 1.0 && (25.0..=400.0).contains(&percent) {
+                    percent as u16
+                } else {
+                    0
+                },
+                name,
+            };
+            let states_something = face.class != FontClass::Unknown
+                || face.bold
+                || face.italic
+                || face.narrow
+                || face.width != 0
+                || !face.name.is_empty();
+            states_something.then_some(face)
+        });
+        let record = u32::try_from(records.len()).unwrap_or(u32::MAX);
+        let index = face.and_then(|face| match face_index.get(&face) {
+            Some(&index) => Some(index),
+            None if faces.len() < MAX_FONT_FACES => {
+                let index = u32::try_from(faces.len()).unwrap_or(u32::MAX);
+                face_index.insert(face.clone(), index);
+                faces.push(face);
+                Some(index)
+            }
+            None => None,
+        });
+        if let Some(index) = index {
+            match runs.last_mut() {
+                Some(run) if run.face == index && run.first + run.count == record => run.count += 1,
+                _ => runs.push(FontRun {
+                    first: record,
+                    count: 1,
+                    face: index,
+                }),
+            }
+        }
         anchors.0.push(*id);
         records.push(TextRecord {
             entity,
@@ -546,11 +617,17 @@ pub(crate) fn annotation_streams(
         });
     }
     if !records.is_empty() {
+        let text_stream = TextStream { records };
         out.push(
-            TextStream { records }
+            text_stream
                 .into_stream(&registry)
                 .map_err(|e| refused(&e))?,
         );
+        if !runs.is_empty() {
+            let fonts = TextFontStream { faces, runs };
+            fonts.validate(&text_stream).map_err(|e| refused(&e))?;
+            out.push(fonts.into_stream(&registry).map_err(|e| refused(&e))?);
+        }
     }
     let mut records = Vec::new();
     let mut patterns: BTreeMap<u32, Vec<PlacedPatternLine>> = BTreeMap::new();

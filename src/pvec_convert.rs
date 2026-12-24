@@ -2971,11 +2971,11 @@ impl<'a> PvecConversion<'a> {
                             break;
                         }
                         Ok(Some((mut pieces, mut body))) => {
-                            if let (Some(set), Some(h), Body::Text(lines)) =
-                                (font_set.as_mut(), raw.provenance.handle, &mut body)
+                            if let (Some(h), Body::Text(lines)) = (raw.provenance.handle, &mut body)
                                 && let Some(style) = provider.text_style(h)
                             {
-                                if let Err(e) = set.face(&style) {
+                                if let Some(Err(e)) = font_set.as_mut().map(|set| set.face(&style))
+                                {
                                     failure = Some(PvecConvertError::PlotFile(e));
                                     break;
                                 }
