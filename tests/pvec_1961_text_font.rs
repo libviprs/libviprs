@@ -6,7 +6,7 @@ use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, Stream, dictionary};
 use pvec_capabilities::CapabilityId;
 use pvec_facade::PvecReader;
-use pvec_facade::components::TextStream;
+use pvec_facade::components::{TextFontStream, TextStream};
 
 const TEXT_FONT: CapabilityId = CapabilityId::new(32);
 const SANS: u8 = 1;
@@ -114,6 +114,14 @@ fn text_font(bytes: &[u8]) -> Option<(Vec<Face>, Vec<Run>)> {
     let (_, payload) = streams(bytes)
         .into_iter()
         .find(|(capability, _)| *capability == TEXT_FONT)?;
+    let (_, text_payload) = streams(bytes)
+        .into_iter()
+        .find(|(capability, _)| *capability == TextStream::CAPABILITY)
+        .expect("no text stream");
+    let decoded = TextFontStream::decode(&payload).expect("pvec cannot decode stream 32");
+    decoded
+        .validate(&TextStream::decode(&text_payload).unwrap())
+        .expect("stream 32 does not validate against the text stream");
     let mut at = 0usize;
     let mut take = |n: usize| {
         let bytes = payload[at..at + n].to_vec();
@@ -146,6 +154,22 @@ fn text_font(bytes: &[u8]) -> Option<(Vec<Face>, Vec<Run>)> {
         });
     }
     assert_eq!(at, payload.len(), "stream 32 has bytes after its last run");
+    assert_eq!(decoded.faces.len(), faces.len());
+    assert_eq!(decoded.runs.len(), runs.len());
+    for (read, own) in decoded.faces.iter().zip(&faces) {
+        assert_eq!(read.name, own.name);
+        assert_eq!(
+            u8::from(read.bold) | u8::from(read.italic) << 1 | u8::from(read.narrow) << 2,
+            own.flags
+        );
+        assert_eq!((read.weight, read.width), (own.weight, own.width));
+    }
+    for (read, own) in decoded.runs.iter().zip(&runs) {
+        assert_eq!(
+            (read.first, read.count, read.face),
+            (own.first, own.count, own.face)
+        );
+    }
     Some((faces, runs))
 }
 
@@ -406,4 +430,46 @@ fn the_same_page_twice_gives_the_same_bytes() {
     let (_, first) = sheet();
     let (_, second) = sheet();
     assert_eq!(first, second);
+}
+
+#[test]
+fn a_base_font_that_cleans_to_nothing_states_nothing() {
+    let fonts = [("F1", Some("ABCDEF+")), ("F2", Some("\u{1}\u{2}"))];
+    let content = "10 10 m 600 10 l S \
+        BT /F1 10 Tf 72 700 Td (tag only) Tj ET \
+        BT /F2 10 Tf 72 680 Td (controls only) Tj ET";
+    let bytes = pdf_page_to_pvec(&page(&pdf(&fonts, content)), "libviprs-1961", "1").unwrap();
+    assert_eq!(text_records(&bytes).len(), 2);
+    assert_eq!(text_font(&bytes), None);
+}
+
+fn distinct_faces(count: usize) -> Vec<u8> {
+    let keys: Vec<String> = (0..count).map(|k| format!("K{k}")).collect();
+    let names: Vec<String> = (0..count).map(|k| format!("Face{k:04}")).collect();
+    let fonts: Vec<(&str, Option<&str>)> = keys
+        .iter()
+        .zip(&names)
+        .map(|(key, name)| (key.as_str(), Some(name.as_str())))
+        .collect();
+    let mut content = String::from("10 10 m 600 10 l S");
+    for key in &keys {
+        content.push_str(&format!(" BT /{key} 10 Tf 72 700 Td (t) Tj ET"));
+    }
+    pdf_page_to_pvec(&page(&pdf(&fonts, &content)), "libviprs-1961", "1").unwrap()
+}
+
+#[test]
+fn the_face_table_stops_at_4096_and_the_next_record_gets_no_run() {
+    for count in [4095usize, 4096, 4097] {
+        let bytes = distinct_faces(count);
+        assert_eq!(text_records(&bytes).len(), count);
+        let (faces, runs) = text_font(&bytes).expect("no text_font stream (capability 32)");
+        assert_eq!(faces.len(), count.min(4096), "{count} fonts");
+        assert_eq!(runs.len(), count.min(4096), "{count} fonts");
+        assert_eq!(
+            face_of_record(&runs, count as u32 - 1).is_some(),
+            count <= 4096,
+            "{count} fonts"
+        );
+    }
 }

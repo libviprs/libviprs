@@ -40,7 +40,7 @@ use pvec_container::{
     writer::{ContainerWriter, EntityMeta, WriterConfig},
 };
 use pvec_entity::EntityId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use thiserror::Error;
 
 /// Why a page could not be written as a PVec.
@@ -666,12 +666,9 @@ pub fn pdf_page_to_pvec_report(
             .push_stream(stream.into_stream(&registry).map_err(|e| refused(&e))?)
             .map_err(|e| refused(&e))?;
     }
-    // Text (L7): a record per run, on a hidden two point polyline along its baseline, which gives
-    // the text its bounds and the colour of stream 24 something to hang on. The rotation is the
-    // direction of the baseline in source space, which has y down.
     let mut records = Vec::new();
     let mut faces: Vec<FontFace> = Vec::new();
-    let mut face_index: std::collections::HashMap<FontFace, u32> = std::collections::HashMap::new();
+    let mut face_index: HashMap<FontFace, u32> = HashMap::new();
     let mut font_runs: Vec<FontRun> = Vec::new();
     for &(run, start, end, height) in &texts {
         let (anchor_bounds, cell) = bounds_and_cell(&[start, end], bounds);
