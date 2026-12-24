@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ConversionReport` gains a field `identity`** (`Option<IdentitySummary>`, skipped when `None`).
 - **`PdfTextRun` gains a public field `font`** (`Option<PdfFontIdentity>`, issue #1960): the class, bold, italic, narrow, weight, width and clean base name of the run's font, `None` for a Type3 font or one with no `/BaseFont`. `PdfFontIdentity` and `PdfFontClass` are new and exported from `pvec`. A struct literal outside this crate stops compiling.
 - **`pvec::identity::entity_key` takes a `u16` generator** where it took a `u8`, and **`pdf_entity_key` takes `(page, curve, paint, part, twin)`** where it took `(page, curve, duplicate)`.
+- **`PdfImageReport` gains two public fields, `text_faces` and `text_font_runs`** (issue #1961), the faces and runs of the text_font stream (capability 32) `pdf_page_to_pvec_report` wrote. The type is `#[non_exhaustive]`, so code outside this crate keeps compiling, but a report compared with one built from `Default` now differs on a page whose text states a font.
 
 ### Added
 

@@ -13,7 +13,7 @@ written by this build declares, the DWG versions the provider takes, and the pro
 
 ## The PVec container
 
-This build links `pvec-facade` 0.2.0 from crates.io (published from libviprs/pvec `6a292ee1`, #1835) and writes container version 1.0.
+This build links `pvec-facade` 0.2.1 from crates.io (published from libviprs/pvec `59928238`, #552) and writes container version 1.0.
 
 | direction | container version | outcome |
 |---|---|---|
