@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`InstanceStep` gains a public field `cell`** (`Option<(u32, u32)>`, the row and column of a MINSERT cell). A struct literal outside this crate stops compiling.
 - **`PdfPathEntity` gains a public field `oc_groups`**, the optional content group names open around the path.
 - **`ConversionReport` gains a field `identity`** (`Option<IdentitySummary>`, skipped when `None`).
+- **`PdfTextRun` gains a public field `font`** (`Option<PdfFontIdentity>`, issue #1960): the class, bold, italic, narrow, weight, width and clean base name of the run's font, `None` for a Type3 font or one with no `/BaseFont`. `PdfFontIdentity` and `PdfFontClass` are new and exported from `pvec`. A struct literal outside this crate stops compiling.
 - **`pvec::identity::entity_key` takes a `u16` generator** where it took a `u8`, and **`pdf_entity_key` takes `(page, curve, paint, part, twin)`** where it took `(page, curve, duplicate)`.
 - **`TextStyleRef` gains two public fields, `bold` and `italic`** (issue #1962), read from the bold and italic bits of the style's TrueType flags. The type is not `#[non_exhaustive]`, so a struct literal outside this crate no longer compiles.
 
@@ -25,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The published crate is an allowlist** (issue #1963). `include` names `src/`, `fonts/`, the manifest, `LICENSE`, `README.md` and `CHANGELOG.md`, so tests, fixtures, oracle captures, the fuzz corpus, docs and tooling stay in the repository, and a new directory no longer ships by default. The `[[test]]` and `[[example]]` targets stay in the manifest for the repository; `cargo package` drops them from the published one. `tests/package_allowlist_1963.rs` holds the list and a 12 MiB ceiling on the packaged files.
 - **acadrust is the libviprs/acadrust fork by git at `4b2fea6a`** (issue #1954), package `acadrust` 0.6.9, in place of `libviprs-acadrust` `=0.1.0` from crates.io. A git dependency cannot be published, so the next release needs the fork published or the dependency switched back. The provider suites and the pinned bytes in the tests pass unchanged against the fork, but Gate 0 was not rerun at that rev.
 
 ## [0.8.0] - 2026-12-19
