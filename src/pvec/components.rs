@@ -397,7 +397,6 @@ pub(crate) struct TextBody {
     pub height: f64,
     pub rotation: f64,
     pub text: String,
-    /// The style the text names, when the conversion was asked for fonts (#1744).
     pub style: Option<super::provider::TextStyleRef>,
     /// Where the layout anchored the run (0 left, a half centre, 1 right) and the width it gave it, in
     /// the sheet's unit.

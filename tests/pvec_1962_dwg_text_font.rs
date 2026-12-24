@@ -299,3 +299,217 @@ fn bidi_and_replacement_characters_are_dropped_from_a_family_name() {
         assert_eq!(face.name, "ArialNarrow", "{face:?}");
     }
 }
+
+fn both(tag: &str, doc: &CadDocument) -> [Converted; 2] {
+    [
+        convert(&format!("{tag}-dwg"), &dwg(doc)),
+        convert(&format!("{tag}-dxf"), &dxf(doc)),
+    ]
+}
+
+fn styled(doc: &mut CadDocument, style: &str, value: &str, y: f64) {
+    text(doc, value, y, style, 1.0);
+}
+
+fn family_style(doc: &mut CadDocument, name: &str, family: &str) {
+    let mut style = TextStyle::new(name);
+    style.font_file = "arial.ttf".into();
+    style.true_type_font = family.into();
+    doc.text_styles.add(style).unwrap();
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_family_name_is_cut_at_127_bytes_on_a_character_boundary() {
+    let cases = [
+        ("n126", "a".repeat(126), "a".repeat(126)),
+        ("n127", "a".repeat(127), "a".repeat(127)),
+        ("n128", "a".repeat(128), "a".repeat(127)),
+        (
+            "fits",
+            format!("{}\u{e9}", "a".repeat(125)),
+            format!("{}\u{e9}", "a".repeat(125)),
+        ),
+        (
+            "straddle",
+            format!("{}\u{e9}", "a".repeat(126)),
+            "a".repeat(126),
+        ),
+    ];
+    let mut doc = CadDocument::new();
+    frame(&mut doc);
+    for (index, (label, family, _)) in cases.iter().enumerate() {
+        family_style(&mut doc, &label.to_uppercase(), family);
+        styled(&mut doc, &label.to_uppercase(), label, index as f64 * 10.0);
+    }
+    for converted in both("cut", &doc) {
+        for (label, _, expected) in &cases {
+            let face = converted.face_of(label).expect("the text has no face");
+            assert_eq!(&face.name, expected, "{label}");
+            assert!(face.name.len() <= 127, "{label}");
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn control_characters_are_dropped_from_a_family_name() {
+    let mut doc = CadDocument::new();
+    frame(&mut doc);
+    family_style(&mut doc, "CONTROLS", "Ar\u{1}ial\u{7}\u{7f}Narrow");
+    styled(&mut doc, "CONTROLS", "CONTROL NOTE", 0.0);
+    for converted in both("controls", &doc) {
+        let face = converted
+            .face_of("CONTROL NOTE")
+            .expect("the text has no face");
+        assert_eq!(face.name, "ArialNarrow", "{face:?}");
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn width_factors_at_and_around_the_narrow_and_width_limits() {
+    let cases = [
+        (0.90, NARROW, 90),
+        (0.91, 0, 91),
+        (0.25, NARROW, 25),
+        (0.24, NARROW, 0),
+        (4.0, 0, 400),
+        (4.01, 0, 0),
+        (1.0, 0, 0),
+        (0.0, 0, 0),
+        (-1.0, 0, 0),
+        (f64::NAN, 0, 0),
+    ];
+    let mut doc = CadDocument::new();
+    frame(&mut doc);
+    doc.text_styles.add(true_type("ARIAL", 0)).unwrap();
+    for (index, (factor, _, _)) in cases.iter().enumerate() {
+        text(
+            &mut doc,
+            &format!("W{index}"),
+            index as f64 * 10.0,
+            "ARIAL",
+            *factor,
+        );
+    }
+    for converted in both("widths", &doc) {
+        for (index, (factor, flags, width)) in cases.iter().enumerate() {
+            let face = converted
+                .face_of(&format!("W{index}"))
+                .expect("the text has no face");
+            assert_eq!(
+                (face.flags, face.width),
+                (*flags, *width),
+                "factor {factor}"
+            );
+            assert_eq!(face.name, "Arial", "factor {factor}");
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn an_shx_file_given_with_a_directory_is_named_by_its_stem() {
+    let mut doc = CadDocument::new();
+    frame(&mut doc);
+    for (index, (style, path)) in [
+        ("WIN", "C:\\fonts\\romans.shx"),
+        ("UNIX", "fonts/romans.shx"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut shx = TextStyle::new(style);
+        shx.font_file = path.into();
+        doc.text_styles.add(shx).unwrap();
+        styled(
+            &mut doc,
+            style,
+            &format!("{style} NOTE"),
+            index as f64 * 10.0,
+        );
+    }
+    for converted in both("dirs", &doc) {
+        for style in ["WIN", "UNIX"] {
+            let face = converted
+                .face_of(&format!("{style} NOTE"))
+                .expect("the text has no face");
+            assert_eq!(
+                (face.class, face.name.as_str()),
+                (STROKE, "romans"),
+                "{style}"
+            );
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn the_face_table_stops_at_4096_styles_and_the_next_text_gets_no_face() {
+    for count in [4096usize, 4097] {
+        let mut doc = CadDocument::new();
+        frame(&mut doc);
+        for index in 0..count {
+            let mut shx = TextStyle::new(format!("S{index}"));
+            shx.font_file = format!("f{index}.shx");
+            doc.text_styles.add(shx).unwrap();
+            styled(
+                &mut doc,
+                &format!("S{index}"),
+                &format!("T{index}"),
+                index as f64,
+            );
+        }
+        let converted = convert(&format!("cap{count}"), &dwg(&doc));
+        let (faces, runs) = converted.font.as_ref().expect("no text_font stream");
+        assert_eq!(faces.len(), 4096, "{count} styles");
+        assert_eq!(runs.len(), 4096, "{count} styles");
+        assert_eq!(
+            converted.face_of(&format!("T{}", count - 1)).is_some(),
+            count == 4096,
+            "{count} styles"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_style_with_no_font_states_nothing() {
+    let mut doc = CadDocument::new();
+    frame(&mut doc);
+    let mut blank = TextStyle::new("BLANK");
+    blank.font_file = String::new();
+    doc.text_styles.add(blank).unwrap();
+    styled(&mut doc, "BLANK", "BLANK NOTE", 0.0);
+    for converted in both("blank", &doc) {
+        assert_eq!(converted.texts.len(), 1, "{:?}", converted.texts);
+        assert_eq!(converted.font, None);
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_standard_style_with_a_width_factor_or_an_oblique_states_something() {
+    let mut doc = CadDocument::new();
+    frame(&mut doc);
+    text(&mut doc, "SQUEEZED", 0.0, "Standard", 0.8);
+    let mut slanted = Text::with_value("SLANTED", Vector3::new(0.0, 10.0, 0.0)).with_height(2.5);
+    slanted.style = "Standard".into();
+    slanted.oblique_angle = 15f64.to_radians();
+    doc.add_entity(EntityType::Text(slanted)).unwrap();
+    for converted in both("standard", &doc) {
+        let squeezed = converted
+            .face_of("SQUEEZED")
+            .expect("no face for the narrow text");
+        assert_eq!(
+            (squeezed.flags, squeezed.width),
+            (NARROW, 80),
+            "{squeezed:?}"
+        );
+        let slanted = converted
+            .face_of("SLANTED")
+            .expect("no face for the oblique text");
+        assert_eq!(slanted.flags, ITALIC, "{slanted:?}");
+    }
+}

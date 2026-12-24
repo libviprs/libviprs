@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`PdfTextRun` gains a public field `font`** (`Option<PdfFontIdentity>`, issue #1960): the class, bold, italic, narrow, weight, width and clean base name of the run's font, `None` for a Type3 font or one with no `/BaseFont`. `PdfFontIdentity` and `PdfFontClass` are new and exported from `pvec`. A struct literal outside this crate stops compiling.
 - **`pvec::identity::entity_key` takes a `u16` generator** where it took a `u8`, and **`pdf_entity_key` takes `(page, curve, paint, part, twin)`** where it took `(page, curve, duplicate)`.
 - **`TextStyleRef` gains two public fields, `bold` and `italic`** (issue #1962), read from the bold and italic bits of the style's TrueType flags. The type is not `#[non_exhaustive]`, so a struct literal outside this crate no longer compiles.
+- **`PvecConversionOutput::text_faces` is now filled for every styled text**, also when the conversion was not given a fonts directory (it used to stay empty then), issue #1962.
 
 ### Added
 
