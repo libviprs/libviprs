@@ -15,6 +15,7 @@ use libviprs::pvec::{
 pub struct Synthetic {
     sheets: u32,
     lines: u32,
+    unmapped_every: u32,
 }
 
 /// The bytes that open as a drawing of `sheets` sheets with `lines` lines each.
@@ -22,10 +23,15 @@ pub fn drawing(sheets: u32, lines: u32) -> Vec<u8> {
     format!("MOCK-1704-{sheets}-{lines}").into_bytes()
 }
 
+pub fn drawing_with_unmapped(sheets: u32, lines: u32, every: u32) -> Vec<u8> {
+    format!("MOCK-1704-{sheets}-{lines}-{every}").into_bytes()
+}
+
 struct Lines {
     sheet: u32,
     next: u32,
     end: u32,
+    unmapped_every: u32,
 }
 
 impl EntityCursor for Lines {
@@ -35,6 +41,7 @@ impl EntityCursor for Lines {
         }
         let i = self.next;
         self.next += 1;
+        let unmapped = self.unmapped_every != 0 && i % self.unmapped_every == 0;
         // Spread over the paper, a different length each, so no two strokes are the same text.
         let x = 5.0 + f64::from(i % 400);
         let y = 5.0 + f64::from((i / 400) % 280) + f64::from(i % 7) * 0.013;
@@ -44,9 +51,15 @@ impl EntityCursor for Lines {
                 lineweight: SourceFact::Present(SourceLineweight::Hundredths(25)),
                 ..EntityStyle::absent()
             },
-            geometry: RawGeometry::Line {
-                start: [x, y, 0.0],
-                end: [x + 3.0 + f64::from(i % 5) * 0.37, y + 1.0, 0.0],
+            geometry: if unmapped {
+                RawGeometry::Unmapped {
+                    reason: "not mapped by the mock".into(),
+                }
+            } else {
+                RawGeometry::Line {
+                    start: [x, y, 0.0],
+                    end: [x + 3.0 + f64::from(i % 5) * 0.37, y + 1.0, 0.0],
+                }
             },
             provenance: ProvenanceStub {
                 handle: Some(ItemHandle::new(
@@ -82,7 +95,12 @@ impl DwgProvider for Synthetic {
                 detail: "not a synthetic drawing".into(),
             });
         };
-        Ok(Self { sheets, lines })
+        let unmapped_every = number().unwrap_or(0);
+        Ok(Self {
+            sheets,
+            lines,
+            unmapped_every,
+        })
     }
     fn name(&self) -> &'static str {
         "mock-1704"
@@ -153,11 +171,13 @@ impl DwgProvider for Synthetic {
                 sheet: 0,
                 next: 0,
                 end: 0,
+                unmapped_every: 0,
             })),
             EntityScope::Layout(LayoutId(n)) if *n <= self.sheets => Ok(Box::new(Lines {
                 sheet: *n,
                 next: 0,
                 end: self.lines,
+                unmapped_every: self.unmapped_every,
             })),
             other => Err(ProviderError::NoSuchScope(format!("{other:?}"))),
         }
