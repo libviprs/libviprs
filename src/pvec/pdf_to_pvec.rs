@@ -40,7 +40,7 @@ use pvec_container::{
     writer::{ContainerWriter, EntityMeta, WriterConfig},
 };
 use pvec_entity::EntityId;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
 /// Why a page could not be written as a PVec.
@@ -668,7 +668,6 @@ pub fn pdf_page_to_pvec_report(
     }
     let mut records = Vec::new();
     let mut faces: Vec<FontFace> = Vec::new();
-    let mut face_index: HashMap<FontFace, u32> = HashMap::new();
     let mut font_runs: Vec<FontRun> = Vec::new();
     for &(run, start, end, height) in &texts {
         let (anchor_bounds, cell) = bounds_and_cell(&[start, end], bounds);
@@ -731,11 +730,10 @@ pub fn pdf_page_to_pvec_report(
                     || !face.name.is_empty()
             });
         let record = records.len() as u32;
-        let index = face.and_then(|face| match face_index.get(&face) {
-            Some(&index) => Some(index),
+        let index = face.and_then(|face| match faces.iter().position(|known| *known == face) {
+            Some(index) => Some(index as u32),
             None if faces.len() < MAX_FONT_FACES => {
                 let index = faces.len() as u32;
-                face_index.insert(face.clone(), index);
                 faces.push(face);
                 Some(index)
             }

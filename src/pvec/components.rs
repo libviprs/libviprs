@@ -524,7 +524,6 @@ pub(crate) fn annotation_streams(
     let mut anchors: Anchors = (Vec::new(), Vec::new(), std::collections::BTreeSet::new());
     let mut records = Vec::new();
     let mut faces: Vec<FontFace> = Vec::new();
-    let mut face_index: std::collections::HashMap<FontFace, u32> = std::collections::HashMap::new();
     let mut runs: Vec<FontRun> = Vec::new();
     for (id, t) in texts {
         let Some(&entity) = pvec_ids.get(id) else {
@@ -586,11 +585,10 @@ pub(crate) fn annotation_streams(
             states_something.then_some(face)
         });
         let record = u32::try_from(records.len()).unwrap_or(u32::MAX);
-        let index = face.and_then(|face| match face_index.get(&face) {
-            Some(&index) => Some(index),
+        let index = face.and_then(|face| match faces.iter().position(|known| *known == face) {
+            Some(index) => Some(u32::try_from(index).unwrap_or(u32::MAX)),
             None if faces.len() < MAX_FONT_FACES => {
                 let index = u32::try_from(faces.len()).unwrap_or(u32::MAX);
-                face_index.insert(face.clone(), index);
                 faces.push(face);
                 Some(index)
             }
