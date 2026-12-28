@@ -2,6 +2,8 @@
 //! mm, each with `lines` lines made on demand, so the drawing itself weighs the same whatever the
 //! sheet count and a growing peak can only be the plot's.
 
+#![allow(dead_code)]
+
 use std::fs;
 
 use libviprs::cad::{CadSource, ItemHandle};
@@ -41,7 +43,7 @@ impl EntityCursor for Lines {
         }
         let i = self.next;
         self.next += 1;
-        let unmapped = self.unmapped_every != 0 && i % self.unmapped_every == 0;
+        let unmapped = self.unmapped_every != 0 && i.is_multiple_of(self.unmapped_every);
         // Spread over the paper, a different length each, so no two strokes are the same text.
         let x = 5.0 + f64::from(i % 400);
         let y = 5.0 + f64::from((i / 400) % 280) + f64::from(i % 7) * 0.013;
