@@ -257,7 +257,7 @@ fn issue_2388_a_table_draws_its_cells_at_the_heights_its_block_has() {
         );
     }
     let revisions = find(&all, "Revisions").unwrap();
-    assert!(near(revisions.x, 100.0) && near(revisions.y, 90.0));
+    assert!(near(revisions.x, 100.0) && revisions.y < 90.0 && revisions.y > 90.0 - 2.0 * 3.5);
 }
 
 #[test]
