@@ -135,10 +135,7 @@ impl<'a> PvecLayoutSet<'a> {
     }
 
     #[must_use]
-    pub fn identity(
-        mut self,
-        previous: impl Fn(&str) -> Option<(Vec<u8>, Vec<u8>)> + 'a,
-    ) -> Self {
+    pub fn identity(mut self, previous: impl Fn(&str) -> Option<(Vec<u8>, Vec<u8>)> + 'a) -> Self {
         self.identity = Some(Box::new(previous));
         self
     }

@@ -4,8 +4,8 @@
 mod fixture;
 
 use fixture::*;
-use libviprs::pvec::pdf_page_to_pvec;
 use libviprs::pvec::PdfToPvecError;
+use libviprs::pvec::pdf_page_to_pvec;
 use pvec_facade::components::{LineStyleStream, StrokePaintStream, StrokeWidth};
 use pvec_facade::{Curve, PvecReader};
 
@@ -57,7 +57,10 @@ fn convert(content: &str) -> Converted {
 }
 
 fn centre(dot: &Dot) -> [f64; 2] {
-    [(dot.start[0] + dot.end[0]) / 2.0, (dot.start[1] + dot.end[1]) / 2.0]
+    [
+        (dot.start[0] + dot.end[0]) / 2.0,
+        (dot.start[1] + dot.end[1]) / 2.0,
+    ]
 }
 
 fn length(dot: &Dot) -> f64 {
@@ -106,7 +109,10 @@ fn issue_1957_a_hatch_row_has_one_entity_per_dot_in_order() {
     assert_eq!(c.dots.len(), 10);
     for (i, dot) in c.dots.iter().enumerate() {
         let at = centre(dot);
-        assert!((at[0] - (10.0 + i as f64 * 5.0) / 72.0).abs() < 1e-3, "{i} {at:?}");
+        assert!(
+            (at[0] - (10.0 + i as f64 * 5.0) / 72.0).abs() < 1e-3,
+            "{i} {at:?}"
+        );
         assert!((at[1] - (792.0 - 50.0) / 72.0).abs() < 1e-3, "{i} {at:?}");
     }
     assert_eq!(c.paint.assignments.len(), 10);
@@ -164,7 +170,15 @@ fn issue_1957_a_dot_under_a_scaled_ctm_lands_scaled() {
 #[test]
 fn issue_1957_the_file_with_dots_passes_the_container_checks() {
     let row: String = (0..200)
-        .map(|i| format!("{} {} m {} {} l S ", i % 90, i / 90 * 3 + 5, i % 90, i / 90 * 3 + 5))
+        .map(|i| {
+            format!(
+                "{} {} m {} {} l S ",
+                i % 90,
+                i / 90 * 3 + 5,
+                i % 90,
+                i / 90 * 3 + 5
+            )
+        })
         .collect();
     let bytes = try_convert(&format!("1 J 0 w {row}")).unwrap();
     let reader = PvecReader::open(bytes).unwrap();
@@ -180,7 +194,12 @@ fn issue_1957_a_dot_within_the_edge_tolerance_of_a_clip_is_kept_and_stays_inside
     assert_eq!(c.dots.len(), 1);
     let edge = 50.0 / 72.0;
     let dot = &c.dots[0];
-    assert!(dot.start[0] <= edge + 1e-12 && dot.end[0] <= edge + 1e-12, "{:?} {:?}", dot.start, dot.end);
+    assert!(
+        dot.start[0] <= edge + 1e-12 && dot.end[0] <= edge + 1e-12,
+        "{:?} {:?}",
+        dot.start,
+        dot.end
+    );
     assert!(length(dot) > 1e-9);
 }
 
@@ -190,7 +209,12 @@ fn issue_1957_a_dot_on_the_clip_edge_does_not_leave_the_clip() {
     assert_eq!(c.dots.len(), 1);
     let edge = 50.0 / 72.0;
     let dot = &c.dots[0];
-    assert!(dot.start[0] <= edge + 1e-12 && dot.end[0] <= edge + 1e-12, "{:?} {:?}", dot.start, dot.end);
+    assert!(
+        dot.start[0] <= edge + 1e-12 && dot.end[0] <= edge + 1e-12,
+        "{:?} {:?}",
+        dot.start,
+        dot.end
+    );
     assert!(length(dot) > 1e-9);
 }
 

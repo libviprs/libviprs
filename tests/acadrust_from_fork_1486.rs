@@ -19,7 +19,10 @@ fn manifest_complaints(text: &str) -> Vec<String> {
     for deps in tables {
         for (name, spec) in deps {
             let renamed = spec.get("package").and_then(toml::Value::as_str);
-            if name != "acadrust" && renamed != Some("acadrust") && renamed != Some("libviprs-acadrust") {
+            if name != "acadrust"
+                && renamed != Some("acadrust")
+                && renamed != Some("libviprs-acadrust")
+            {
                 continue;
             }
             if spec.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
@@ -28,7 +31,9 @@ fn manifest_complaints(text: &str) -> Vec<String> {
             if spec.get("path").is_some() {
                 continue;
             }
-            if spec.get("git").and_then(toml::Value::as_str) != Some("https://github.com/libviprs/acadrust") {
+            if spec.get("git").and_then(toml::Value::as_str)
+                != Some("https://github.com/libviprs/acadrust")
+            {
                 out.push("acadrust does not come from the libviprs fork by git".into());
             }
             if spec.get("registry").is_some() {
@@ -60,7 +65,9 @@ fn lock_complaints(text: &str) -> Vec<String> {
             continue;
         }
         match pkg.get("source").and_then(toml::Value::as_str) {
-            Some(s) if name == Some("acadrust") && s.starts_with("git+https://github.com/libviprs/acadrust?rev=") => {}
+            Some(s)
+                if name == Some("acadrust")
+                    && s.starts_with("git+https://github.com/libviprs/acadrust?rev=") => {}
             other => out.push(format!("a lockfile resolves {name:?} from {other:?}")),
         }
     }
@@ -110,7 +117,12 @@ fn the_scan_catches_a_registry_branch_or_aliased_acadrust() {
         )
         .is_empty()
     );
-    assert!(!manifest_complaints("[dependencies]\nacadrust = { package = \"libviprs-acadrust\", version = \"=0.1.0\" }\n").is_empty());
+    assert!(
+        !manifest_complaints(
+            "[dependencies]\nacadrust = { package = \"libviprs-acadrust\", version = \"=0.1.0\" }\n"
+        )
+        .is_empty()
+    );
     assert!(manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/libviprs/acadrust\", rev = \"4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\" }\n").is_empty());
     assert!(
         manifest_complaints("[dependencies]\nacadrust = { workspace = true, optional = true }\n")
