@@ -31,10 +31,8 @@ fn manifest_complaints(text: &str) -> Vec<String> {
             if spec.get("path").is_some() {
                 continue;
             }
-            if spec.get("git").and_then(toml::Value::as_str)
-                != Some("https://github.com/libviprs/acadrust")
-            {
-                out.push("acadrust does not come from the libviprs fork by git".into());
+            if spec.get("git").is_some() {
+                out.push("acadrust comes by git".into());
             }
             if spec.get("registry").is_some() {
                 out.push("acadrust names a registry".into());
@@ -42,9 +40,11 @@ fn manifest_complaints(text: &str) -> Vec<String> {
             if spec.get("package").is_some() {
                 out.push("acadrust carries a package alias".into());
             }
-            let rev = spec.get("rev").and_then(toml::Value::as_str);
-            if !rev.is_some_and(|r| r.len() == 40 && r.chars().all(|c| c.is_ascii_hexdigit())) {
-                out.push("acadrust is not pinned to a full commit sha".into());
+            let version = spec
+                .as_str()
+                .or_else(|| spec.get("version").and_then(toml::Value::as_str));
+            if !version.is_some_and(|v| v.starts_with('=') && v[1..].split('.').count() == 3) {
+                out.push("acadrust is not pinned to an exact version".into());
             }
         }
     }
@@ -65,9 +65,8 @@ fn lock_complaints(text: &str) -> Vec<String> {
             continue;
         }
         match pkg.get("source").and_then(toml::Value::as_str) {
-            Some(s)
-                if name == Some("acadrust")
-                    && s.starts_with("git+https://github.com/libviprs/acadrust?rev=") => {}
+            Some("registry+https://github.com/rust-lang/crates.io-index")
+                if name == Some("acadrust") => {}
             other => out.push(format!("a lockfile resolves {name:?} from {other:?}")),
         }
     }
@@ -75,7 +74,7 @@ fn lock_complaints(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn acadrust_is_only_ever_the_libviprs_fork_at_an_exact_rev() {
+fn acadrust_is_only_ever_the_crates_io_release_at_an_exact_version() {
     let manifests = [
         ("Cargo.toml", include_str!("../Cargo.toml")),
         ("fuzz/Cargo.toml", include_str!("../fuzz/Cargo.toml")),
@@ -93,27 +92,26 @@ fn acadrust_is_only_ever_the_libviprs_fork_at_an_exact_rev() {
         assert!(complaints.is_empty(), "{name}: {complaints:?}");
     }
     assert!(
-        include_str!("../Cargo.toml").contains(
-            "acadrust = { git = \"https://github.com/libviprs/acadrust\", rev = \"4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\" }"
-        ),
-        "the root manifest must take the acadrust fork at 4b2fea6a"
+        include_str!("../Cargo.toml").contains("\nacadrust = { version = \"=0.7.0\" }\n"),
+        "the root manifest must take acadrust from crates.io at =0.7.0"
     );
 }
 
 #[test]
-fn the_scan_catches_a_registry_branch_or_aliased_acadrust() {
-    assert!(!manifest_complaints("[dependencies]\nacadrust = \"0.6\"\n").is_empty());
+fn the_scan_catches_a_git_branch_range_or_aliased_acadrust() {
+    assert!(!manifest_complaints("[dependencies]\nacadrust = \"0.7\"\n").is_empty());
+    assert!(!manifest_complaints("[dependencies]\nacadrust = \"^0.7.0\"\n").is_empty());
     assert!(
         !manifest_complaints(
-            "[workspace.dependencies]\nacadrust = { version = \"0.6\", optional = true }\n"
+            "[workspace.dependencies]\nacadrust = { version = \"0.7\", optional = true }\n"
         )
         .is_empty()
     );
-    assert!(!manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/libviprs/acadrust\", branch = \"main\" }\n").is_empty());
-    assert!(!manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/hakanaktt/acadrust\", rev = \"4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\" }\n").is_empty());
+    assert!(!manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/libviprs/acadrust\", rev = \"4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\" }\n").is_empty());
+    assert!(!manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/hakanaktt/acadrust\", branch = \"main\" }\n").is_empty());
     assert!(
         !manifest_complaints(
-            "[target.'cfg(unix)'.dependencies]\nx = { package = \"acadrust\", version = \"1\" }\n"
+            "[target.'cfg(unix)'.dependencies]\nx = { package = \"acadrust\", version = \"=1.0.0\" }\n"
         )
         .is_empty()
     );
@@ -123,7 +121,16 @@ fn the_scan_catches_a_registry_branch_or_aliased_acadrust() {
         )
         .is_empty()
     );
-    assert!(manifest_complaints("[dependencies]\nacadrust = { git = \"https://github.com/libviprs/acadrust\", rev = \"4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\" }\n").is_empty());
+    assert!(
+        !manifest_complaints(
+            "[dependencies]\nacadrust = { version = \"=0.7.0\", registry = \"other\" }\n"
+        )
+        .is_empty()
+    );
+    assert!(
+        manifest_complaints("[dependencies]\nacadrust = { version = \"=0.7.0\" }\n").is_empty()
+    );
+    assert!(manifest_complaints("[dependencies]\nacadrust = \"=0.7.0\"\n").is_empty());
     assert!(
         manifest_complaints("[dependencies]\nacadrust = { workspace = true, optional = true }\n")
             .is_empty()
@@ -131,8 +138,10 @@ fn the_scan_catches_a_registry_branch_or_aliased_acadrust() {
     assert!(
         manifest_complaints("[dependencies]\nacadrust = { path = \"../acadrust\" }\n").is_empty()
     );
+    let registry = "[[package]]\nname = \"acadrust\"\nversion = \"0.7.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+    assert!(lock_complaints(registry).is_empty());
     let git = "[[package]]\nname = \"acadrust\"\nversion = \"0.6.9\"\nsource = \"git+https://github.com/libviprs/acadrust?rev=4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927#4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\"\n";
-    assert!(lock_complaints(git).is_empty());
-    let registry = "[[package]]\nname = \"libviprs-acadrust\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
-    assert!(!lock_complaints(registry).is_empty());
+    assert!(!lock_complaints(git).is_empty());
+    let alias = "[[package]]\nname = \"libviprs-acadrust\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+    assert!(!lock_complaints(alias).is_empty());
 }
