@@ -2269,6 +2269,15 @@ annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::bidi_and_replacement_
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::control_characters_are_dropped_from_a_family_name
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::the_face_table_stops_at_4096_styles_and_the_next_text_gets_no_face
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::width_factors_at_and_around_the_narrow_and_width_limits
+annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_centred_attrib_is_centred_on_its_own_point
+annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_text_in_a_scaled_block_is_drawn_at_the_scaled_height
+annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_attrib_that_follows_its_attdef_is_drawn_as_before
+annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_attribs_turn_survives_a_turned_and_scaled_insert
+annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_attribs_width_factor_is_its_own
+annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_inserted_attribute_in_a_scaled_insert_is_drawn_at_its_attribs_height
+annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_inserted_attribute_is_drawn_at_the_height_its_attrib_has
+annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_inserted_attribute_is_drawn_where_its_attrib_is
+annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_single_line_texts_keep_the_height_they_have_in_the_drawing
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_a_cost_file_with_a_blank_or_missing_row_is_refused
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_a_window_off_the_drawing_costs_nothing
 annotated   fs-detected  tests/pvec_g16_viewport_time_model.rs::issue_1912_the_block_heavy_counts_are_the_ones_in_the_benchmarks_doc
