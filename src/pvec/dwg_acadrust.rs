@@ -1478,9 +1478,11 @@ impl DwgProvider for AcadrustProvider {
                     acr::Vector3::new(x, y, 0.0)
                 };
                 let along = linear(v.rotation.cos(), v.rotation.sin());
-                let length = along.0.hypot(along.1);
+                let length = pvec_numeric::detmath::hypot(along.0, along.1);
                 let (dx, dy) = (along.0 / length, along.1 / length);
-                let stretch = |x: f64, y: f64| (m00 * x + m01 * y).hypot(m10 * x + m11 * y);
+                let stretch = |x: f64, y: f64| {
+                    pvec_numeric::detmath::hypot(m00 * x + m01 * y, m10 * x + m11 * y)
+                };
                 let height = v.height / stretch(-dy, dx);
                 let width_factor = if v.width_factor > 0.0 {
                     v.width_factor
