@@ -740,9 +740,6 @@ impl AcadrustProvider {
         }
     }
 
-    /// The text height and the gap round it of a TOLERANCE. A DWG from R2000 on does not store them
-    /// with the entity (the reader leaves its defaults), so its dimension style gives them,
-    /// `DIMTXT` and `DIMGAP` times `DIMSCALE`; with no such style the entity's own stand.
     fn tolerance_size(&self, t: &acr::entities::Tolerance) -> (f64, f64) {
         let own = (
             if t.text_height > 0.0 {

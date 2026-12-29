@@ -335,11 +335,6 @@ const CELLS: &[Cell] = &[
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3,
     },
-    // The acadrust DWG provider (N4.1, #1072). A pure-Rust reader: no `links`, no
-    // build script of its own beyond what the host cell already has, no runtime
-    // loader. It is a crates.io dependency pinned to an exact version, so the only thing this cell
-    // adds to the graph is crates, and the claim the feature's Cargo.toml comment
-    // makes is that none of them is native.
     Cell {
         label: "host / dwg-acadrust",
         target: HOST,
