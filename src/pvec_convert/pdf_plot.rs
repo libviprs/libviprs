@@ -1247,7 +1247,7 @@ fn read_page(
                     let (s, c) = t.rotation.sin_cos();
                     match chosen.get(&t.entity.index()) {
                         Some((Face::Shx(font, big), tf)) => {
-                            let above = f64::from(font.info.as_ref().map_or(0, |i| i.above).max(1));
+                            let above = f64::from(font.info().map_or(0, |i| i.above).max(1));
                             let (lines, advance) =
                                 shx_run(font, big.as_deref(), &t.text, above, &mut text_points);
                             // One font unit in sheet units, then in points.

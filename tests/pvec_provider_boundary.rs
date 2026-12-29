@@ -7,8 +7,6 @@
 //! * The same holds for the public items of the provider module (`mod.rs`) and of
 //!   the acadrust provider, whose own `use` of the reader is the one place a
 //!   foreign crate is allowed, and only below the signatures.
-//! * The acadrust dependency is a git dependency pinned by a full revision, behind
-//!   the `dwg-acadrust` feature, and nothing turns it on by default.
 //!
 //! Nothing here needs a CAD crate, a feature, or a network.
 
@@ -361,13 +359,10 @@ fn dependency_line(manifest: &str, key: &str) -> Option<String> {
 
 #[test]
 #[cfg_attr(miri, ignore)]
-fn acadrust_is_the_libviprs_fork_at_an_exact_git_rev() {
+fn acadrust_is_the_crates_io_release_at_an_exact_version() {
     let m = manifest();
     let line = dependency_line(&m, "acadrust").expect("an `acadrust = { ... }` line");
-    assert_eq!(
-        line.trim(),
-        "acadrust = { git = \"https://github.com/libviprs/acadrust\", rev = \"4b2fea6a5819fe18eb6d498e2aa0fa0b7d2d3927\" }"
-    );
+    assert_eq!(line.trim(), "acadrust = { version = \"=0.7.0\" }");
 }
 
 #[test]
