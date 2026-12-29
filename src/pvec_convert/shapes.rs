@@ -213,7 +213,7 @@ fn code_of(font: &ShxFont, number: u32, name: &str) -> Option<u32> {
     if !name.is_empty() {
         return font
             .glyphs()
-            .find(|g| g.name.eq_ignore_ascii_case(name))
+            .find(|g| g.name.eq_ignore_ascii_case(name.as_bytes()))
             .map(|g| g.code);
     }
     None

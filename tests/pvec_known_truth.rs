@@ -1143,6 +1143,7 @@ mod mapping {
         let step = InstanceStep {
             block_name: "composed".to_string(),
             insert_handle: ItemHandle::new(0),
+            cell: None,
         };
         let composed = match ComposedTransform::identity().push_inner_coefficients(step, f.matrix())
         {

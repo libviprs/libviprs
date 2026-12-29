@@ -13,7 +13,7 @@ written by this build declares, the DWG versions the provider takes, and the pro
 
 ## The PVec container
 
-This build links `pvec-facade` 0.2.0 from crates.io (published from libviprs/pvec `6a292ee1`, #1835) and writes container version 1.0.
+This build links `pvec-facade` 0.2.1 from crates.io (published from libviprs/pvec `59928238`, #552) and writes container version 1.0.
 
 | direction | container version | outcome |
 |---|---|---|
@@ -53,7 +53,7 @@ the capability list from the curves it is given and a drawing that holds only so
 | acadrust (default) | AC1014 to AC1032 (R14, 2000, 2004, 2007, 2010, 2013, 2018) | AC1014 | reads |
 | acadrust (default) | below AC1014, or an unknown stamp | AC1014 | refuses |
 
-- The provider is `acadrust` at version `0.1.0` of `libviprs-acadrust` on crates.io.
+- The provider is `acadrust` 0.7.0 from crates.io, pinned to that exact version.
   `acadsharp-rs` is opt-in (the unpublished `libviprs-dwg-acadsharp` crate, #1826) and takes the same DWG versions through `cad::CadDecoder`
   (`docs/vector-providers.md`); it is not the default.
 - Since acadrust 0.6.8 (upstream #267), a pre-2007 DWG's text decodes every `\U+XXXX` escape, which applies to

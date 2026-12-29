@@ -328,6 +328,8 @@ pub struct PdfImageReport {
     /// (the caller asked for no bake). Absent when the bake ran. A viewer reads
     /// [`baked`](Self::baked), and this says why it is false when nothing was tried.
     pub not_baked: Option<String>,
+    pub text_faces: u64,
+    pub text_font_runs: u64,
 }
 
 impl PdfImageReport {

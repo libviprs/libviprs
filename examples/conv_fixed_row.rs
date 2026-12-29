@@ -37,6 +37,7 @@ fn median(samples: &[f64]) -> f64 {
     sorted[sorted.len() / 2]
 }
 
+#[allow(clippy::type_complexity)]
 pub fn write_document(
     image: &Raster,
     results: &[(String, [(&'static str, Vec<f64>); 2])],

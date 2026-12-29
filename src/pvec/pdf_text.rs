@@ -24,6 +24,27 @@ fn apply(m: &Matrix, p: PdfPoint) -> PdfPoint {
     ]
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PdfFontClass {
+    Unknown,
+    Sans,
+    Serif,
+    Monospace,
+    Script,
+    Symbol,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PdfFontIdentity {
+    pub class: PdfFontClass,
+    pub bold: bool,
+    pub italic: bool,
+    pub narrow: bool,
+    pub weight: u16,
+    pub width: u16,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PdfTextRun {
     pub text: String,
@@ -35,6 +56,7 @@ pub struct PdfTextRun {
     pub paint_order: u64,
     pub active_clips: Vec<u64>,
     pub text_clipped: bool,
+    pub font: Option<PdfFontIdentity>,
 }
 
 struct Font {
@@ -47,6 +69,7 @@ struct Font {
     cid_widths: BTreeMap<u32, f64>,
     default_width: f64,
     cap_height: f64,
+    identity: Option<PdfFontIdentity>,
 }
 
 pub(crate) struct TextContext<'a> {
@@ -270,6 +293,7 @@ impl TextTracker {
                 paint_order,
                 active_clips: active_clips.to_vec(),
                 text_clipped,
+                font: font.identity.clone(),
             });
         }
         let (dx, dy) = if vertical {
@@ -365,6 +389,7 @@ impl Font {
             cid_widths: BTreeMap::new(),
             default_width: 500.0,
             cap_height: 700.0,
+            identity: None,
         };
         let descriptor_cap = |holder: &Dictionary| {
             holder
@@ -393,6 +418,12 @@ impl Font {
             else {
                 return Ok(None);
             };
+            out.identity = cid
+                .get(b"BaseFont")
+                .or_else(|_| font.get(b"BaseFont"))
+                .ok()
+                .and_then(|b| b.as_name().ok())
+                .map(|base| font_identity(doc, &cid, base));
             out.default_width = cid.get(b"DW").ok().and_then(number).unwrap_or(1000.0);
             if let Some(cap) = descriptor_cap(&cid) {
                 out.cap_height = cap;
@@ -462,6 +493,12 @@ impl Font {
                 }
             }
         } else {
+            out.identity = font
+                .get(b"BaseFont")
+                .ok()
+                .and_then(|b| b.as_name().ok())
+                .filter(|_| subtype != b"Type3")
+                .map(|base| font_identity(doc, font, base));
             out.first_char = font
                 .get(b"FirstChar")
                 .ok()
@@ -487,6 +524,157 @@ impl Font {
             }
         }
         Ok(Some(out))
+    }
+}
+
+fn clean_font_name(raw: &[u8]) -> String {
+    let raw = match raw.get(6) {
+        Some(b'+') if raw[..6].iter().all(u8::is_ascii_uppercase) => &raw[7..],
+        _ => raw,
+    };
+    let bidi = |c: char| matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let mut name = String::new();
+    for c in String::from_utf8_lossy(raw)
+        .chars()
+        .filter(|c| !c.is_control() && !bidi(*c) && *c != '\u{fffd}')
+    {
+        if name.len() + c.len_utf8() > 127 {
+            break;
+        }
+        name.push(c);
+    }
+    name
+}
+
+fn font_identity(doc: &Document, holder: &Dictionary, base: &[u8]) -> PdfFontIdentity {
+    use PdfFontClass::*;
+    let descriptor = holder
+        .get(b"FontDescriptor")
+        .ok()
+        .and_then(|o| doc.dereference(o).ok())
+        .and_then(|(_, o)| o.as_dict().ok());
+    let entry = |key: &[u8]| descriptor.and_then(|d| d.get(key).ok());
+    let flags = entry(b"Flags").and_then(number).map_or(0, |f| f as i64);
+    let name = clean_font_name(base);
+    let family = entry(b"FontFamily")
+        .and_then(|o| doc.dereference(o).ok())
+        .and_then(|(_, o)| match o {
+            Object::String(bytes, _) => Some(clean_font_name(bytes)),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let words = format!("{name}{family}")
+        .to_lowercase()
+        .replace([' ', '-', '_', ','], "");
+    let has = |tokens: &[&str]| tokens.iter().any(|t| words.contains(t));
+    let known: [(PdfFontClass, &[&str]); 5] = [
+        (Symbol, &["symbol", "dingbat", "wingding", "webding"]),
+        (Script, &["script", "corsiva", "chancery"]),
+        (
+            Monospace,
+            &[
+                "courier",
+                "consolas",
+                "lucidaconsole",
+                "menlo",
+                "monaco",
+                "sansmono",
+                "liberationmono",
+                "andalemono",
+                "monospace",
+            ],
+        ),
+        (
+            Sans,
+            &[
+                "arial",
+                "helvetica",
+                "verdana",
+                "tahoma",
+                "calibri",
+                "segoe",
+                "sans",
+                "gill",
+                "futura",
+                "univers",
+                "frutiger",
+                "centurygothic",
+                "trebuchet",
+                "myriad",
+                "roboto",
+                "franklingothic",
+                "swiss",
+            ],
+        ),
+        (
+            Serif,
+            &[
+                "times",
+                "georgia",
+                "garamond",
+                "cambria",
+                "palatino",
+                "bookantiqua",
+                "bookman",
+                "centuryschoolbook",
+                "baskerville",
+                "serif",
+            ],
+        ),
+    ];
+    let named = known
+        .into_iter()
+        .find(|(_, tokens)| has(tokens))
+        .map(|(class, _)| class);
+    let class = if flags & 1 != 0 {
+        Monospace
+    } else if flags & 8 != 0 {
+        Script
+    } else if flags & 2 != 0 {
+        Serif
+    } else if let Some(class) = named {
+        class
+    } else if flags & 4 != 0 {
+        Symbol
+    } else {
+        Unknown
+    };
+    let weight = entry(b"FontWeight")
+        .and_then(number)
+        .filter(|w| (1.0..=1000.0).contains(w))
+        .map_or(0, |w| w.round() as u16);
+    let width = match entry(b"FontStretch").and_then(|o| o.as_name().ok()) {
+        Some(b"UltraCondensed") => 50,
+        Some(b"ExtraCondensed") => 62,
+        Some(b"Condensed") => 75,
+        Some(b"SemiCondensed") => 87,
+        Some(b"Normal") => 100,
+        Some(b"SemiExpanded") => 112,
+        Some(b"Expanded") => 125,
+        Some(b"ExtraExpanded") => 150,
+        Some(b"UltraExpanded") => 200,
+        _ => 0,
+    };
+    PdfFontIdentity {
+        class,
+        bold: if weight != 0 {
+            weight >= 600
+        } else {
+            flags & (1 << 18) != 0 || has(&["bold", "black", "heavy", "demi"])
+        },
+        italic: flags & 64 != 0
+            || entry(b"ItalicAngle")
+                .and_then(number)
+                .is_some_and(|a| a != 0.0)
+            || has(&["italic", "oblique"]),
+        narrow: if width != 0 {
+            width <= 90
+        } else {
+            has(&["narrow", "cond"])
+        },
+        weight,
+        width,
+        name,
     }
 }
 

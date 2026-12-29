@@ -16,7 +16,8 @@ use crate::pvec::ordering::EntityId;
 use crate::pvec::pdf_bezier::{PdfNormalizedEntity, normalize_page};
 use crate::pvec::pdf_image::{PdfImageNote, PdfImageOptions, PdfImageReport, bake_page_images};
 use crate::pvec::pdf_vector::{
-    PdfMeasure, PdfVectorError, PdfVectorLimits, PdfVectorPage, extract_page_paths_from_bytes,
+    PdfFillRule, PdfMeasure, PdfPathSegment, PdfVectorError, PdfVectorLimits, PdfVectorPage,
+    extract_page_paths_from_bytes,
 };
 use crate::pvec::publish::{PublishError, publish};
 use crate::pvec::report::{
@@ -25,7 +26,7 @@ use crate::pvec::report::{
 };
 use crate::pvec::units::SourceUnit;
 use crate::pvec::writer::{
-    KeyedInput, WriteConfig, WriteError, open_geometry, open_geometry_keyed,
+    KeyedInput, WriteConfig, WriteError, identity_summary, open_geometry, open_geometry_keyed,
 };
 use crate::raster_pvec::container::RasterWriteError;
 
@@ -80,6 +81,8 @@ pub struct PdfConversion<'a> {
     observer: Option<Arc<dyn EngineObserver>>,
     revision: Option<pvec_facade::unstable::SourceRevision>,
     identity: Option<Option<(Vec<u8>, Vec<u8>)>>,
+    identity_embed: bool,
+    id_map_out: Option<PathBuf>,
 }
 
 impl<'a> PdfConversion<'a> {
@@ -95,6 +98,8 @@ impl<'a> PdfConversion<'a> {
             observer: None,
             revision: None,
             identity: None,
+            identity_embed: false,
+            id_map_out: None,
         }
     }
 
@@ -111,6 +116,17 @@ impl<'a> PdfConversion<'a> {
         }
         self.identity = Some(previous);
         self
+    }
+
+    pub fn identity_options(
+        mut self,
+        options: super::IdentityOptions<'_>,
+    ) -> std::io::Result<Self> {
+        let previous = options.load_previous()?;
+        self = self.identity(previous);
+        self.identity_embed = options.embed;
+        self.id_map_out = options.id_map_out.map(Path::to_path_buf);
+        Ok(self)
     }
 
     #[must_use]
@@ -451,6 +467,100 @@ impl<'a> PdfConversion<'a> {
                 other.push(e);
             }
         }
+        let mut paints: Vec<(Vec<u8>, u32)> = Vec::new();
+        for (path, drawn) in normalized.iter().zip(&page.entities) {
+            let mut paint = vec![
+                match drawn.paint.fill {
+                    None => 0,
+                    Some(PdfFillRule::NonZero) => 1,
+                    Some(PdfFillRule::EvenOdd) => 2,
+                },
+                u8::from(drawn.paint.stroke),
+                u8::from(drawn.paint.close),
+                match drawn.clip {
+                    None => 0,
+                    Some(PdfFillRule::NonZero) => 1,
+                    Some(PdfFillRule::EvenOdd) => 2,
+                },
+                drawn.fill_alpha,
+                drawn.stroke_alpha,
+                u8::from(drawn.fill_pattern.is_some()),
+                u8::from(drawn.soft_masked),
+                u8::from(drawn.text_clipped),
+            ];
+            paint.extend_from_slice(&drawn.fill_colour);
+            paint.extend_from_slice(&drawn.stroke_colour);
+            paint.extend_from_slice(
+                &drawn
+                    .stroke_params
+                    .width
+                    .unwrap_or(f64::NAN)
+                    .to_bits()
+                    .to_le_bytes(),
+            );
+            if let Some(dash) = &drawn.stroke_params.dash {
+                paint.extend_from_slice(&dash.phase.to_bits().to_le_bytes());
+                for length in &dash.array {
+                    paint.extend_from_slice(&length.to_bits().to_le_bytes());
+                }
+            }
+            for clip in &drawn.active_clips {
+                let Some(clip) = page
+                    .entities
+                    .iter()
+                    .find(|e| e.provenance.sequence == *clip && e.clip.is_some())
+                else {
+                    continue;
+                };
+                paint.push(0xC0);
+                paint.push(u8::from(clip.clip == Some(PdfFillRule::EvenOdd)));
+                for segment in &clip.segments {
+                    match segment {
+                        PdfPathSegment::MoveTo(p) => {
+                            paint.push(1);
+                            paint.extend(p.iter().flat_map(|v| v.to_bits().to_le_bytes()));
+                        }
+                        PdfPathSegment::LineTo(p) => {
+                            paint.push(2);
+                            paint.extend(p.iter().flat_map(|v| v.to_bits().to_le_bytes()));
+                        }
+                        PdfPathSegment::CurveTo { c1, c2, end } => {
+                            paint.push(3);
+                            paint.extend(
+                                [c1, c2, end]
+                                    .into_iter()
+                                    .flatten()
+                                    .flat_map(|v| v.to_bits().to_le_bytes()),
+                            );
+                        }
+                        PdfPathSegment::Close => paint.push(4),
+                    }
+                }
+            }
+            for group in &drawn.oc_groups {
+                paint.push(0xD0);
+                paint.extend_from_slice(&(group.len() as u64).to_le_bytes());
+                paint.extend_from_slice(group.as_bytes());
+            }
+            for form in page
+                .form_clips
+                .iter()
+                .filter(|f| (f.first_sequence..f.end_sequence).contains(&drawn.provenance.sequence))
+            {
+                paint.push(0xE0);
+                paint.extend(
+                    form.corners
+                        .iter()
+                        .flatten()
+                        .flat_map(|v| v.to_bits().to_le_bytes()),
+                );
+            }
+            for (part, e) in path.entities.iter().enumerate() {
+                if e.geometry.geometry().is_some() {
+                    paints.push((paint.clone(), part as u32));
+                }
+            }
+        }
         let config = WriteConfig {
             unit: SourceUnit::Meters,
             leaves: None,
@@ -469,14 +579,20 @@ impl<'a> PdfConversion<'a> {
                 .enumerate()
                 .filter_map(|(n, e)| {
                     let curve = e.geometry.geometry()?;
-                    let base = pdf_entity_key(self.page as u32, curve, 0).bytes;
-                    let duplicate = seen.entry(base.clone()).or_insert(0);
-                    let key = pdf_entity_key(self.page as u32, curve, *duplicate).bytes;
-                    *duplicate += 1;
+                    let (paint, part) = &paints[n];
+                    let base = pdf_entity_key(self.page as u32, curve, paint, *part, 0).bytes;
+                    let twin = seen.entry(base).or_insert(0);
+                    let key = pdf_entity_key(self.page as u32, curve, paint, *part, *twin).bytes;
+                    *twin += 1;
                     Some((EntityId::at(n as u64), key))
                 })
                 .collect()
         };
+        let twin_of = |key: &Vec<u8>| {
+            u32::from_le_bytes(key[key.len() - 4..].try_into().expect("four bytes"))
+        };
+        let weak_twins = id_keys.values().filter(|k| twin_of(k) >= 1).count() as u64
+            + id_keys.values().filter(|k| twin_of(k) == 1).count() as u64;
         let opened = match &self.identity {
             Some(previous) => open_geometry_keyed(
                 &config,
@@ -487,6 +603,7 @@ impl<'a> PdfConversion<'a> {
                     keys: &id_keys,
                     seed: &seed,
                     previous: previous.as_ref().map(|(b, m)| (b.as_slice(), m.as_slice())),
+                    embed: self.identity_embed,
                 },
                 None,
                 &self.cancel,
@@ -605,6 +722,16 @@ impl<'a> PdfConversion<'a> {
             text_omitted: page.text.omitted(),
             calibration: Some(calibration_summary),
         });
+        if let (Some(Some((_, previous))), Some(map)) = (&self.identity, &id_map) {
+            report.identity = Some(
+                identity_summary(Some(previous), map, weak_twins, false)
+                    .map_err(PdfConvertError::Write)?,
+            );
+        } else if let (Some(None), Some(map)) = (&self.identity, &id_map) {
+            report.identity = Some(
+                identity_summary(None, map, weak_twins, false).map_err(PdfConvertError::Write)?,
+            );
+        }
         let json = report.to_json_string().map_err(PdfConvertError::Report)?;
         publish(
             self.dest,
@@ -618,6 +745,9 @@ impl<'a> PdfConversion<'a> {
             other => PdfConvertError::Publish(other),
         })?;
         tell(EngineEvent::ConversionPublished);
+        if let (Some(path), Some(map)) = (&self.id_map_out, &id_map) {
+            std::fs::write(path, map).map_err(|e| PdfConvertError::Publish(PublishError::Io(e)))?;
+        }
         Ok(PdfConversionOutput {
             artifact: self.dest.to_path_buf(),
             report,

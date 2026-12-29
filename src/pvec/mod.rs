@@ -124,7 +124,7 @@ pub use ordering::{
 pub use pdf_shading::{
     PdfFillPattern, PdfGradientKind, PdfGradientStop, PdfShading, PdfShadingPaint,
 };
-pub use pdf_text::PdfTextRun;
+pub use pdf_text::{PdfFontClass, PdfFontIdentity, PdfTextRun};
 pub use pdf_tiling::{PdfTiling, PdfTilingPrimitive};
 #[cfg(feature = "pvec-write")]
 pub use pdf_to_pvec::{

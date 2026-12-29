@@ -1,0 +1,12 @@
+{
+  "entry": "repeated-blocks-1e5",
+  "pvec_commit": "6a292ee1cddc4680f542907bb56b9f9294aeb754",
+  "seed": 11013,
+  "leaves": 100000,
+  "prototype_leaves": 40,
+  "placements": 2500,
+  "flattened_bytes": 2210048,
+  "flattened_sha256": "d03dee1170267976df58a9e0b9ae74499c53277e776f2f3bafb5c7013104250e",
+  "prototype_bytes": 3112,
+  "three_placement_bytes": 5368
+}

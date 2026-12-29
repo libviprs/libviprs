@@ -205,6 +205,61 @@ pub fn decode_escapes(text: &str) -> String {
     out
 }
 
+#[cfg(feature = "dwg-acadrust")]
+pub(crate) fn height_factor(content: &str, base: f64) -> f64 {
+    let mut chars = content.chars().peekable();
+    let (mut factor, mut outer) = (1.0_f64, Vec::new());
+    let mut shown: Vec<(f64, u64)> = Vec::new();
+    let mut count = |factor: f64, n: u64| match shown
+        .iter_mut()
+        .find(|(f, _)| (f - factor).abs() <= 1e-9 * factor.abs())
+    {
+        Some((_, seen)) => *seen += n,
+        None => shown.push((factor, n)),
+    };
+    while let Some(c) = chars.next() {
+        match c {
+            '{' => outer.push(factor),
+            '}' => factor = outer.pop().unwrap_or(factor),
+            '\\' => match chars.next() {
+                Some('H') => {
+                    let arg = until_semicolon(&mut chars);
+                    let value = match arg.strip_suffix(['x', 'X']) {
+                        Some(relative) => relative.trim().parse::<f64>().ok().map(|v| factor * v),
+                        None => arg
+                            .trim()
+                            .parse::<f64>()
+                            .ok()
+                            .filter(|_| base > 0.0 && base.is_finite())
+                            .map(|v| v / base),
+                    };
+                    if let Some(v) = value.filter(|v| *v > 0.0 && v.is_finite()) {
+                        factor = v;
+                    }
+                }
+                Some('f' | 'F' | 'C' | 'c' | 'T' | 'Q' | 'W' | 'A' | 'p') => {
+                    let _ = until_semicolon(&mut chars);
+                }
+                Some('S') => {
+                    let n = until_semicolon(&mut chars).chars().count() as u64;
+                    count(factor, n);
+                }
+                Some('\\' | '{' | '}') => count(factor, 1),
+                Some(_) | None => {}
+            },
+            c if !c.is_whitespace() => count(factor, 1),
+            _ => {}
+        }
+    }
+    shown
+        .iter()
+        .fold(None, |best: Option<(f64, u64)>, &(f, n)| match best {
+            Some((_, most)) if most >= n => best,
+            _ => Some((f, n)),
+        })
+        .map_or(1.0, |(f, _)| f)
+}
+
 /// The text of a TOLERANCE (a feature control frame) as a person reads it.
 ///
 /// A frame's string switches to the `gdt` font for its symbols, so a letter inside a
@@ -327,6 +382,34 @@ mod tests {
         // A newline separates rows as well as \P, and a letter with no symbol stays.
         assert_eq!(gdt_text("{\\Fgdt;q}%%v1\n2"), "q | 1\n2");
         assert_eq!(gdt_text("%%c5 %%%v"), "%%c5 %%%v");
+    }
+
+    #[cfg(feature = "dwg-acadrust")]
+    #[test]
+    fn a_height_code_over_all_the_text_scales_the_height() {
+        assert_eq!(height_factor(r"\H0.5x;No.", 10.0), 0.5);
+        assert_eq!(height_factor(r"\H2.5;No.", 10.0), 0.25);
+        assert_eq!(height_factor(r"{\fArial|b0;\H0.25x;No.}", 10.0), 0.25);
+        assert_eq!(height_factor("No.", 10.0), 1.0);
+        assert_eq!(height_factor("", 10.0), 1.0);
+    }
+
+    #[cfg(feature = "dwg-acadrust")]
+    #[test]
+    fn a_height_code_in_a_group_ends_with_the_group() {
+        assert_eq!(height_factor(r"Revision {\H0.5x;a}", 10.0), 1.0);
+        assert_eq!(height_factor(r"\H0.5x;Drawing {\H2x;a}", 10.0), 0.5);
+        assert_eq!(height_factor(r"{\H0.5x;a{\H0.5x;b}c}", 10.0), 0.5);
+    }
+
+    #[cfg(feature = "dwg-acadrust")]
+    #[test]
+    fn a_height_code_that_is_not_a_height_is_left_alone() {
+        assert_eq!(height_factor(r"\H0x;No.", 10.0), 1.0);
+        assert_eq!(height_factor(r"\Hx;No.", 10.0), 1.0);
+        assert_eq!(height_factor(r"\H-3;No.", 10.0), 1.0);
+        assert_eq!(height_factor(r"\H2.5;No.", 0.0), 1.0);
+        assert_eq!(height_factor(r"\H", 10.0), 1.0);
     }
 
     #[test]

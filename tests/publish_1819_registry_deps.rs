@@ -27,8 +27,8 @@ fn issue_1819_every_pvec_crate_libviprs_builds_against_comes_from_crates_io() {
         assert!(t.get("rev").is_none(), "{name} still has a rev: {d}");
         assert_eq!(
             t.get("version").and_then(Value::as_str),
-            Some("=0.2.0"),
-            "{name} is not pinned to the published 0.2.0: {d}"
+            Some("=0.2.1"),
+            "{name} is not pinned to the published 0.2.1: {d}"
         );
     }
     assert_eq!(
@@ -38,25 +38,24 @@ fn issue_1819_every_pvec_crate_libviprs_builds_against_comes_from_crates_io() {
 }
 
 #[test]
-fn issue_1819_acadrust_comes_from_crates_io_and_not_from_a_git_source() {
+fn issue_1956_acadrust_is_the_crates_io_release_at_an_exact_version() {
     let m = manifest();
     let d = &m["workspace"]["dependencies"]["acadrust"];
-    let t = d.as_table().unwrap_or_else(|| panic!("acadrust: {d}"));
-    assert!(
-        t.get("git").is_none(),
-        "acadrust still has a git source: {d}"
-    );
-    assert!(t.get("rev").is_none(), "acadrust still has a rev: {d}");
-    assert!(t.get("branch").is_none(), "acadrust has a branch: {d}");
+    let version = match d {
+        Value::String(v) => v.as_str(),
+        Value::Table(t) => {
+            for key in ["git", "rev", "branch", "tag", "path", "registry", "package"] {
+                assert!(t.get(key).is_none(), "acadrust carries {key}: {d}");
+            }
+            t.get("version")
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| panic!("acadrust has no version: {d}"))
+        }
+        other => panic!("acadrust: {other}"),
+    };
     assert_eq!(
-        t.get("package").and_then(Value::as_str),
-        Some("libviprs-acadrust"),
-        "acadrust is not taken from our own crate name: {d}"
-    );
-    assert_eq!(
-        t.get("version").and_then(Value::as_str),
-        Some("=0.1.0"),
-        "acadrust is not pinned to the published libviprs-acadrust 0.1.0: {d}"
+        version, "=0.7.0",
+        "acadrust is not pinned to the published 0.7.0: {d}"
     );
 }
 

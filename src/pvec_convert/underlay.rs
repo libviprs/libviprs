@@ -571,11 +571,13 @@ pub(super) fn draw(
             ctm_anisotropy: 1.0,
             fill_pattern: Some(PdfFillPattern::Shading(op.shading)),
             pattern_unread: false,
+            oc_groups: Vec::new(),
             active_clips: op.active_clips.clone(),
             soft_masked: false,
             text_clipped: false,
             stroke_params: PdfStrokeParams {
                 width: None,
+                round_cap: false,
                 dash: None,
             },
             provenance: op.provenance.clone(),

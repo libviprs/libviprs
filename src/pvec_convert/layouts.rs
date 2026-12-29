@@ -10,6 +10,7 @@ use thiserror::Error;
 use super::{PvecConversion, PvecConversionOutput, PvecConvertError, report_failure};
 use crate::cad::CadSource;
 use crate::observe::EngineEvent;
+use crate::pvec::diagnostics::DiagnosticCode;
 use crate::pvec::dwg_acadrust::AcadrustProvider;
 use crate::pvec::publish::{PublishError, report_path};
 use crate::pvec::report::SheetSummary;
@@ -135,10 +136,7 @@ impl<'a> PvecLayoutSet<'a> {
     }
 
     #[must_use]
-    pub fn identity(
-        mut self,
-        previous: impl Fn(&str) -> Option<(Vec<u8>, Vec<u8>)> + 'a,
-    ) -> Self {
+    pub fn identity(mut self, previous: impl Fn(&str) -> Option<(Vec<u8>, Vec<u8>)> + 'a) -> Self {
         self.identity = Some(Box::new(previous));
         self
     }
@@ -404,6 +402,16 @@ impl<'a> PvecLayoutSet<'a> {
                 && let Ok(done) = &mut outcome
             {
                 done.report.entities = Vec::new();
+                done.report.diagnostics.retain(|d| {
+                    !matches!(
+                        d.code,
+                        DiagnosticCode::EntityRequiresCapability
+                            | DiagnosticCode::EntityUnsupported
+                            | DiagnosticCode::EntityIgnoredByPolicy
+                            | DiagnosticCode::InsertNotExpanded
+                    )
+                });
+                done.report.diagnostics.shrink_to_fit();
             }
             let (status, reason, written) = match &outcome {
                 Ok(o) => ("written", None, Some(o.written)),

@@ -69,7 +69,10 @@ fn compile(dxf: &[u8], previous: Option<&Sheets>, tag: &str) -> Sheets {
                 name(s),
                 Sheet {
                     bytes: fs::read(&s.file).unwrap(),
-                    map: done.id_map.clone().expect("an identity sheet returns its id map"),
+                    map: done
+                        .id_map
+                        .clone()
+                        .expect("an identity sheet returns its id map"),
                     lineage: header.lineage,
                     ordinal: header.ordinal,
                     parent: header.parent,
@@ -85,7 +88,11 @@ fn compile(dxf: &[u8], previous: Option<&Sheets>, tag: &str) -> Sheets {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1947_each_sheet_of_a_first_revision_has_its_own_lineage() {
-    let first = compile(&drawing(&[("SHEET_A", 10.0), ("SHEET_B", 20.0)]), None, "own");
+    let first = compile(
+        &drawing(&[("SHEET_A", 10.0), ("SHEET_B", 20.0)]),
+        None,
+        "own",
+    );
     assert_eq!(first.len(), 2);
     let lineages: Vec<_> = first.values().map(|s| s.lineage).collect();
     assert_ne!(lineages[0], lineages[1], "two sheets never share a lineage");
@@ -95,13 +102,20 @@ fn issue_1947_each_sheet_of_a_first_revision_has_its_own_lineage() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1947_a_second_revision_keeps_each_sheets_lineage_and_parent_apart() {
-    let first = compile(&drawing(&[("SHEET_A", 10.0), ("SHEET_B", 20.0)]), None, "chain-1");
+    let first = compile(
+        &drawing(&[("SHEET_A", 10.0), ("SHEET_B", 20.0)]),
+        None,
+        "chain-1",
+    );
     let second = compile(
         &drawing(&[("SHEET_A", 10.0), ("SHEET_B", 25.0)]),
         Some(&first),
         "chain-2",
     );
-    assert_eq!(first.keys().collect::<Vec<_>>(), second.keys().collect::<Vec<_>>());
+    assert_eq!(
+        first.keys().collect::<Vec<_>>(),
+        second.keys().collect::<Vec<_>>()
+    );
     for (file, old) in &first {
         let new = &second[file];
         assert_eq!(new.lineage, old.lineage, "{file} stays in its lineage");
@@ -136,7 +150,10 @@ fn issue_1947_a_sheet_without_a_parent_starts_a_new_lineage() {
 #[cfg_attr(miri, ignore)]
 fn issue_1947_converting_twice_gives_identical_sheets_and_id_maps() {
     let dxf = drawing(&[("SHEET_A", 10.0), ("SHEET_B", 20.0)]);
-    let (a, b) = (compile(&dxf, None, "twice-a"), compile(&dxf, None, "twice-b"));
+    let (a, b) = (
+        compile(&dxf, None, "twice-a"),
+        compile(&dxf, None, "twice-b"),
+    );
     for (file, x) in &a {
         assert_eq!(x.bytes, b[file].bytes);
         assert_eq!(x.map, b[file].map);
@@ -169,17 +186,20 @@ fn issue_1947_the_lookup_is_asked_for_each_sheet_by_file_name() {
 #[cfg_attr(miri, ignore)]
 fn issue_1947_without_identity_no_sheet_has_a_map_or_a_header() {
     let dir = scratch("plain");
-    let out = PvecLayoutSet::new(
-        CadSource::Bytes(&drawing(&[("SHEET_A", 10.0)])),
-        &dir,
-    )
-    .stem("plan")
-    .sheets(|c| c.unit(SourceUnit::Millimeters))
-    .convert()
-    .unwrap();
+    let out = PvecLayoutSet::new(CadSource::Bytes(&drawing(&[("SHEET_A", 10.0)])), &dir)
+        .stem("plan")
+        .sheets(|c| c.unit(SourceUnit::Millimeters))
+        .convert()
+        .unwrap();
     for s in out.written() {
         assert!(s.outcome.as_ref().unwrap().id_map.is_none());
-        assert!(open_published(&s.file).unwrap().identity().unwrap().is_none());
+        assert!(
+            open_published(&s.file)
+                .unwrap()
+                .identity()
+                .unwrap()
+                .is_none()
+        );
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -187,10 +207,24 @@ fn issue_1947_without_identity_no_sheet_has_a_map_or_a_header() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn issue_1947_no_sheet_seeds_its_lineage_from_zero_bytes() {
-    let one = compile(&drawing(&[("SHEET_A", 10.0), ("SHEET_B", 20.0)]), None, "zero-a");
-    let other = compile(&drawing(&[("SHEET_A", 11.0), ("SHEET_B", 21.0)]), None, "zero-b");
-    assert_eq!(one.keys().collect::<Vec<_>>(), other.keys().collect::<Vec<_>>());
+    let one = compile(
+        &drawing(&[("SHEET_A", 10.0), ("SHEET_B", 20.0)]),
+        None,
+        "zero-a",
+    );
+    let other = compile(
+        &drawing(&[("SHEET_A", 11.0), ("SHEET_B", 21.0)]),
+        None,
+        "zero-b",
+    );
+    assert_eq!(
+        one.keys().collect::<Vec<_>>(),
+        other.keys().collect::<Vec<_>>()
+    );
     for (file, sheet) in &one {
-        assert_ne!(sheet.lineage, other[file].lineage, "{file} was seeded from the source digest");
+        assert_ne!(
+            sheet.lineage, other[file].lineage,
+            "{file} was seeded from the source digest"
+        );
     }
 }

@@ -15,8 +15,8 @@ fails if the two disagree, if a Tier A row is `OPEN_FAILED`, or if a corpus file
 
 ## What I ran
 
-- acadrust: libviprs/acadrust at `6952c28dfc34996ac4d16adbfd56f80799005d24` (the fork's `main`, which is upstream's main since the 2026-12-07 sync; it was `61bfc1c6`, the merge of acadrust#82, before), the same
-  full rev `Cargo.toml` pins for the `dwg-acadrust` feature. A test checks the two stay equal.
+- acadrust: libviprs/acadrust at `6952c28dfc34996ac4d16adbfd56f80799005d24` (the fork's `main`, which is upstream's main since the 2026-12-07 sync; it was `61bfc1c6`, the merge of acadrust#82, before). `Cargo.toml` pinned this
+  rev until issue #1956 moved `dwg-acadrust` to acadrust 0.7.0 from crates.io. I have not rerun Gate 0 on 0.7.0.
 - Provider: `AcadrustProvider` at libviprs `8739bac4` (libviprs#1820), release build,
   through `examples/dwg_gate0.rs`, one process per file so a crash is one row.
 - Host: the UGREEN NAS, native x86_64, `rust:1.99.1-bookworm`, in a container, through `acadrust-gate0/run.sh` with `NAS=rom@192.168.0.10`.

@@ -62,7 +62,9 @@ use acadrust as acr;
 use acr::objects::ObjectType;
 use acr::{DwgReader, DxfReader, EntityType};
 
-use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
+use crate::cad::{
+    CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text, height_factor,
+};
 use crate::pvec::provider::{
     Annotation, ArrayGrid, AttachmentKind, Availability, BlockRef, ComplexLinetype, DwgProvider,
     EntityCursor, EntityFacts, EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource,
@@ -738,17 +740,26 @@ impl AcadrustProvider {
         }
     }
 
-    /// The text height and the gap round it of a TOLERANCE. A DWG from R2000 on does not store them
-    /// with the entity (the reader leaves its defaults), so its dimension style gives them,
-    /// `DIMTXT` and `DIMGAP` times `DIMSCALE`; with no such style the entity's own stand.
     fn tolerance_size(&self, t: &acr::entities::Tolerance) -> (f64, f64) {
-        self.doc.dim_styles.get(&t.dimension_style_name).map_or(
-            (t.text_height, t.dimension_gap),
-            |s| {
+        let own = (
+            if t.text_height > 0.0 {
+                t.text_height
+            } else {
+                0.18
+            },
+            if t.dimension_gap > 0.0 {
+                t.dimension_gap
+            } else {
+                0.09
+            },
+        );
+        self.doc
+            .dim_styles
+            .get(&t.dimension_style_name)
+            .map_or(own, |s| {
                 let k = if s.dimscale > 0.0 { s.dimscale } else { 1.0 };
                 (s.dimtxt * k, s.dimgap.abs() * k)
-            },
-        )
+            })
     }
 
     /// What the HATCH, LEADER, MULTILEADER or TOLERANCE with this handle draws, or [`None`] for
@@ -1435,19 +1446,78 @@ impl DwgProvider for AcadrustProvider {
         // A constant definition carries its own value into every INSERT. Any other shows what the
         // INSERT's ATTRIB with that tag holds, and nothing when there is none: the tag is the
         // block editor's placeholder, not something AutoCAD draws in a drawing.
-        let content = if a.flags.constant {
-            (!a.flags.invisible).then(|| a.default_value.clone())?
+        let (content, own) = if a.flags.constant {
+            ((!a.flags.invisible).then(|| a.default_value.clone())?, None)
         } else {
             let EntityType::Insert(i) = self.doc.get_entity(acr::Handle::new(insert.get()))? else {
                 return None;
             };
-            i.attributes
+            let v = i
+                .attributes
                 .iter()
                 .find(|v| v.tag.eq_ignore_ascii_case(&a.tag))
-                .filter(|v| v.is_visible())?
-                .value
-                .clone()
+                .filter(|v| v.is_visible())?;
+            (v.value.clone(), Some((i, v)))
         };
+        let on_z = |n: acr::Vector3| n.x == 0.0 && n.y == 0.0 && n.z == 1.0;
+        let placed = own.filter(|(i, v)| {
+            !i.is_array()
+                && on_z(i.normal)
+                && on_z(v.normal)
+                && v.height > 0.0
+                && v.height.is_finite()
+        });
+        if let Some((i, v)) = placed {
+            let base = self
+                .doc
+                .block_records
+                .get(&i.block_name)
+                .map_or([0.0; 2], |r| [r.base_point.x, r.base_point.y]);
+            let (sin, cos) = i.rotation.sin_cos();
+            let (sx, sy) = (i.x_scale(), i.y_scale());
+            let (m00, m01, m10, m11) = (cos * sx, -sin * sy, sin * sx, cos * sy);
+            let det = m00 * m11 - m01 * m10;
+            if det > 0.0 && det.is_finite() {
+                let (tx, ty) = (
+                    i.insert_point.x - (m00 * base[0] + m01 * base[1]),
+                    i.insert_point.y - (m10 * base[0] + m11 * base[1]),
+                );
+                let linear =
+                    |x: f64, y: f64| ((m11 * x - m01 * y) / det, (-m10 * x + m00 * y) / det);
+                let point = |p: acr::Vector3| {
+                    let (x, y) = linear(p.x - tx, p.y - ty);
+                    acr::Vector3::new(x, y, 0.0)
+                };
+                let along = linear(v.rotation.cos(), v.rotation.sin());
+                let length = pvec_numeric::detmath::hypot(along.0, along.1);
+                let (dx, dy) = (along.0 / length, along.1 / length);
+                let stretch = |x: f64, y: f64| {
+                    pvec_numeric::detmath::hypot(m00 * x + m01 * y, m10 * x + m11 * y)
+                };
+                let height = v.height / stretch(-dy, dx);
+                let width_factor = if v.width_factor > 0.0 {
+                    v.width_factor
+                } else {
+                    1.0
+                };
+                let (at, mut lay) = Layout::justified(
+                    point(v.insertion_point),
+                    Some(point(v.alignment_point)),
+                    v.horizontal_alignment.to_value(),
+                    v.vertical_alignment.to_value(),
+                    width_factor,
+                );
+                lay.width_factor = width_factor * v.height / (height * stretch(dx, dy));
+                return text(
+                    at,
+                    height,
+                    dy.atan2(dx),
+                    v.normal,
+                    decode_escapes(&content),
+                    lay,
+                );
+            }
+        }
         let (at, lay) = Layout::of_attdef(a);
         text(
             at,
@@ -1827,11 +1897,9 @@ impl DwgProvider for AcadrustProvider {
         let custom = match entity {
             EntityType::Unknown(_) => true,
             EntityType::Extended(x) => match x.data {
-                X::Proxy(_)
-                | X::Arch(_)
-                | X::RegisteredClass(_)
-                | X::ArcAlignedText(_)
-                | X::RemoteText(_) => true,
+                X::Proxy(_) | X::RegisteredClass(_) | X::ArcAlignedText(_) | X::RemoteText(_) => {
+                    true
+                }
                 // Another extended class draws its graphics when it has them and is silent when
                 // it has none; the frame of an OLE object and the print configuration are other
                 // paths' to draw.
@@ -1844,6 +1912,7 @@ impl DwgProvider for AcadrustProvider {
         };
         let class = match entity {
             EntityType::Extended(x) => x.class_name().to_owned(),
+            EntityType::Unknown(u) if !u.dxf_name.is_empty() => u.dxf_name.clone(),
             _ => entity.as_entity().entity_type().to_string(),
         };
         // The entity's own graphic data, or for a proxy entity the payload it keeps them in (the
@@ -2069,24 +2138,14 @@ impl DwgProvider for AcadrustProvider {
                 .iter()
                 .find(|s| s.name.eq_ignore_ascii_case(name))
         });
-        Some(TextStyleRef {
-            style_name: name.clone(),
-            font_file: entry.map(|s| s.font_file.clone()).unwrap_or_default(),
-            big_font_file: entry.map(|s| s.big_font_file.clone()).unwrap_or_default(),
-            true_type_font: entry.map(|s| s.true_type_font.clone()).unwrap_or_default(),
-        })
+        Some(style_ref(name, entry))
     }
 
     fn text_style_table(&self) -> Vec<TextStyleRef> {
         self.doc
             .text_styles
             .iter()
-            .map(|s| TextStyleRef {
-                style_name: s.name.clone(),
-                font_file: s.font_file.clone(),
-                big_font_file: s.big_font_file.clone(),
-                true_type_font: s.true_type_font.clone(),
-            })
+            .map(|s| style_ref(&s.name, Some(s)))
             .collect()
     }
 
@@ -2184,7 +2243,7 @@ impl DwgProvider for AcadrustProvider {
             }
             EntityType::MText(m) => text(
                 m.insertion_point,
-                m.height,
+                m.height * height_factor(&m.value, m.height),
                 m.rotation,
                 m.normal,
                 decode_escapes(&display_text(&m.value).text),
@@ -2489,15 +2548,7 @@ impl DwgProvider for AcadrustProvider {
                     .iter()
                     .find(|s| s.name.eq_ignore_ascii_case(name))
             });
-            out.insert(
-                key,
-                TextStyleRef {
-                    style_name: name.clone(),
-                    font_file: entry.map(|s| s.font_file.clone()).unwrap_or_default(),
-                    big_font_file: entry.map(|s| s.big_font_file.clone()).unwrap_or_default(),
-                    true_type_font: entry.map(|s| s.true_type_font.clone()).unwrap_or_default(),
-                },
-            );
+            out.insert(key, style_ref(name, entry));
         }
         Ok(out)
     }
@@ -2798,6 +2849,18 @@ fn table_block_name(doc: &acr::CadDocument, t: &acr::entities::Table) -> String 
     t.block_record_handle
         .and_then(|h| doc.block_records.iter().find(|r| r.handle == h))
         .map_or_else(|| t.block_name.clone(), |r| r.name.clone())
+}
+
+fn style_ref(name: &str, entry: Option<&acr::tables::TextStyle>) -> TextStyleRef {
+    let true_type_flags = entry.map_or(0, |s| s.true_type_font_flags);
+    TextStyleRef {
+        style_name: name.to_owned(),
+        font_file: entry.map(|s| s.font_file.clone()).unwrap_or_default(),
+        big_font_file: entry.map(|s| s.big_font_file.clone()).unwrap_or_default(),
+        true_type_font: entry.map(|s| s.true_type_font.clone()).unwrap_or_default(),
+        bold: true_type_flags & 0x0200_0000 != 0,
+        italic: true_type_flags & 0x0100_0000 != 0,
+    }
 }
 
 fn item_handle(h: acr::Handle) -> Option<ItemHandle> {

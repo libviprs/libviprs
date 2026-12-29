@@ -9,7 +9,7 @@ them to its recorded hash.
 ## The five pins
 
 **1. PVec: the version, the container version and the capability set this build writes.** This build links
-`pvec-facade` 0.2.0 from crates.io (published from libviprs/pvec `6a292ee1`, #1835) and writes container version 1.0. The capabilities it
+`pvec-facade` 0.2.1 from crates.io (published from libviprs/pvec `59928238`, #552) and writes container version 1.0. The capabilities it
 can write are the ones the mapping table (`pvec::mapping::NORMALIZED_TO_PVEC`) gives its ten kinds, ids 5 to 12 of
 PVec's registry. What a build does with other container versions is `docs/pvec-version-compatibility.md`.
 
@@ -41,7 +41,7 @@ the pin with the policy PVec exports, so a change of PVec's policy is a red test
 `tests/common/pvec_gold.rs`.
 
 **5. The provider compatibility range.** The default provider is `acadrust`, at version
-`0.1.0` (`libviprs-acadrust` from crates.io), and it takes DWG versions AC1014 to AC1032. A drawing below AC1014 is
+`0.7.0` (from crates.io), and it takes DWG versions AC1014 to AC1032. A drawing below AC1014 is
 refused at conversion start. `docs/pvec-version-compatibility.md` has the table.
 
 ## The baselines it was frozen against

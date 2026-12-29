@@ -15,6 +15,14 @@ group, and the raster-interpretation group, is the `### Breaking` section of
 the `Unreleased` block in [CHANGELOG.md](CHANGELOG.md), which opens with a
 preamble naming the issue behind every entry.
 
+## Id maps written by 0.8.0 do not carry over (issue #1834)
+
+The scheme 1 (DWG and DXF) and scheme 2 (PDF) stable keys changed after 0.8.0, and the scheme numbers in the identity header did not, so PVec accepts an id map from 0.8.0 and then matches none of its keys: every id of the previous revision retires and every entity is allocated a new one. The conversion report's identity block says so (`retired` equals the old count, `carried` is 0). I dropped the bridge on purpose: carrying ids across needs a PVec call that matches by one key and writes another, 0.8.0's identity is opt-in and was a few hours old, and nothing persisted outside `.pvec.idmap` files depends on the old bytes. Start a new lineage from the first revision you convert with this version, and keep the id maps from now on.
+
+What changed in a key: scheme 1 carries a 16-bit generator, a cell byte per path step (a MINSERT cell adds its row and column), at most 64 steps (the tail folds into a digest) and a digest for the class and layer of a handle-less entity. Scheme 2 hashes the paint parameters, the clip chain (with the form's bounding box), the optional content group name and a part number besides the curve.
+
+Source breaks: `InstanceStep` has a new public field `cell`, `PdfPathEntity` has `oc_groups`, `ConversionReport` has `identity`, `entity_key` takes a `u16` generator and `pdf_entity_key` takes `paint`, `part` and `twin` where it took `duplicate`. Add `cell: None`, `oc_groups: Vec::new()` and `identity: None` to struct literals.
+
 ## `FsSink`
 
 The third format argument is gone. Set the format via the builder; default is

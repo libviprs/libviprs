@@ -104,6 +104,7 @@ pub fn world(f: &FlatEntity) -> Result<(&'static str, Curve), String> {
     let step = InstanceStep {
         block_name: "composed".to_string(),
         insert_handle: ItemHandle::new(0),
+        cell: None,
     };
     let composed = ComposedTransform::identity()
         .push_inner_coefficients(step, f.matrix())

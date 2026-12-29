@@ -100,6 +100,7 @@ pub(crate) struct KeyedInput<'a> {
     pub(crate) keys: &'a BTreeMap<EntityId, Vec<u8>>,
     pub(crate) seed: &'a [u8],
     pub(crate) previous: Option<(&'a [u8], &'a [u8])>,
+    pub(crate) embed: bool,
 }
 
 struct KeyedWrite<'a> {
@@ -107,6 +108,7 @@ struct KeyedWrite<'a> {
     keys: &'a BTreeMap<EntityId, Vec<u8>>,
     seed: &'a [u8],
     previous: Option<(&'a IdentityHeader, [u8; 32], &'a [u8])>,
+    embed: bool,
 }
 
 fn prepare<'a>(
@@ -196,6 +198,9 @@ fn prepare<'a>(
                     }),
                 )
                 .map_err(WriteError::Pvec)?;
+            if k.embed {
+                writer.identity_embed_map();
+            }
         }
         let mut refused_here = Vec::new();
         let mut next = 0u32;
@@ -236,20 +241,7 @@ fn prepare<'a>(
         {
             let live: BTreeSet<&[u8]> = kept.iter().map(|(id, _)| k.keys[id].as_slice()).collect();
             let previous = IdMap::decode(map).map_err(|_| WriteError::PreviousRevision)?;
-            let mut firsts = Vec::new();
-            for (key, _) in previous.iter() {
-                let Some(split) = key.len().checked_sub(4) else {
-                    continue;
-                };
-                if key[split..] == [0; 4] || live.contains(key) {
-                    continue;
-                }
-                let mut first = key.to_vec();
-                first[split..].copy_from_slice(&0u32.to_le_bytes());
-                if live.contains(first.as_slice()) {
-                    firsts.push((key, first));
-                }
-            }
+            let firsts = successor_links(&previous, &live);
             if !firsts.is_empty() {
                 let links: Vec<(&[u8], &[u8])> = firsts
                     .iter()
@@ -268,6 +260,64 @@ fn prepare<'a>(
         skipped,
         source_ids: kept.iter().map(|(id, _)| *id).collect(),
         refused,
+    })
+}
+
+fn successor_links<'p>(previous: &'p IdMap, live: &BTreeSet<&[u8]>) -> Vec<(&'p [u8], Vec<u8>)> {
+    let mut firsts = Vec::new();
+    for (key, _) in previous.iter() {
+        let Some(split) = key.len().checked_sub(4) else {
+            continue;
+        };
+        if key[split..] == [0; 4] || live.contains(key) {
+            continue;
+        }
+        let mut first = key.to_vec();
+        first[split..].copy_from_slice(&0u32.to_le_bytes());
+        if live.contains(first.as_slice()) {
+            firsts.push((key, first));
+        }
+    }
+    firsts
+}
+
+pub fn identity_summary(
+    previous: Option<&[u8]>,
+    map: &[u8],
+    weak: u64,
+    with_successors: bool,
+) -> Result<super::report::IdentitySummary, WriteError> {
+    let current = IdMap::decode(map).map_err(|_| WriteError::PreviousRevision)?;
+    let before = previous
+        .map(IdMap::decode)
+        .transpose()
+        .map_err(|_| WriteError::PreviousRevision)?;
+    let live: BTreeSet<&[u8]> = current.iter().map(|(key, _)| key).collect();
+    let (mut carried, mut changed) = (0u64, 0u64);
+    for (key, record) in current.iter() {
+        if before.as_ref().is_some_and(|b| b.get(key).is_some()) {
+            carried += 1;
+            changed += u64::from(record.changed_at == current.ordinal);
+        }
+    }
+    let (retired, successors) = before.as_ref().map_or((0, 0), |b| {
+        let gone = b.iter().filter(|(key, _)| !live.contains(key)).count() as u64;
+        let links = if with_successors {
+            successor_links(b, &live).len() as u64
+        } else {
+            0
+        };
+        (gone, links)
+    });
+    Ok(super::report::IdentitySummary {
+        lineage: current.lineage.iter().map(|b| format!("{b:02x}")).collect(),
+        ordinal: current.ordinal,
+        carried,
+        changed,
+        retired,
+        allocated: current.len() as u64 - carried,
+        weak,
+        successors,
     })
 }
 
@@ -313,6 +363,7 @@ pub fn write_geometry_keyed<'a>(
             keys,
             seed,
             previous,
+            embed: false,
         },
         None,
         cancel,
@@ -352,6 +403,7 @@ pub(crate) fn open_geometry_keyed<'a>(
         keys: input.keys,
         seed: input.seed,
         previous: parent.as_ref().map(|(h, d, m)| (h, *d, *m)),
+        embed: input.embed,
     };
     prepare(config, items, area, spill, Some(&keyed), cancel, on_chunk)
 }

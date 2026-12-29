@@ -3,9 +3,9 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+use libviprs::pmtiles::TileType;
 use libviprs::pmtiles::tileid_to_zxy;
 use libviprs::pmtiles::writer::{Writer, WriterOptions};
-use libviprs::pmtiles::TileType;
 use sha2::{Digest, Sha256};
 
 const REPS: usize = 7;

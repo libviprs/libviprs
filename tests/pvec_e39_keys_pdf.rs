@@ -5,8 +5,6 @@ mod fixture;
 
 use fixture::*;
 use libviprs::cad::CadSource;
-use libviprs::pvec::identity::pdf_entity_key;
-use libviprs::pvec::publish::open_published;
 use libviprs::pvec_convert::PdfConversion;
 use lopdf::Object;
 use pvec_container::identity::IdMap;
@@ -30,12 +28,14 @@ fn compile(content: &str, renumbered: bool, previous: Option<&Revision>, tag: &s
         .identity(previous.map(|p| (p.bytes.clone(), p.map.clone())))
         .convert()
         .unwrap_or_else(|e| panic!("a PDF is refused: {e}"));
-    let keys = open_published(&done.artifact)
-        .unwrap()
-        .entities()
+    let id_map = done
+        .id_map
+        .as_deref()
+        .expect("an identity conversion returns its id map");
+    let keys = IdMap::decode(id_map)
         .unwrap()
         .iter()
-        .map(|(_, curve)| pdf_entity_key(1, curve, 0).bytes)
+        .map(|(key, _)| key.to_vec())
         .collect();
     let bytes = std::fs::read(&done.artifact).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
@@ -132,5 +132,35 @@ fn issue_1842_shifting_every_coordinate_retires_every_id() {
 fn issue_1842_scheme_two_key_bytes_are_pinned() {
     let a = compile("10 10 m 100 10 l S", false, None, "pin");
     let hex: String = a.keys[0].iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!(hex, "0201000000bab559bad684dd2c08ca94be4da8330e00000000");
+    assert_eq!(
+        hex,
+        "02010000006fec5dd318a30a57e05c3b6768dfae550000000000000000"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1834_a_path_painted_in_another_colour_is_a_new_entity() {
+    let a = compile("1 0 0 RG 10 10 m 100 10 l S", false, None, "colour-a");
+    let b = compile("0 0 1 RG 10 10 m 100 10 l S", false, Some(&a), "colour-b");
+    let top = ids(&a).into_iter().max().unwrap();
+    assert!(ids(&b).into_iter().all(|id| id > top));
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1834_a_path_stroked_wider_is_a_new_entity() {
+    let a = compile("1 w 10 10 m 100 10 l S", false, None, "width-a");
+    let b = compile("3 w 10 10 m 100 10 l S", false, Some(&a), "width-b");
+    let top = ids(&a).into_iter().max().unwrap();
+    assert!(ids(&b).into_iter().all(|id| id > top));
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1834_the_same_path_stroked_and_filled_keeps_a_different_key_from_the_stroke_alone() {
+    let a = compile("10 10 m 100 10 l 100 50 l h S", false, None, "paint-a");
+    let b = compile("10 10 m 100 10 l 100 50 l h f", false, Some(&a), "paint-b");
+    let top = ids(&a).into_iter().max().unwrap();
+    assert!(ids(&b).into_iter().all(|id| id > top));
 }

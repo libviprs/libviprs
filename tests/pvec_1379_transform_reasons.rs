@@ -19,6 +19,7 @@ fn step() -> InstanceStep {
     InstanceStep {
         block_name: "B".to_string(),
         insert_handle: ItemHandle::new(7),
+        cell: None,
     }
 }
 

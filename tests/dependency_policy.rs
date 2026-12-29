@@ -335,11 +335,6 @@ const CELLS: &[Cell] = &[
         runtime_loaders: LIBLOADING,
         vendored_native: BLAKE3,
     },
-    // The acadrust DWG provider (N4.1, #1072). A pure-Rust reader: no `links`, no
-    // build script of its own beyond what the host cell already has, no runtime
-    // loader. It is a git dependency pinned by revision, so the only thing this cell
-    // adds to the graph is crates, and the claim the feature's Cargo.toml comment
-    // makes is that none of them is native.
     Cell {
         label: "host / dwg-acadrust",
         target: HOST,
@@ -973,11 +968,11 @@ fn the_external_library_features_stay_opt_in() {
 
         let no_defaults = cell.features.contains(&"--no-default-features");
         assert_eq!(
-            contains(graph, "libviprs-acadrust"),
+            contains(graph, "acadrust"),
             !no_defaults,
             "{} must reach acadrust through the default `dwg-acadrust` feature, and only \
-             there. It is pure Rust and ships no native code, and it comes from crates.io \
-             as libviprs-acadrust (CONTRIBUTING.md).",
+             there. It is pure Rust, ships no native code, and comes from crates.io \
+             at an exact version (CONTRIBUTING.md).",
             cell.label
         );
 
