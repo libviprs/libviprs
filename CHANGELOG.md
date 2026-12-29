@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-29
+
 ### Breaking
 
 - **Stable keys change, and 0.8.0 id maps do not carry over** (issue #1834). Scheme 1 and scheme 2 key bytes differ from 0.8.0 and the scheme numbers stayed 1 and 2, so a map written by 0.8.0 is accepted and none of its keys match: every id retires. The bridge was dropped on purpose (identity is opt-in and it needs a PVec call that is not there). See "Id maps written by 0.8.0 do not carry over" in MIGRATION.md.
@@ -31,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The published crate is an allowlist** (issue #1963). `include` names `src/`, `fonts/`, the manifest, `LICENSE`, `README.md` and `CHANGELOG.md`, so tests, fixtures, oracle captures, the fuzz corpus, docs and tooling stay in the repository, and a new directory no longer ships by default. The `[[test]]` and `[[example]]` targets stay in the manifest for the repository; `cargo package` drops them from the published one. `tests/package_allowlist_1963.rs` holds the list and a 12 MiB ceiling on the packaged files.
 - **acadrust is the crates.io release `=0.7.0`** (issue #1956), in place of the libviprs/acadrust fork by git at `4b2fea6a` (issue #1954) and of `libviprs-acadrust` `=0.1.0` before that. 0.7.0 has the public `shx` module and the proxy graphic commands the fork was carrying, so the git dependency is gone from `[dependencies]`. It needed three small source changes: the toolset entity classes are behind features that are off, `ShxFont::info` is a method, and a glyph name is bytes. Gate 0 was not rerun on 0.7.0.
 - **`PvecLayoutSet::keep_rows(false)` also drops a finished sheet's per entity diagnostics** (issue #1973). It emptied `report.entities` but left every `report.diagnostics` entry of every written sheet in the output until the whole read ended. On a synthetic drawing of 30,000 entities a sheet (half of them unmapped) the peak over 8 sheets was 64.2 MB against 35.5 MB over 2, and 38.3 MB was still held when the set finished. It is now 30.7 MB either way and 34 KB held. Counts, the sheet summary and the report file are unchanged, and the diagnostics that are about the run and not an entity (an xref nothing attaches) stay. `keep_rows(true)` changes nothing. Tests in `tests/pvec_1704_layout_set_rows.rs` and `tests/pvec_1973_layout_set_memory.rs`.
+- **The PVec crates are crates.io `=0.2.1`**, the newest release of every one of them. `pvec-scene` stays a git dev-dependency at the v0.2.1 commit, which cargo drops from the published crate. `acadsharp-rs` is a git dependency only in `[workspace.dependencies]`, for the unpublished `libviprs-dwg-acadsharp` crate, so `[dependencies]` has no git source left.
+
+### Fixed
+
+- **An attribute under an INSERT is drawn from its own ATTRIB** (issue #1969, PR #1970). Only the value used to come from the ATTRIB, while the height, position, width factor and justification came from the ATTDEF in the block, so an attribute that was resized or moved after the insert went out at the block's size and place. That is how the headings of a revisions table came out several times too big and ran over each other while the PDF of the same sheet was right. `inserted_attribute` now takes the ATTRIB's height, point, turn and width factor, maps them back into block space with the inverse of the insert's transform, and lays them out from there. It still falls back to the ATTDEF for constant attributes, array inserts, inserts or attributes that are not on the Z axis, a non-positive height and mirrored inserts. Plain TEXT, a style with height 0 and text in a scaled block already converted right and are unchanged. Tests in `tests/pvec_2388_text_size.rs`.
+- **An MTEXT is drawn at the height its `\H` codes give** (issue #1969, PR #1972). `display_text` threw the codes away, so `\H0.5x;No.`, `\H2.5;No.` and `{\H0.5x;No.}` came out at the entity's own height. `cad::text::height_factor` reads the codes the way `display_text` scans them: a group closes at its brace, a relative code multiplies the current height and an absolute one is divided by the entity's. A line with two sizes still gets one record, so it takes the size most of its visible characters have. A table cell goes through the same path, since its text comes from the `*T` block's MTEXTs. Multi-leader text has the same gap and is not touched here, and an MTEXT still does not take its style's width factor. Tests in `tests/pvec_2388_second_cause.rs` and `tests/pvec_2388_exact_heading.rs`.
 
 ## [0.8.0] - 2026-12-19
 
@@ -9200,6 +9208,7 @@ common 0.2.0 call sites.
 
 Phase-3 hardening: manifest v1, sinks, resume, retry, dedupe, tracing.
 
+[0.9.0]: https://github.com/libviprs/libviprs/releases/tag/v0.9.0
 [0.8.0]: https://github.com/libviprs/libviprs/releases/tag/v0.8.0
 [0.7.0]: https://github.com/libviprs/libviprs/releases/tag/v0.7.0
 [0.6.1]: https://github.com/libviprs/libviprs/releases/tag/v0.6.1
