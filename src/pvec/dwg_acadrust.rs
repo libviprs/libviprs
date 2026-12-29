@@ -62,7 +62,9 @@ use acadrust as acr;
 use acr::objects::ObjectType;
 use acr::{DwgReader, DxfReader, EntityType};
 
-use crate::cad::{CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text};
+use crate::cad::{
+    CadSource, Fill, ItemHandle, decode_escapes, display_text, gdt_text, height_factor,
+};
 use crate::pvec::provider::{
     Annotation, ArrayGrid, AttachmentKind, Availability, BlockRef, ComplexLinetype, DwgProvider,
     EntityCursor, EntityFacts, EntityHyperlink, EntityScope, EntityStyle, Facet, FacetSource,
@@ -738,9 +740,6 @@ impl AcadrustProvider {
         }
     }
 
-    /// The text height and the gap round it of a TOLERANCE. A DWG from R2000 on does not store them
-    /// with the entity (the reader leaves its defaults), so its dimension style gives them,
-    /// `DIMTXT` and `DIMGAP` times `DIMSCALE`; with no such style the entity's own stand.
     fn tolerance_size(&self, t: &acr::entities::Tolerance) -> (f64, f64) {
         let own = (
             if t.text_height > 0.0 {
@@ -2244,7 +2243,7 @@ impl DwgProvider for AcadrustProvider {
             }
             EntityType::MText(m) => text(
                 m.insertion_point,
-                m.height,
+                m.height * height_factor(&m.value, m.height),
                 m.rotation,
                 m.normal,
                 decode_escapes(&display_text(&m.value).text),

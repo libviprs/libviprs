@@ -7,8 +7,6 @@
 //! * The same holds for the public items of the provider module (`mod.rs`) and of
 //!   the acadrust provider, whose own `use` of the reader is the one place a
 //!   foreign crate is allowed, and only below the signatures.
-//! * The acadrust dependency is a crates.io dependency pinned to an exact version, behind
-//!   the `dwg-acadrust` feature.
 //!
 //! Nothing here needs a CAD crate, a feature, or a network.
 
