@@ -66,6 +66,7 @@ fn entity(u: &mut Unstructured<'_>, sequence: u64) -> AResult<PdfPathEntity> {
         fill_colour: u.arbitrary()?,
         fill_pattern: None,
         pattern_unread: false,
+        oc_groups: Vec::new(),
         stroke_colour: u.arbitrary()?,
         fill_alpha: u.arbitrary()?,
         stroke_alpha: u.arbitrary()?,

@@ -7,7 +7,9 @@ fn issue_1949_the_crate_version_is_the_newest_changelog_release() {
         .find_map(|line| {
             let rest = line.strip_prefix("## [")?;
             let (version, _) = rest.split_once(']')?;
-            version.starts_with(|c: char| c.is_ascii_digit()).then_some(version)
+            version
+                .starts_with(|c: char| c.is_ascii_digit())
+                .then_some(version)
         })
         .expect("CHANGELOG.md must have a released `## [x.y.z]` heading");
     assert_eq!(env!("CARGO_PKG_VERSION"), newest);

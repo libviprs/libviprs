@@ -57,7 +57,10 @@ fn issue_1954_acadrust_is_the_fork_by_git_at_an_exact_rev() {
     );
     assert!(t.get("branch").is_none(), "acadrust has a branch: {d}");
     assert!(t.get("tag").is_none(), "acadrust has a tag: {d}");
-    assert!(t.get("version").is_none(), "acadrust still has a version: {d}");
+    assert!(
+        t.get("version").is_none(),
+        "acadrust still has a version: {d}"
+    );
     assert!(
         t.get("package").is_none(),
         "the fork's package is already named acadrust, so no alias is needed: {d}"

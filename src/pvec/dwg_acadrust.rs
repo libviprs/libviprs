@@ -1435,19 +1435,78 @@ impl DwgProvider for AcadrustProvider {
         // A constant definition carries its own value into every INSERT. Any other shows what the
         // INSERT's ATTRIB with that tag holds, and nothing when there is none: the tag is the
         // block editor's placeholder, not something AutoCAD draws in a drawing.
-        let content = if a.flags.constant {
-            (!a.flags.invisible).then(|| a.default_value.clone())?
+        let (content, own) = if a.flags.constant {
+            ((!a.flags.invisible).then(|| a.default_value.clone())?, None)
         } else {
             let EntityType::Insert(i) = self.doc.get_entity(acr::Handle::new(insert.get()))? else {
                 return None;
             };
-            i.attributes
+            let v = i
+                .attributes
                 .iter()
                 .find(|v| v.tag.eq_ignore_ascii_case(&a.tag))
-                .filter(|v| v.is_visible())?
-                .value
-                .clone()
+                .filter(|v| v.is_visible())?;
+            (v.value.clone(), Some((i, v)))
         };
+        let on_z = |n: acr::Vector3| n.x == 0.0 && n.y == 0.0 && n.z == 1.0;
+        let placed = own.filter(|(i, v)| {
+            !i.is_array()
+                && on_z(i.normal)
+                && on_z(v.normal)
+                && v.height > 0.0
+                && v.height.is_finite()
+        });
+        if let Some((i, v)) = placed {
+            let base = self
+                .doc
+                .block_records
+                .get(&i.block_name)
+                .map_or([0.0; 2], |r| [r.base_point.x, r.base_point.y]);
+            let (sin, cos) = i.rotation.sin_cos();
+            let (sx, sy) = (i.x_scale(), i.y_scale());
+            let (m00, m01, m10, m11) = (cos * sx, -sin * sy, sin * sx, cos * sy);
+            let det = m00 * m11 - m01 * m10;
+            if det > 0.0 && det.is_finite() {
+                let (tx, ty) = (
+                    i.insert_point.x - (m00 * base[0] + m01 * base[1]),
+                    i.insert_point.y - (m10 * base[0] + m11 * base[1]),
+                );
+                let linear =
+                    |x: f64, y: f64| ((m11 * x - m01 * y) / det, (-m10 * x + m00 * y) / det);
+                let point = |p: acr::Vector3| {
+                    let (x, y) = linear(p.x - tx, p.y - ty);
+                    acr::Vector3::new(x, y, 0.0)
+                };
+                let along = linear(v.rotation.cos(), v.rotation.sin());
+                let length = pvec_numeric::detmath::hypot(along.0, along.1);
+                let (dx, dy) = (along.0 / length, along.1 / length);
+                let stretch = |x: f64, y: f64| {
+                    pvec_numeric::detmath::hypot(m00 * x + m01 * y, m10 * x + m11 * y)
+                };
+                let height = v.height / stretch(-dy, dx);
+                let width_factor = if v.width_factor > 0.0 {
+                    v.width_factor
+                } else {
+                    1.0
+                };
+                let (at, mut lay) = Layout::justified(
+                    point(v.insertion_point),
+                    Some(point(v.alignment_point)),
+                    v.horizontal_alignment.to_value(),
+                    v.vertical_alignment.to_value(),
+                    width_factor,
+                );
+                lay.width_factor = width_factor * v.height / (height * stretch(dx, dy));
+                return text(
+                    at,
+                    height,
+                    dy.atan2(dx),
+                    v.normal,
+                    decode_escapes(&content),
+                    lay,
+                );
+            }
+        }
         let (at, lay) = Layout::of_attdef(a);
         text(
             at,

@@ -62,8 +62,9 @@ fn convert(content: &str) -> Written {
             .map(|s| FillPaintStream::decode(&s.payload).unwrap()),
     };
     let hatches = written.hatch.as_ref().map_or(0, |h| h.records.len() as u32);
-    let texts = find(TextStream::CAPABILITY)
-        .map_or(0, |s| TextStream::decode(&s.payload).unwrap().records.len() as u32);
+    let texts = find(TextStream::CAPABILITY).map_or(0, |s| {
+        TextStream::decode(&s.payload).unwrap().records.len() as u32
+    });
     let rasters = written
         .order
         .items()
