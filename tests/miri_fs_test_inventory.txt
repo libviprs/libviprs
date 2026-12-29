@@ -1870,6 +1870,9 @@ annotated   fs-detected  tests/pvec_1706_repeated_vertex.rs::issue_1706_a_2d_pol
 annotated   fs-detected  tests/pvec_1706_repeated_vertex.rs::issue_1706_a_polyline_that_is_one_point_repeated_draws_nothing_and_does_not_fail
 annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1704_a_set_keeps_its_rows_by_default
 annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1704_a_set_that_drops_rows_keeps_them_in_the_report_file_only
+annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1973_a_set_that_drops_rows_drops_the_per_entity_diagnostics_too
+annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1973_a_set_that_keeps_rows_keeps_the_diagnostics
+annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1973_dropping_diagnostics_changes_no_count_summary_or_report_file
 annotated   fs-detected  tests/pvec_1704_plot_memory.rs::issue_1704_the_peak_does_not_move_when_the_sheet_count_grows_fivefold
 annotated   fs-detected  tests/pvec_1704_plot_stream.rs::issue_1704_a_cancel_part_way_leaves_no_file_and_an_existing_output_alone
 annotated   fs-detected  tests/pvec_1704_plot_stream.rs::issue_1704_a_deadline_part_way_leaves_no_file
@@ -2280,6 +2283,7 @@ annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::bidi_and_replacement_
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::control_characters_are_dropped_from_a_family_name
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::the_face_table_stops_at_4096_styles_and_the_next_text_gets_no_face
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::width_factors_at_and_around_the_narrow_and_width_limits
+annotated   fs-detected  tests/pvec_1973_layout_set_memory.rs::issue_1973_the_peak_does_not_grow_with_the_sheets_finished
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_centred_attrib_is_centred_on_its_own_point
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_text_in_a_scaled_block_is_drawn_at_the_scaled_height
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_attrib_that_follows_its_attdef_is_drawn_as_before
