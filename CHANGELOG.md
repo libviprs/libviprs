@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The published crate is an allowlist** (issue #1963). `include` names `src/`, `fonts/`, the manifest, `LICENSE`, `README.md` and `CHANGELOG.md`, so tests, fixtures, oracle captures, the fuzz corpus, docs and tooling stay in the repository, and a new directory no longer ships by default. The `[[test]]` and `[[example]]` targets stay in the manifest for the repository; `cargo package` drops them from the published one. `tests/package_allowlist_1963.rs` holds the list and a 12 MiB ceiling on the packaged files.
-- **acadrust is the libviprs/acadrust fork by git at `4b2fea6a`** (issue #1954), package `acadrust` 0.6.9, in place of `libviprs-acadrust` `=0.1.0` from crates.io. A git dependency cannot be published, so the next release needs the fork published or the dependency switched back. The provider suites and the pinned bytes in the tests pass unchanged against the fork, but Gate 0 was not rerun at that rev.
+- **acadrust is the crates.io release `=0.7.0`** (issue #1956), in place of the libviprs/acadrust fork by git at `4b2fea6a` (issue #1954) and of `libviprs-acadrust` `=0.1.0` before that. 0.7.0 has the public `shx` module and the proxy graphic commands the fork was carrying, so the git dependency is gone from `[dependencies]`. It needed three small source changes: the toolset entity classes are behind features that are off, `ShxFont::info` is a method, and a glyph name is bytes. Gate 0 was not rerun on 0.7.0.
 
 ## [0.8.0] - 2026-12-19
 

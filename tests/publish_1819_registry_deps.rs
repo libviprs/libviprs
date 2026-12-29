@@ -38,32 +38,24 @@ fn issue_1819_every_pvec_crate_libviprs_builds_against_comes_from_crates_io() {
 }
 
 #[test]
-fn issue_1954_acadrust_is_the_fork_by_git_at_an_exact_rev() {
+fn issue_1956_acadrust_is_the_crates_io_release_at_an_exact_version() {
     let m = manifest();
     let d = &m["workspace"]["dependencies"]["acadrust"];
-    let t = d.as_table().unwrap_or_else(|| panic!("acadrust: {d}"));
+    let version = match d {
+        Value::String(v) => v.as_str(),
+        Value::Table(t) => {
+            for key in ["git", "rev", "branch", "tag", "path", "registry", "package"] {
+                assert!(t.get(key).is_none(), "acadrust carries {key}: {d}");
+            }
+            t.get("version")
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| panic!("acadrust has no version: {d}"))
+        }
+        other => panic!("acadrust: {other}"),
+    };
     assert_eq!(
-        t.get("git").and_then(Value::as_str),
-        Some("https://github.com/libviprs/acadrust"),
-        "acadrust is not taken from the libviprs fork: {d}"
-    );
-    let rev = t
-        .get("rev")
-        .and_then(Value::as_str)
-        .unwrap_or_else(|| panic!("acadrust has no rev: {d}"));
-    assert!(
-        rev.len() == 40 && rev.chars().all(|c| c.is_ascii_hexdigit()),
-        "acadrust rev is not a full commit sha: {rev}"
-    );
-    assert!(t.get("branch").is_none(), "acadrust has a branch: {d}");
-    assert!(t.get("tag").is_none(), "acadrust has a tag: {d}");
-    assert!(
-        t.get("version").is_none(),
-        "acadrust still has a version: {d}"
-    );
-    assert!(
-        t.get("package").is_none(),
-        "the fork's package is already named acadrust, so no alias is needed: {d}"
+        version, "=0.7.0",
+        "acadrust is not pinned to the published 0.7.0: {d}"
     );
 }
 

@@ -42,16 +42,6 @@ fn pin() -> Value {
     serde_json::from_str(&read(PIN)).unwrap_or_else(|e| panic!("{PIN} is not JSON: {e}"))
 }
 
-fn cargo_rev(dep: &str) -> String {
-    read("Cargo.toml")
-        .lines()
-        .find(|l| l.starts_with(&format!("{dep} = {{")))
-        .and_then(|l| l.split("rev = \"").nth(1))
-        .and_then(|r| r.split('"').next())
-        .map(str::to_string)
-        .unwrap_or_else(|| panic!("no pinned rev for {dep} in Cargo.toml"))
-}
-
 fn cargo_version(dep: &str) -> String {
     read("Cargo.toml")
         .lines()
@@ -178,11 +168,14 @@ fn pin_problems(pin: &Value) -> Vec<String> {
         ));
     }
     let p = &pin["providers"]["acadrust"];
-    if p["git_rev"].as_str() != Some(&cargo_rev("acadrust")) {
+    if p["crate_version"].as_str() != Some(&cargo_version("acadrust")) {
         out.push(format!(
-            "the pinned acadrust rev {} is not the one Cargo.toml links",
-            p["git_rev"]
+            "the pinned acadrust version {} is not the one Cargo.toml links",
+            p["crate_version"]
         ));
+    }
+    if p.get("git_rev").is_some() {
+        out.push("the pin still names a git rev for acadrust".to_string());
     }
     let code: Vec<String> = SUPPORTED_DWG_VERSIONS
         .iter()

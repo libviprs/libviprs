@@ -742,13 +742,25 @@ impl AcadrustProvider {
     /// with the entity (the reader leaves its defaults), so its dimension style gives them,
     /// `DIMTXT` and `DIMGAP` times `DIMSCALE`; with no such style the entity's own stand.
     fn tolerance_size(&self, t: &acr::entities::Tolerance) -> (f64, f64) {
-        self.doc.dim_styles.get(&t.dimension_style_name).map_or(
-            (t.text_height, t.dimension_gap),
-            |s| {
+        let own = (
+            if t.text_height > 0.0 {
+                t.text_height
+            } else {
+                0.18
+            },
+            if t.dimension_gap > 0.0 {
+                t.dimension_gap
+            } else {
+                0.09
+            },
+        );
+        self.doc
+            .dim_styles
+            .get(&t.dimension_style_name)
+            .map_or(own, |s| {
                 let k = if s.dimscale > 0.0 { s.dimscale } else { 1.0 };
                 (s.dimtxt * k, s.dimgap.abs() * k)
-            },
-        )
+            })
     }
 
     /// What the HATCH, LEADER, MULTILEADER or TOLERANCE with this handle draws, or [`None`] for
@@ -1886,11 +1898,9 @@ impl DwgProvider for AcadrustProvider {
         let custom = match entity {
             EntityType::Unknown(_) => true,
             EntityType::Extended(x) => match x.data {
-                X::Proxy(_)
-                | X::Arch(_)
-                | X::RegisteredClass(_)
-                | X::ArcAlignedText(_)
-                | X::RemoteText(_) => true,
+                X::Proxy(_) | X::RegisteredClass(_) | X::ArcAlignedText(_) | X::RemoteText(_) => {
+                    true
+                }
                 // Another extended class draws its graphics when it has them and is silent when
                 // it has none; the frame of an OLE object and the print configuration are other
                 // paths' to draw.
@@ -1903,6 +1913,7 @@ impl DwgProvider for AcadrustProvider {
         };
         let class = match entity {
             EntityType::Extended(x) => x.class_name().to_owned(),
+            EntityType::Unknown(u) if !u.dxf_name.is_empty() => u.dxf_name.clone(),
             _ => entity.as_entity().entity_type().to_string(),
         };
         // The entity's own graphic data, or for a proxy entity the payload it keeps them in (the
