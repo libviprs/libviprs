@@ -23,7 +23,10 @@ fn people_block(names: &[&str]) -> Vec<u8> {
     record.handle = doc.allocate_handle();
     let owner = record.handle;
     doc.block_records.add(record).unwrap();
-    for (row, tag) in ["NAME", "PHONE", "NAME", "PHONE", "NAME"].iter().enumerate() {
+    for (row, tag) in ["NAME", "PHONE", "NAME", "PHONE", "NAME"]
+        .iter()
+        .enumerate()
+    {
         let mut d = AttributeDefinition::new((*tag).into(), String::new(), String::new());
         d.height = 1.0;
         d.insertion_point = Vector3::new(0.0, 10.0 * row as f64, 0.0);
@@ -34,7 +37,10 @@ fn people_block(names: &[&str]) -> Vec<u8> {
     let mut insert = Insert::new("PEOPLE", Vector3::new(100.0, 0.0, 0.0));
     let phones = ["111", "222"];
     let (mut n, mut p) = (0, 0);
-    for (row, tag) in ["NAME", "PHONE", "NAME", "PHONE", "NAME"].iter().enumerate() {
+    for (row, tag) in ["NAME", "PHONE", "NAME", "PHONE", "NAME"]
+        .iter()
+        .enumerate()
+    {
         let value = if *tag == "NAME" {
             n += 1;
             names[n - 1]
