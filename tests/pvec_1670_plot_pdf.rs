@@ -640,14 +640,13 @@ fn issue_1692_a_ctb_lineweight_is_one_more_than_the_index_of_the_list() {
 
 // ---- a fill's transparency --------------------------------------------------------------
 
-#[test]
-#[cfg_attr(miri, ignore)]
-fn issue_1670_a_transparent_fill_is_thinned_toward_the_paper() {
-    // A red SOLID that is 60 percent transparent is drawn at 40 percent red on white: (255, 153, 153).
-    let dir = scratch("alpha");
+fn red_solid_page(tag: &str, transparency: Transparency) -> (Vec<Operation>, lopdf::Dictionary) {
+    let dir = scratch(tag);
     let mut doc = CadDocument::new();
     doc.add_layout("A3").unwrap();
     set_plot(&mut doc, &Sheet("A3", 420.0, 297.0, 0));
+    doc.add_entity_to_layout(line(290.0, 65.0, 340.0, 65.0, 5, "Continuous"), "A3")
+        .unwrap();
     let mut solid = Solid::new(
         Vector3::new(300.0, 50.0, 0.0),
         Vector3::new(330.0, 50.0, 0.0),
@@ -655,7 +654,7 @@ fn issue_1670_a_transparent_fill_is_thinned_toward_the_paper() {
         Vector3::new(330.0, 80.0, 0.0),
     );
     solid.common.color = Color::Index(1);
-    solid.common.transparency = Transparency::Explicit(153);
+    solid.common.transparency = transparency;
     doc.add_entity_to_layout(EntityType::Solid(solid), "A3")
         .unwrap();
     let bytes = DwgWriter::write_to_vec(&doc).unwrap();
@@ -668,15 +667,131 @@ fn issue_1670_a_transparent_fill_is_thinned_toward_the_paper() {
         .fills(true)
         .convert_with::<AcadrustProvider>()
         .unwrap();
-    let o = ops(&dest, 1);
+    let pdf = Document::load(&dest).unwrap();
+    let page = pdf.get_pages()[&1];
+    let resources = pdf
+        .get_dictionary(page)
+        .unwrap()
+        .get(b"Resources")
+        .unwrap()
+        .as_dict()
+        .unwrap()
+        .clone();
+    (ops(&dest, 1), resources)
+}
+
+fn fill_colour_and_opacity(o: &[Operation], resources: &lopdf::Dictionary) -> ([u8; 3], f64) {
     let at = o.iter().position(|o| o.operator == "f*").expect("a fill");
     let rg = o[..at].iter().rev().find(|o| o.operator == "rg").unwrap();
-    let c: Vec<u8> = rg
-        .operands
+    let mut c = [0u8; 3];
+    for (c, v) in c.iter_mut().zip(&rg.operands) {
+        *c = (real(v) * 255.0).round() as u8;
+    }
+    let opacity = o[..at]
         .iter()
-        .map(|v| (real(v) * 255.0).round() as u8)
-        .collect();
-    assert_eq!(c, [255, 153, 153], "{rg:?}");
+        .rev()
+        .take_while(|o| o.operator != "Q")
+        .find(|o| o.operator == "gs")
+        .map_or(1.0, |gs| {
+            let name = gs.operands[0].as_name().unwrap();
+            let state = resources
+                .get(b"ExtGState")
+                .and_then(|d| d.as_dict())
+                .and_then(|d| d.get(name))
+                .and_then(|d| d.as_dict())
+                .unwrap();
+            real(state.get(b"ca").unwrap())
+        });
+    (c, opacity)
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1983_a_transparent_fill_keeps_its_colour_and_is_drawn_see_through() {
+    let (o, resources) = red_solid_page("alpha-own", Transparency::Explicit(153));
+    let (colour, opacity) = fill_colour_and_opacity(&o, &resources);
+    assert_eq!(colour, [255, 0, 0], "{o:?}");
+    assert!((opacity - 0.4).abs() < 0.01, "{opacity} in {o:?}");
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1983_crossing_lines_of_a_transparent_pattern_do_not_darken_where_they_overlap() {
+    use acadrust::entities::{
+        BoundaryEdge, BoundaryPath, Hatch, HatchPattern, HatchPatternLine, PolylineEdge,
+    };
+    use acadrust::types::Vector2;
+    let dir = scratch("alpha-pattern");
+    let mut doc = CadDocument::new();
+    doc.add_layout("A3").unwrap();
+    set_plot(&mut doc, &Sheet("A3", 420.0, 297.0, 0));
+    let mut pattern = HatchPattern::new("CROSS");
+    for angle in [0.0f64, 90.0] {
+        pattern.add_line(HatchPatternLine {
+            angle: angle.to_radians(),
+            base_point: Vector2::new(0.0, 0.0),
+            offset: Vector2::new(0.0, 2.0),
+            dash_lengths: Vec::new(),
+        });
+    }
+    let mut hatch = Hatch::with_pattern(pattern);
+    let mut outer = BoundaryPath::external();
+    outer.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+        vec![
+            Vector2::new(100.0, 100.0),
+            Vector2::new(130.0, 100.0),
+            Vector2::new(130.0, 130.0),
+            Vector2::new(100.0, 130.0),
+        ],
+        true,
+    )));
+    hatch.add_path(outer);
+    hatch.common.color = Color::Index(1);
+    hatch.common.transparency = Transparency::Explicit(153);
+    doc.add_entity_to_layout(EntityType::Hatch(Box::new(hatch)), "A3")
+        .unwrap();
+    let bytes = DwgWriter::write_to_vec(&doc).unwrap();
+    let dest = dir.join("out.pdf");
+    PdfPlot::new(CadSource::Bytes(&bytes), &dest)
+        .unit(SourceUnit::Millimeters)
+        .view_profile(ViewProfile::print_profile("A3"))
+        .layouts(["A3"])
+        .plot_style_table(PlotStyleTable::identity("own.ctb"))
+        .fills(true)
+        .convert_with::<AcadrustProvider>()
+        .unwrap();
+    let o = ops(&dest, 1);
+    let mut state = ([0u8; 3], false);
+    let mut saved = Vec::new();
+    let mut strokes = Vec::new();
+    for op in &o {
+        match op.operator.as_str() {
+            "q" => saved.push(state),
+            "Q" => state = saved.pop().unwrap_or(([0; 3], false)),
+            "gs" => state.1 = true,
+            "RG" => {
+                for (c, v) in state.0.iter_mut().zip(&op.operands) {
+                    *c = (real(v) * 255.0).round() as u8;
+                }
+            }
+            "S" => strokes.push(state),
+            _ => {}
+        }
+    }
+    assert!(strokes.len() > 20, "{} strokes", strokes.len());
+    assert!(
+        strokes.iter().all(|s| *s == ([255, 153, 153], false)),
+        "{strokes:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1983_an_opaque_fill_sets_no_graphics_state() {
+    let (o, resources) = red_solid_page("alpha-opaque", Transparency::Explicit(0));
+    let (colour, opacity) = fill_colour_and_opacity(&o, &resources);
+    assert_eq!((colour, opacity), ([255, 0, 0], 1.0), "{o:?}");
+    assert!(o.iter().all(|o| o.operator != "gs"), "{o:?}");
 }
 
 fn text_colours(tag: &str, table: Option<PlotStyleTable>) -> Vec<(String, [u8; 3])> {

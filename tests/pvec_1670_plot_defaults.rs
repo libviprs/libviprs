@@ -256,8 +256,7 @@ fn issue_1670_the_notes_name_the_built_in_default_only_when_it_was_used() {
 
 #[test]
 #[cfg_attr(miri, ignore)]
-fn issue_1670_no_table_a_transparent_fill_is_still_thinned_toward_the_paper() {
-    // A red SOLID that is 60 percent transparent is 40 percent black on white: (153, 153, 153).
+fn issue_1983_no_table_a_transparent_fill_is_black_and_see_through() {
     let dir = scratch("alpha");
     let mut doc = CadDocument::new();
     doc.add_layout("A3").unwrap();
@@ -284,5 +283,7 @@ fn issue_1670_no_table_a_transparent_fill_is_still_thinned_toward_the_paper() {
     let id = doc.get_pages()[&1];
     let ops = doc.get_and_decode_page_content(id).unwrap().operations;
     let f = fills_and_texts(&ops);
-    assert_eq!(f, [("fill", [153, 153, 153])]);
+    assert_eq!(f, [("fill", [0, 0, 0])]);
+    let at = ops.iter().position(|o| o.operator == "f*").unwrap();
+    assert!(ops[..at].iter().any(|o| o.operator == "gs"), "{ops:?}");
 }

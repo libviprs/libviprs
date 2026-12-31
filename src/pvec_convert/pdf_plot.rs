@@ -561,6 +561,7 @@ impl<'a> PdfPlot<'a> {
                         images: Vec::new(),
                         notes: Vec::new(),
                         links: Vec::new(),
+                        alphas: BTreeSet::new(),
                     }
                 } else {
                     let budget = Budget {
@@ -721,6 +722,7 @@ struct PageRef {
     notes: Vec<String>,
     /// The links the page carries, as annotations (#1750).
     links: Vec<PageLink>,
+    alphas: BTreeSet<u8>,
 }
 
 /// One `/Link` annotation of a page: its rectangle in the page's own coordinates, the address it
@@ -975,6 +977,7 @@ fn read_page(
     };
     let mut notes: Vec<String> = Vec::new();
     let mut text = false;
+    let mut alphas: BTreeSet<u8> = BTreeSet::new();
     // The font each text asks for, and the TrueType faces it needs written before the content (an
     // object cannot be written in the middle of a stream) (#1744).
     let mut chosen: std::collections::HashMap<u32, (Face, &super::TextFace)> =
@@ -1112,18 +1115,13 @@ fn read_page(
                         runs.extend(segments(&entities[*n].1, &to_pt));
                     }
                 }
-                // The hatch's own colour, not its boundary's stroke colour, thinned toward the white paper
-                // by its transparency.
                 let background = backgrounds.contains(&u32::try_from(at).unwrap_or(u32::MAX));
                 let [r, g, b, a] = rgba.to_be_bytes();
                 let [r, g, b] = if monochrome && !background { [0; 3] } else { [r, g, b] };
-                let thin =
-                    |c: u8| (255.0 - (255.0 - f64::from(c)) * f64::from(a) / 255.0).round() as u8;
-                let word = u32::from_be_bytes([thin(r), thin(g), thin(b), 255]);
+                let word = u32::from_be_bytes([r, g, b, 255]);
+                let see_through = (a < 255).then(|| format!("q\n/GA{a} gs\n"));
                 let mut solid = solid_fill;
                 if !solid_fill {
-                    // A pattern is the lines of its line families, cut to the boundary; a hatch whose
-                    // pattern is too fine to space is filled, and the plot says so.
                     let Some(families) = record
                         .boundary
                         .first()
@@ -1150,9 +1148,12 @@ fn read_page(
                         &mut stroke_budget,
                     ) {
                         Ok(strokes) => {
+                            let thin = |c: u8| {
+                                (255.0 - (255.0 - f64::from(c)) * f64::from(a) / 255.0).round() as u8
+                            };
                             content.push_str(&format!(
                                 "{edge} w\n{} RG\n[] 0 d\n1 J 1 j\n",
-                                rgb(word)
+                                rgb(u32::from_be_bytes([thin(r), thin(g), thin(b), 255]))
                             ));
                             for s in strokes {
                                 content.push_str(&format!(
@@ -1171,15 +1172,20 @@ fn read_page(
                     }
                 }
                 if solid {
+                    if let Some(gs) = &see_through {
+                        alphas.insert(a);
+                        content.push_str(gs);
+                    }
                     content.push_str(&format!("{} rg\n", rgb(word)));
                     push_path(&mut content, &runs, true);
                     content.push_str("f*\n");
-                    // A solid fill is filled and stroked: its edge, in its own colour, at the thinnest line.
-                    // A wipeout has no edge of its own: its frame is a stroke of the entity (#1743).
                     if solid_fill && !background {
                         content.push_str(&format!("{edge} w\n{} RG\n[] 0 d\n1 J 1 j\n", rgb(word)));
                         push_path(&mut content, &runs, true);
                         content.push_str("S\n");
+                    }
+                    if see_through.is_some() {
+                        content.push_str("Q\n");
                     }
                 }
                 }
@@ -1372,6 +1378,7 @@ fn read_page(
         images,
         notes,
         links: page_links,
+        alphas,
     })
 }
 
@@ -1904,6 +1911,19 @@ impl PdfOut {
                 .collect();
             format!("/XObject << {} >> ", list.join(" "))
         };
+        let states = if page.alphas.is_empty() {
+            String::new()
+        } else {
+            let list: Vec<String> = page
+                .alphas
+                .iter()
+                .map(|a| {
+                    let o = f64::from(*a) / 255.0;
+                    format!("/GA{a} << /ca {o:.4} /CA {o:.4} >>")
+                })
+                .collect();
+            format!("/ExtGState << {} >> ", list.join(" "))
+        };
         // The links are objects of their own, written before the page that lists them.
         let mut annots = String::new();
         for l in &page.links {
@@ -1934,7 +1954,7 @@ impl PdfOut {
         };
         self.object(&format!(
             "<< /Type /Page /Parent {PAGES} 0 R /MediaBox [0 0 {} {}] /Rotate {} \
-             /Resources << {font}{xobjects}>> /Contents {} 0 R{annots} >>",
+             /Resources << {font}{xobjects}{states}>> /Contents {} 0 R{annots} >>",
             w as f32, h as f32, page.rotate, page.content
         ))
     }
