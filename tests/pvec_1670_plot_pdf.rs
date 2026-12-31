@@ -679,8 +679,6 @@ fn issue_1670_a_transparent_fill_is_thinned_toward_the_paper() {
     assert_eq!(c, [255, 153, 153], "{rg:?}");
 }
 
-// ---- a text's colour ------------------------------------------------------------------------
-
 fn text_colours(tag: &str, table: Option<PlotStyleTable>) -> Vec<(String, [u8; 3])> {
     let dir = scratch(tag);
     let mut doc = CadDocument::new();
