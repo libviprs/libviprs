@@ -76,7 +76,7 @@ const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 77;
 
 const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 
-const EXPECTED_FS_TOUCHING_TESTS: usize = 2054;
+const EXPECTED_FS_TOUCHING_TESTS: usize = 2056;
 
 fn repo_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))

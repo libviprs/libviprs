@@ -1443,19 +1443,30 @@ impl DwgProvider for AcadrustProvider {
         else {
             return None;
         };
-        // A constant definition carries its own value into every INSERT. Any other shows what the
-        // INSERT's ATTRIB with that tag holds, and nothing when there is none: the tag is the
-        // block editor's placeholder, not something AutoCAD draws in a drawing.
         let (content, own) = if a.flags.constant {
             ((!a.flags.invisible).then(|| a.default_value.clone())?, None)
         } else {
             let EntityType::Insert(i) = self.doc.get_entity(acr::Handle::new(insert.get()))? else {
                 return None;
             };
+            let same_tag_before = self.doc.block_records.get(&i.block_name).map_or(0, |r| {
+                r.entity_handles
+                    .iter()
+                    .take_while(|h| h.value() != attdef.get())
+                    .filter(|h| {
+                        matches!(
+                            self.doc.get_entity(**h),
+                            Some(EntityType::AttributeDefinition(d))
+                                if d.tag.eq_ignore_ascii_case(&a.tag)
+                        )
+                    })
+                    .count()
+            });
             let v = i
                 .attributes
                 .iter()
-                .find(|v| v.tag.eq_ignore_ascii_case(&a.tag))
+                .filter(|v| v.tag.eq_ignore_ascii_case(&a.tag))
+                .nth(same_tag_before)
                 .filter(|v| v.is_visible())?;
             (v.value.clone(), Some((i, v)))
         };
