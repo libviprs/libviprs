@@ -1,10 +1,3 @@
-//! The fonts a drawing's text styles name, found in the caller's directory (#1744).
-//!
-//! One [`FontSet`] per plot: it opens the directory once, looks each style's font up with the shared
-//! lookup of #1746 (`support_files`), loads what it finds with the bounded loaders of `plot_files`
-//! and keeps each file once. What is missing is a note and the built-in face; what is there and bad
-//! is an error, so a plot stops before it writes.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -17,32 +10,19 @@ use crate::cad::plot_files::{
 use crate::cad::support_files::{Lookup, SupportDir};
 use crate::pvec::TextStyleRef;
 
-/// A text a plot sets, with the style it names and where the Helvetica-based layout put it: the
-/// fraction of the run's width from its left edge that the anchor sits at, and that width in the
-/// sheet's unit (#1744). The three vary together per text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextFace {
-    /// The style the text names.
     pub style: TextStyleRef,
-    /// 0 for a left aligned run, a half for a centred one, 1 for a right aligned one.
     pub anchor: f64,
-    /// The width the layout gave the run, in the sheet's unit.
     pub width: f64,
-    /// The width factor the text was laid out with (1.0 for none), which stretches an SHX run's
-    /// strokes and advance (#1790).
     pub width_factor: f64,
-    /// The oblique angle in radians, which slants an SHX run's strokes about the baseline (#1790).
     pub oblique: f64,
 }
 
-/// What a text is set in.
 #[derive(Debug, Clone)]
 pub(crate) enum Face {
-    /// The built-in face.
     Builtin,
-    /// An SHX font, with the big font for the characters it has no glyph for.
     Shx(Arc<ShxFont>, Option<Arc<ShxFont>>),
-    /// A TrueType face, the key it is embedded under and a name for its descriptor.
     TrueType(usize, Arc<TrueTypeFace>, String),
 }
 
@@ -74,7 +54,6 @@ impl FontSet {
         })
     }
 
-    /// The notes made so far, each once, in order. They are kept.
     pub(crate) fn notes(&self) -> &[String] {
         &self.notes
     }
@@ -85,7 +64,6 @@ impl FontSet {
         }
     }
 
-    /// Looks `stored` up and loads it (`None` and a note when it is not there).
     fn load(
         &mut self,
         stored: &str,
@@ -143,12 +121,6 @@ impl FontSet {
         Ok(self.loaded.get(&key).and_then(Option::as_ref))
     }
 
-    /// What a text in `style` is set in.
-    ///
-    /// # Errors
-    ///
-    /// `plot-file-unsafe`, `plot-file-unreadable`, `plot-file-too-large` or `plot-file-too-many` for a
-    /// font that is there and cannot be used, or one too many.
     pub(crate) fn face(&mut self, style: &TextStyleRef) -> Result<Face, PlotFileError> {
         let id = (
             style.font_file.clone(),

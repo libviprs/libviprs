@@ -467,7 +467,6 @@ impl<'a> PdfPlot<'a> {
             super::fonts::FontSet::open(self.fonts.as_deref())
                 .map_err(PvecConvertError::PlotFile)?,
         );
-        // The model walked once for the plot, and kept for the sheets that read it the same way.
         let model_cache: Arc<Mutex<Option<Arc<ModelPass>>>> = Arc::new(Mutex::new(None));
         let mut kids: Vec<u32> = Vec::new();
         let mut notes: Vec<String> = Vec::new();
