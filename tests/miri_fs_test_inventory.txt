@@ -800,6 +800,7 @@ annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1670_a_fill_behind_a
 annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1692_a_ctb_lineweight_is_one_more_than_the_index_of_the_list
 annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1983_a_transparent_fill_keeps_its_colour_and_is_drawn_see_through
 annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1983_an_opaque_fill_sets_no_graphics_state
+annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1983_crossing_lines_of_a_transparent_pattern_do_not_darken_where_they_overlap
 annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1670_a_fill_crossing_the_viewport_edge_is_cut_to_it
 annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1670_a_solid_fill_is_outlined_at_the_thinnest_line_in_its_own_colour
 annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1670_text_is_sized_so_a_capital_stands_one_text_height

@@ -1119,16 +1119,9 @@ fn read_page(
                 let [r, g, b, a] = rgba.to_be_bytes();
                 let [r, g, b] = if monochrome && !background { [0; 3] } else { [r, g, b] };
                 let word = u32::from_be_bytes([r, g, b, 255]);
-                let (see_through, opaque_again) = if a < 255 {
-                    alphas.insert(a);
-                    (format!("q\n/GA{a} gs\n"), "Q\n")
-                } else {
-                    (String::new(), "")
-                };
+                let see_through = (a < 255).then(|| format!("q\n/GA{a} gs\n"));
                 let mut solid = solid_fill;
                 if !solid_fill {
-                    // A pattern is the lines of its line families, cut to the boundary; a hatch whose
-                    // pattern is too fine to space is filled, and the plot says so.
                     let Some(families) = record
                         .boundary
                         .first()
@@ -1155,10 +1148,12 @@ fn read_page(
                         &mut stroke_budget,
                     ) {
                         Ok(strokes) => {
-                            content.push_str(&see_through);
+                            let thin = |c: u8| {
+                                (255.0 - (255.0 - f64::from(c)) * f64::from(a) / 255.0).round() as u8
+                            };
                             content.push_str(&format!(
                                 "{edge} w\n{} RG\n[] 0 d\n1 J 1 j\n",
-                                rgb(word)
+                                rgb(u32::from_be_bytes([thin(r), thin(g), thin(b), 255]))
                             ));
                             for s in strokes {
                                 content.push_str(&format!(
@@ -1166,7 +1161,6 @@ fn read_page(
                                     s[0], s[1], s[2], s[3]
                                 ));
                             }
-                            content.push_str(opaque_again);
                         }
                         Err(pdf_hatch::Refused::Stopped) => return Err(PvecConvertError::Cancelled),
                         Err(pdf_hatch::Refused::TooDense) => {
@@ -1178,7 +1172,10 @@ fn read_page(
                     }
                 }
                 if solid {
-                    content.push_str(&see_through);
+                    if let Some(gs) = &see_through {
+                        alphas.insert(a);
+                        content.push_str(gs);
+                    }
                     content.push_str(&format!("{} rg\n", rgb(word)));
                     push_path(&mut content, &runs, true);
                     content.push_str("f*\n");
@@ -1187,7 +1184,9 @@ fn read_page(
                         push_path(&mut content, &runs, true);
                         content.push_str("S\n");
                     }
-                    content.push_str(opaque_again);
+                    if see_through.is_some() {
+                        content.push_str("Q\n");
+                    }
                 }
                 }
                 Step::Stroke(n) => {
