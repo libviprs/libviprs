@@ -3251,14 +3251,13 @@ impl<'a> PvecConversion<'a> {
                         } else {
                             (None, false, false)
                         };
-                        let underlay_text = raw.provenance.class_name == "TEXT"
-                            && raw.provenance.handle.is_some_and(|h| h.get() >> 61 == 1);
-                        let leaf_paint =
-                            if components.stroke_paint && (pending.is_none() || underlay_text) {
-                                paint_for(&raw.provenance, &raw.style)
-                            } else {
-                                None
-                            };
+                        let leaf_paint = if components.stroke_paint
+                            && matches!(pending, None | Some(Body::Text(_)))
+                        {
+                            paint_for(&raw.provenance, &raw.style)
+                        } else {
+                            None
+                        };
                         let paint = match leaf_paint {
                             Some(LeafPaint::Colour(c)) => paint_word(c).map(|word| {
                                 let (Some(t), Some(aci)) = (table, effective_aci) else {
