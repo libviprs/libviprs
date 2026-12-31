@@ -679,6 +679,92 @@ fn issue_1670_a_transparent_fill_is_thinned_toward_the_paper() {
     assert_eq!(c, [255, 153, 153], "{rg:?}");
 }
 
+fn text_colours(tag: &str, table: Option<PlotStyleTable>) -> Vec<(String, [u8; 3])> {
+    let dir = scratch(tag);
+    let mut doc = CadDocument::new();
+    doc.add_layout("A3").unwrap();
+    set_plot(&mut doc, &Sheet("A3", 420.0, 297.0, 0));
+    let texts = [
+        ("Blue", Color::Index(5)),
+        ("Mapped", Color::Index(1)),
+        (
+            "Grey",
+            Color::Rgb {
+                r: 99,
+                g: 100,
+                b: 102,
+            },
+        ),
+    ];
+    for (n, (value, colour)) in texts.into_iter().enumerate() {
+        let mut t = Text::with_value(value, Vector3::new(20.0, 20.0 + 20.0 * n as f64, 0.0))
+            .with_height(5.0);
+        t.common.color = colour;
+        doc.add_entity_to_layout(EntityType::Text(t), "A3").unwrap();
+    }
+    let bytes = DwgWriter::write_to_vec(&doc).unwrap();
+    let dest = dir.join("out.pdf");
+    let p = PdfPlot::new(CadSource::Bytes(&bytes), &dest)
+        .unit(SourceUnit::Millimeters)
+        .view_profile(ViewProfile::print_profile("A3"))
+        .layouts(["A3"])
+        .texts(true);
+    match table {
+        Some(t) => p.plot_style_table(t),
+        None => p,
+    }
+    .convert_with::<AcadrustProvider>()
+    .unwrap();
+    let o = ops(&dest, 1);
+    let mut colour = [0u8; 3];
+    let mut got = Vec::new();
+    for op in &o {
+        match op.operator.as_str() {
+            "rg" => {
+                for (c, v) in colour.iter_mut().zip(&op.operands) {
+                    *c = (real(v) * 255.0).round() as u8;
+                }
+            }
+            "Tj" => got.push((
+                String::from_utf8(op.operands[0].as_str().unwrap().to_vec()).unwrap(),
+                colour,
+            )),
+            _ => {}
+        }
+    }
+    got.sort();
+    got
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1981_a_text_is_drawn_in_its_own_colour_through_the_plot_style_table() {
+    assert_eq!(
+        text_colours("textcolour", Some(ctb())),
+        [
+            ("Blue".to_string(), [0, 0, 255]),
+            ("Grey".to_string(), [99, 100, 102]),
+            ("Mapped".to_string(), [0, 0, 0]),
+        ]
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1981_a_ctb_pen_with_its_own_colour_recolours_the_text_too() {
+    let mut table = ctb();
+    table.aci_entries[5].color = Some([0, 128, 0]);
+    let got = text_colours("textpen", Some(table));
+    assert_eq!(got[0], ("Blue".to_string(), [0, 128, 0]), "{got:?}");
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1981_without_a_plot_style_table_every_text_stays_black() {
+    let got = text_colours("textmono", None);
+    assert!(got.iter().all(|(_, c)| *c == [0, 0, 0]), "{got:?}");
+}
+
 // ---- a fill that crosses the viewport's edge --------------------------------------------
 
 #[test]

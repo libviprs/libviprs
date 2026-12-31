@@ -2272,6 +2272,9 @@ annotated   fs-detected  tests/bench_g36_pvec_sink_row_archived.rs::the_run_was_
 annotated   fs-detected  tests/package_allowlist_1963.rs::issue_1963_the_package_stays_under_its_ceiling
 annotated   fs-detected  tests/plot_files_1673.rs::issue_1977_a_full_bleed_layout_keeps_its_own_margins_under_a_pc3_of_another_paper
 annotated   fs-detected  tests/plot_files_1673.rs::issue_1977_a_layout_on_the_pc3s_own_paper_still_takes_its_printable_area
+annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1981_a_text_is_drawn_in_its_own_colour_through_the_plot_style_table
+annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1981_a_ctb_pen_with_its_own_colour_recolours_the_text_too
+annotated   fs-detected  tests/pvec_1670_plot_pdf.rs::issue_1981_without_a_plot_style_table_every_text_stays_black
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::a_drawing_whose_text_all_uses_the_default_style_gives_no_text_font_stream
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::a_dwg_with_three_styles_gives_stroke_bold_and_narrow_faces
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::a_dxf_with_three_styles_gives_stroke_bold_and_narrow_faces
