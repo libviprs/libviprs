@@ -2284,6 +2284,8 @@ annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::control_characters_ar
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::the_face_table_stops_at_4096_styles_and_the_next_text_gets_no_face
 annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::width_factors_at_and_around_the_narrow_and_width_limits
 annotated   fs-detected  tests/pvec_1973_layout_set_memory.rs::issue_1973_the_peak_does_not_grow_with_the_sheets_finished
+annotated   fs-detected  tests/pvec_1979_duplicate_attribute_tags.rs::issue_1979_each_attdef_of_a_repeated_tag_draws_its_own_attrib
+annotated   fs-detected  tests/pvec_1979_duplicate_attribute_tags.rs::issue_1979_an_empty_later_attrib_stays_empty_instead_of_repeating_the_first
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_centred_attrib_is_centred_on_its_own_point
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_text_in_a_scaled_block_is_drawn_at_the_scaled_height
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_attrib_that_follows_its_attdef_is_drawn_as_before
