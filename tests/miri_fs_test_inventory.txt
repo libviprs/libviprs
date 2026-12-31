@@ -2300,6 +2300,14 @@ annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_arial_narrow
 annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_arial_narrow_without_a_fonts_directory_is_set_at_arial_narrow_width
 annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_the_width_factor_scales_a_truetype_face_from_the_fonts_directory
 annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_the_width_factor_scales_built_in_text
+annotated   fs-detected  tests/pvec_1987_hershey_romans.rs::issue_1987_a_real_romans_file_in_the_fonts_directory_wins
+annotated   fs-detected  tests/pvec_1987_hershey_romans.rs::issue_1987_a_style_that_is_not_romans_or_romand_is_unaffected
+annotated   fs-detected  tests/pvec_1987_hershey_romans.rs::issue_1987_romand_without_a_font_file_is_set_in_the_built_in_hershey_face
+annotated   fs-detected  tests/pvec_1987_hershey_romans.rs::issue_1987_romans_without_a_font_file_is_set_in_the_built_in_hershey_face
+annotated   fs-detected  tests/pvec_1987_hershey_romans.rs::issue_1987_romans_without_any_fonts_directory_is_still_set_in_hershey
+annotated   fs-detected  tests/pvec_1987_hershey_romans.rs::issue_1987_the_acknowledgement_and_notice_are_beside_the_font_data
+annotated   fs-detected  tests/pvec_1987_hershey_romans.rs::issue_1987_the_plot_notes_no_longer_report_romans_or_romand_as_substituted
+annotated   fs-detected  tests/pvec_1987_hershey_romans.rs::issue_1987_the_readme_names_the_hershey_data_and_where_its_notice_lives
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_centred_attrib_is_centred_on_its_own_point
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_text_in_a_scaled_block_is_drawn_at_the_scaled_height
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_attrib_that_follows_its_attdef_is_drawn_as_before
@@ -2320,3 +2328,4 @@ annotated   not-detected tests/convolution_1901_routed_peak.rs::issue_1901_integ
 annotated   not-detected tests/package_allowlist_1963.rs::issue_1963_the_package_carries_no_tests_fixtures_or_captures
 annotated   not-detected tests/package_allowlist_1963.rs::issue_1963_the_package_carries_only_allowlisted_paths
 annotated   not-detected tests/package_allowlist_1963.rs::issue_1963_the_package_keeps_what_the_library_embeds
+annotated   not-detected tests/package_allowlist_1963.rs::issue_1987_the_package_carries_the_hershey_data_and_its_acknowledgement
