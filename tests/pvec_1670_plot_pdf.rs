@@ -716,6 +716,77 @@ fn issue_1983_a_transparent_fill_keeps_its_colour_and_is_drawn_see_through() {
 
 #[test]
 #[cfg_attr(miri, ignore)]
+fn issue_1983_crossing_lines_of_a_transparent_pattern_do_not_darken_where_they_overlap() {
+    use acadrust::entities::{
+        BoundaryEdge, BoundaryPath, Hatch, HatchPattern, HatchPatternLine, PolylineEdge,
+    };
+    use acadrust::types::Vector2;
+    let dir = scratch("alpha-pattern");
+    let mut doc = CadDocument::new();
+    doc.add_layout("A3").unwrap();
+    set_plot(&mut doc, &Sheet("A3", 420.0, 297.0, 0));
+    let mut pattern = HatchPattern::new("CROSS");
+    for angle in [0.0f64, 90.0] {
+        pattern.add_line(HatchPatternLine {
+            angle: angle.to_radians(),
+            base_point: Vector2::new(0.0, 0.0),
+            offset: Vector2::new(0.0, 2.0),
+            dash_lengths: Vec::new(),
+        });
+    }
+    let mut hatch = Hatch::with_pattern(pattern);
+    let mut outer = BoundaryPath::external();
+    outer.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+        vec![
+            Vector2::new(100.0, 100.0),
+            Vector2::new(130.0, 100.0),
+            Vector2::new(130.0, 130.0),
+            Vector2::new(100.0, 130.0),
+        ],
+        true,
+    )));
+    hatch.add_path(outer);
+    hatch.common.color = Color::Index(1);
+    hatch.common.transparency = Transparency::Explicit(153);
+    doc.add_entity_to_layout(EntityType::Hatch(Box::new(hatch)), "A3")
+        .unwrap();
+    let bytes = DwgWriter::write_to_vec(&doc).unwrap();
+    let dest = dir.join("out.pdf");
+    PdfPlot::new(CadSource::Bytes(&bytes), &dest)
+        .unit(SourceUnit::Millimeters)
+        .view_profile(ViewProfile::print_profile("A3"))
+        .layouts(["A3"])
+        .plot_style_table(PlotStyleTable::identity("own.ctb"))
+        .fills(true)
+        .convert_with::<AcadrustProvider>()
+        .unwrap();
+    let o = ops(&dest, 1);
+    let mut state = ([0u8; 3], false);
+    let mut saved = Vec::new();
+    let mut strokes = Vec::new();
+    for op in &o {
+        match op.operator.as_str() {
+            "q" => saved.push(state),
+            "Q" => state = saved.pop().unwrap_or(([0; 3], false)),
+            "gs" => state.1 = true,
+            "RG" => {
+                for (c, v) in state.0.iter_mut().zip(&op.operands) {
+                    *c = (real(v) * 255.0).round() as u8;
+                }
+            }
+            "S" => strokes.push(state),
+            _ => {}
+        }
+    }
+    assert!(strokes.len() > 20, "{} strokes", strokes.len());
+    assert!(
+        strokes.iter().all(|s| *s == ([255, 153, 153], false)),
+        "{strokes:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
 fn issue_1983_an_opaque_fill_sets_no_graphics_state() {
     let (o, resources) = red_solid_page("alpha-opaque", Transparency::Explicit(0));
     let (colour, opacity) = fill_colour_and_opacity(&o, &resources);
