@@ -463,6 +463,7 @@ pub struct PlotDevice {
     pub text_as_text: Option<bool>,
     /// The PMP the PC3 names (its file name), when it names one (#1744). It is not read.
     pub pmp: Option<String>,
+    pub paper_name: Option<String>,
 }
 
 impl PlotDevice {
@@ -482,6 +483,7 @@ impl PlotDevice {
                 _ => None,
             },
             pmp: pc3.pmp_name(),
+            paper_name: Some(media.paper_name),
         })
     }
 }

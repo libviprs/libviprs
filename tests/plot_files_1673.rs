@@ -393,6 +393,7 @@ fn device(printable: [f64; 4]) -> PlotDevice {
         raster_limit_dpi: Some(400.0),
         text_as_text: Some(true),
         pmp: None,
+        paper_name: None,
     }
 }
 
@@ -428,6 +429,52 @@ fn issue_1673_a_layout_with_no_margins_takes_the_devices_printable_area() {
     );
     assert!(
         !s.notes.contains(&"plot-device-paper".to_string()),
+        "{:?}",
+        s.notes
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1977_a_full_bleed_layout_keeps_its_own_margins_under_a_pc3_of_another_paper() {
+    let pc3 = Pc3::parse(include_bytes!("fixtures/cad/langara/Langara_2026_Master_Plan.pc3")).unwrap();
+    let device = PlotDevice::from_pc3(&pc3).unwrap();
+    let mut plot = layout_plot(device.paper_mm, [0.0; 4]);
+    plot.paper_size = "ANSI_full_bleed_B_(11.00_x_17.00_Inches)".into();
+    let without = sheet_of("fullbleed-without", plot.clone(), None);
+    let s = sheet_of("fullbleed", plot, Some(device));
+    assert_eq!(frame(&s), frame(&without));
+    let f = frame(&s);
+    assert!(
+        f.iter()
+            .zip([0.0, 0.0, 279.4, 431.8])
+            .all(|(a, b)| (a - b).abs() < 1e-3),
+        "{f:?}"
+    );
+    assert!(
+        s.notes.iter().all(|n| n != "plot-device-margins"),
+        "{:?}",
+        s.notes
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1977_a_layout_on_the_pc3s_own_paper_still_takes_its_printable_area() {
+    let pc3 = Pc3::parse(include_bytes!("fixtures/cad/langara/Langara_2026_Master_Plan.pc3")).unwrap();
+    let device = PlotDevice::from_pc3(&pc3).unwrap();
+    let mut plot = layout_plot(device.paper_mm, [0.0; 4]);
+    plot.paper_size = "ANSI_B_(11.00_x_17.00_Inches)".into();
+    let s = sheet_of("ownpaper", plot, Some(device));
+    let f = frame(&s);
+    assert!(
+        f.iter()
+            .zip([-5.0, -17.0, 274.4, 414.8])
+            .all(|(a, b)| (a - b).abs() < 1e-3),
+        "{f:?}"
+    );
+    assert!(
+        s.notes.contains(&"plot-device-margins".to_string()),
         "{:?}",
         s.notes
     );
