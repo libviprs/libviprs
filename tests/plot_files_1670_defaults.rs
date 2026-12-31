@@ -86,6 +86,7 @@ fn issue_1670_the_default_pc3_names_the_pdf_device_and_an_a3_page() {
             raster_limit_dpi: Some(400.0),
             text_as_text: Some(true),
             pmp: None,
+            paper_name: Some("ISO_full_bleed_A3_(420.00_x_297.00_MM)".into()),
         }
     );
     let named = pc3.device().unwrap();

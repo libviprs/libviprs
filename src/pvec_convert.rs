@@ -1091,6 +1091,10 @@ impl<'a> PvecConversion<'a> {
                                 p.margins == [0.0; 4]
                                     && (d.paper_mm[0] - layout_paper[0]).abs() < 0.5
                                     && (d.paper_mm[1] - layout_paper[1]).abs() < 0.5
+                                    && d.paper_name.as_deref().is_none_or(|name| {
+                                        p.paper_size.is_empty()
+                                            || name.eq_ignore_ascii_case(&p.paper_size)
+                                    })
                             })
                             .map(|d| {
                                 let [llx, lly, urx, ury] = d.printable_mm;
