@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **ROMANS and ROMAND text is set in Hershey Roman Simplex and Duplex when the fonts directory has no such file** (issue #1987). A real file in the directory always wins, any other style is untouched, and the plot no longer notes ROMANS.SHX or ROMAND.SHX as substituted. The font data (4435 and 7966 bytes) and the Hershey acknowledgement are in `data/hershey/` and in the package.
+
 ## [0.9.0] - 2026-12-29
 
 ### Breaking

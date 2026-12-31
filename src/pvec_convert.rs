@@ -1806,10 +1806,8 @@ impl<'a> PvecConversion<'a> {
         let mut support = images
             .as_deref()
             .and_then(|d| crate::cad::support_files::SupportDir::open(d).ok());
-        let mut font_set = match fonts.as_deref() {
-            Some(d) => Some(fonts::FontSet::open(d).map_err(PvecConvertError::PlotFile)?),
-            None => None,
-        };
+        let mut font_set =
+            Some(fonts::FontSet::open(fonts.as_deref()).map_err(PvecConvertError::PlotFile)?);
         let mut ole_off = 0usize;
         let (tx, rx) = bounded::<Outcome>(*queue_capacity);
         let sent = AtomicU64::new(0);

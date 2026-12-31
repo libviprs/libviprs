@@ -463,10 +463,10 @@ impl<'a> PdfPlot<'a> {
             }
         };
         let mut out = PdfOut::new(&temp.pdf, self.embedded_font).map_err(io)?;
-        let mut font_set = match &self.fonts {
-            Some(d) => Some(super::fonts::FontSet::open(d).map_err(PvecConvertError::PlotFile)?),
-            None => None,
-        };
+        let mut font_set = Some(
+            super::fonts::FontSet::open(self.fonts.as_deref())
+                .map_err(PvecConvertError::PlotFile)?,
+        );
         // The model walked once for the plot, and kept for the sheets that read it the same way.
         let model_cache: Arc<Mutex<Option<Arc<ModelPass>>>> = Arc::new(Mutex::new(None));
         let mut kids: Vec<u32> = Vec::new();

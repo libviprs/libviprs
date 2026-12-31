@@ -30,7 +30,7 @@ fn issue_1963_the_package_carries_only_allowlisted_paths() {
         "README.md",
         "CHANGELOG.md",
     ];
-    let allowed_dirs = ["src/", "fonts/"];
+    let allowed_dirs = ["src/", "fonts/", "data/"];
     let files = packaged_files();
     let strays: Vec<&String> = files
         .iter()

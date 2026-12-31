@@ -52,7 +52,7 @@ enum Loaded {
 }
 
 pub(crate) struct FontSet {
-    dir: SupportDir,
+    dir: Option<SupportDir>,
     loaded: HashMap<String, Option<Loaded>>,
     resolved: HashMap<(String, String, String), Face>,
     notes: Vec<String>,
@@ -64,9 +64,9 @@ fn bare(stored: &str) -> &str {
 }
 
 impl FontSet {
-    pub(crate) fn open(dir: &Path) -> Result<Self, PlotFileError> {
+    pub(crate) fn open(dir: Option<&Path>) -> Result<Self, PlotFileError> {
         Ok(Self {
-            dir: SupportDir::open(dir)?,
+            dir: dir.map(SupportDir::open).transpose()?,
             loaded: HashMap::new(),
             resolved: HashMap::new(),
             notes: Vec::new(),
@@ -97,33 +97,41 @@ impl FontSet {
             if self.loaded.len() >= MAX_PLOT_FONTS {
                 return Err(PlotFileError::TooMany(self.loaded.len() + 1));
             }
-            let entry = match self.dir.lookup(stored, None)? {
-                Lookup::Found(found) => {
-                    if let Some(a) = found.ambiguous.clone() {
-                        self.note(a);
+            let mut raised: Vec<String> = Vec::new();
+            let bytes = match self.dir.as_mut() {
+                None => None,
+                Some(dir) => match dir.lookup(stored, None)? {
+                    Lookup::Found(found) => {
+                        raised.extend(found.ambiguous.clone());
+                        Some(dir.read(&found, MAX_PLOT_FONT_BYTES)?)
                     }
-                    let bytes = self.dir.read(&found, MAX_PLOT_FONT_BYTES)?;
-                    Some(if truetype {
-                        let n = self.next_face;
-                        self.next_face += 1;
-                        {
-                            let stem: String = bare(stored)
-                                .rsplit_once('.')
-                                .map_or(bare(stored), |(s, _)| s)
-                                .chars()
-                                .filter(char::is_ascii_alphanumeric)
-                                .collect();
-                            Loaded::TrueType(n, Arc::new(load_truetype(&bytes)?), stem)
-                        }
-                    } else {
-                        Loaded::Shx(Arc::new(load_shx_font(&bytes)?))
-                    })
-                }
-                Lookup::NotFound => None,
-                Lookup::Refused(note) => {
-                    self.note(note);
-                    None
-                }
+                    Lookup::NotFound => None,
+                    Lookup::Refused(note) => {
+                        raised.push(note);
+                        None
+                    }
+                },
+            };
+            for n in raised {
+                self.note(n);
+            }
+            let entry = match bytes {
+                Some(bytes) => Some(if truetype {
+                    let n = self.next_face;
+                    self.next_face += 1;
+                    {
+                        let stem: String = bare(stored)
+                            .rsplit_once('.')
+                            .map_or(bare(stored), |(s, _)| s)
+                            .chars()
+                            .filter(char::is_ascii_alphanumeric)
+                            .collect();
+                        Loaded::TrueType(n, Arc::new(load_truetype(&bytes)?), stem)
+                    }
+                } else {
+                    Loaded::Shx(Arc::new(load_shx_font(&bytes)?))
+                }),
+                None => None,
             };
             if entry.is_none()
                 && let Some(n) = near_note
@@ -165,17 +173,26 @@ impl FontSet {
             return Ok(Face::Builtin);
         };
         let lower = named.to_ascii_lowercase();
+        let stem = bare(&lower).trim_end_matches(".shx").to_owned();
+        let stand_in: Option<&'static [u8]> = match (truetype, stem.as_str()) {
+            (false, "romans") => Some(include_bytes!("../../data/hershey/romans.shx")),
+            (false, "romand") => Some(include_bytes!("../../data/hershey/romand.shx")),
+            _ => None,
+        };
+        if self.dir.is_none() && stand_in.is_none() {
+            return Ok(Face::Builtin);
+        }
         let stored = if truetype || lower.ends_with(".shx") {
             named.clone()
         } else if bare(&lower).contains('.') {
-            // A kind of file nothing here reads (.otf, .ttc, .pfb).
             self.note(format!("font-substituted {}", bare(&named)));
             return Ok(Face::Builtin);
         } else {
             format!("{named}.shx")
         };
         let note = format!("font-substituted {}", bare(&stored));
-        match self.load(&stored, truetype, Some(note))? {
+        let missing = if stand_in.is_some() { None } else { Some(note) };
+        match self.load(&stored, truetype, missing)? {
             Some(Loaded::TrueType(n, f, name)) => Ok(Face::TrueType(*n, f.clone(), name.clone())),
             Some(Loaded::Shx(font)) => {
                 let font = font.clone();
@@ -196,14 +213,24 @@ impl FontSet {
                 };
                 Ok(Face::Shx(font, big))
             }
-            None if !truetype => {
-                // The substitute AutoCAD falls back on, when the directory has it.
-                match self.load("simplex.shx", false, None)? {
+            None => match (stand_in, truetype) {
+                (Some(bytes), _) => {
+                    let key = format!("stand-in:{stem}");
+                    if !self.loaded.contains_key(&key) {
+                        let font = Loaded::Shx(Arc::new(load_shx_font(bytes)?));
+                        self.loaded.insert(key.clone(), Some(font));
+                    }
+                    match self.loaded.get(&key) {
+                        Some(Some(Loaded::Shx(f))) => Ok(Face::Shx(f.clone(), None)),
+                        _ => Ok(Face::Builtin),
+                    }
+                }
+                (None, false) => match self.load("simplex.shx", false, None)? {
                     Some(Loaded::Shx(f)) => Ok(Face::Shx(f.clone(), None)),
                     _ => Ok(Face::Builtin),
-                }
-            }
-            None => Ok(Face::Builtin),
+                },
+                (None, true) => Ok(Face::Builtin),
+            },
         }
     }
 }
