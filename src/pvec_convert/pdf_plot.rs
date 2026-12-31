@@ -1251,23 +1251,17 @@ fn read_page(
                         .unwrap_or(0x0000_00ff);
                     let (x, y) = to_pt(t.x, t.y);
                     let (s, c) = t.rotation.sin_cos();
+                    let laid = text_faces.get(&t.entity.index());
+                    let stretch = laid
+                        .map(|f| f.width_factor)
+                        .filter(|w| w.is_finite() && *w > 0.0)
+                        .unwrap_or(1.0);
                     match chosen.get(&t.entity.index()) {
                         Some((Face::Shx(font, big), tf)) => {
                             let above = f64::from(font.info().map_or(0, |i| i.above).max(1));
                             let (lines, advance) =
                                 shx_run(font, big.as_deref(), &t.text, above, &mut text_points);
-                            // One font unit in sheet units, then in points.
                             let unit = t.height / above;
-                            // The layout centred or right-aligned the run by Helvetica's widths: put
-                            // the start where the same anchor of this font's run sits.
-                            // The style's width factor stretches strokes and advance alike, and an
-                            // oblique angle (kept short of AutoCAD's 85 degrees) shears each point
-                            // along x by its height over the baseline (#1790).
-                            let stretch = if tf.width_factor.is_finite() && tf.width_factor > 0.0 {
-                                tf.width_factor
-                            } else {
-                                1.0
-                            };
                             let slant = if tf.oblique.is_finite() {
                                 tf.oblique
                                     .clamp(-85.0_f64.to_radians(), 85.0_f64.to_radians())
@@ -1298,21 +1292,42 @@ fn read_page(
                         }
                         Some((Face::TrueType(key, face, _), _)) => {
                             content.push_str(&format!(
-                                "BT\n/F{} {:.4} Tf\n{} rg\n{c:.6} {s:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
+                                "BT\n/F{} {:.4} Tf\n{} rg\n{:.6} {:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
                                 key + 2,
                                 t.height * k / face.cap_ratio().max(0.3),
                                 rgb(word),
+                                c * stretch,
+                                s * stretch,
                                 -s,
                                 pdf_string(&t.text)
                             ));
                         }
                         _ => {
+                            let narrow = laid.is_some_and(|f| {
+                                let file = f
+                                    .style
+                                    .font_file
+                                    .trim()
+                                    .rsplit(['\\', '/'])
+                                    .next()
+                                    .unwrap_or_default();
+                                f.style.true_type_font.trim().eq_ignore_ascii_case("Arial Narrow")
+                                    || ["arialn.ttf", "arialnb.ttf", "arialni.ttf", "arialnbi.ttf"]
+                                        .iter()
+                                        .any(|n| file.eq_ignore_ascii_case(n))
+                            });
+                            let squeeze = if narrow { 0.82 } else { 1.0 };
+                            let shift =
+                                laid.map_or(0.0, |f| f.anchor * f.width * (1.0 - squeeze) * k);
                             content.push_str(&format!(
-                                "BT\n/F1 {:.4} Tf\n{} rg\n{c:.6} {s:.6} {:.6} {c:.6} {x:.4} {y:.4} Tm\n({}) Tj\nET\n",
-                                // A text's height is the height of a capital, and Helvetica's stand 0.716 em high.
+                                "BT\n/F1 {:.4} Tf\n{} rg\n{:.6} {:.6} {:.6} {c:.6} {:.4} {:.4} Tm\n({}) Tj\nET\n",
                                 t.height * k / 0.716,
                                 rgb(word),
+                                c * stretch * squeeze,
+                                s * stretch * squeeze,
                                 -s,
+                                x + shift * c,
+                                y + shift * s,
                                 pdf_string(&t.text)
                             ));
                             text = true;
