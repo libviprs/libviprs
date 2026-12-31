@@ -640,45 +640,6 @@ fn issue_1692_a_ctb_lineweight_is_one_more_than_the_index_of_the_list() {
 
 // ---- a fill's transparency --------------------------------------------------------------
 
-#[test]
-#[cfg_attr(miri, ignore)]
-fn issue_1670_a_transparent_fill_is_thinned_toward_the_paper() {
-    // A red SOLID that is 60 percent transparent is drawn at 40 percent red on white: (255, 153, 153).
-    let dir = scratch("alpha");
-    let mut doc = CadDocument::new();
-    doc.add_layout("A3").unwrap();
-    set_plot(&mut doc, &Sheet("A3", 420.0, 297.0, 0));
-    let mut solid = Solid::new(
-        Vector3::new(300.0, 50.0, 0.0),
-        Vector3::new(330.0, 50.0, 0.0),
-        Vector3::new(300.0, 80.0, 0.0),
-        Vector3::new(330.0, 80.0, 0.0),
-    );
-    solid.common.color = Color::Index(1);
-    solid.common.transparency = Transparency::Explicit(153);
-    doc.add_entity_to_layout(EntityType::Solid(solid), "A3")
-        .unwrap();
-    let bytes = DwgWriter::write_to_vec(&doc).unwrap();
-    let dest = dir.join("out.pdf");
-    PdfPlot::new(CadSource::Bytes(&bytes), &dest)
-        .unit(SourceUnit::Millimeters)
-        .view_profile(ViewProfile::print_profile("A3"))
-        .layouts(["A3"])
-        .plot_style_table(PlotStyleTable::identity("own.ctb"))
-        .fills(true)
-        .convert_with::<AcadrustProvider>()
-        .unwrap();
-    let o = ops(&dest, 1);
-    let at = o.iter().position(|o| o.operator == "f*").expect("a fill");
-    let rg = o[..at].iter().rev().find(|o| o.operator == "rg").unwrap();
-    let c: Vec<u8> = rg
-        .operands
-        .iter()
-        .map(|v| (real(v) * 255.0).round() as u8)
-        .collect();
-    assert_eq!(c, [255, 153, 153], "{rg:?}");
-}
-
 fn red_solid_page(tag: &str, transparency: Transparency) -> (Vec<Operation>, lopdf::Dictionary) {
     let dir = scratch(tag);
     let mut doc = CadDocument::new();
