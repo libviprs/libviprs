@@ -2293,6 +2293,13 @@ annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::width_factors_at_and_
 annotated   fs-detected  tests/pvec_1973_layout_set_memory.rs::issue_1973_the_peak_does_not_grow_with_the_sheets_finished
 annotated   fs-detected  tests/pvec_1979_duplicate_attribute_tags.rs::issue_1979_each_attdef_of_a_repeated_tag_draws_its_own_attrib
 annotated   fs-detected  tests/pvec_1979_duplicate_attribute_tags.rs::issue_1979_an_empty_later_attrib_stays_empty_instead_of_repeating_the_first
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_dot_pattern_has_a_dot_in_the_tile_for_each_zero_length_dash
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_pattern_hatch_is_assigned_a_tiling_in_the_fill_paint_stream
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_solid_hatch_gets_no_tiling
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_every_tile_line_lies_on_a_family_the_plot_draws_and_each_family_is_in_the_tile
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_hatches_of_one_pattern_share_a_tiling_and_another_pattern_gets_its_own
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_the_hatch_record_keeps_its_name_angle_and_scale_for_a_reader_without_stream_25
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_the_tile_steps_are_a_period_of_every_family
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_centred_attrib_is_centred_on_its_own_point
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_text_in_a_scaled_block_is_drawn_at_the_scaled_height
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_attrib_that_follows_its_attdef_is_drawn_as_before
