@@ -358,3 +358,84 @@ fn issue_1989_a_solid_hatch_gets_no_tiling() {
     assert_eq!(run.hatch.records.len(), 1);
     assert!(run.paint.is_none(), "a solid hatch has nothing to tile");
 }
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1989_a_family_of_only_gaps_does_not_hang_the_conversion() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let run = convert(
+            "gaps",
+            vec![pattern_hatch(
+                0.0,
+                vec![line(0.0, [0.0, 10.0], &[-2.0, -3.0])],
+            )],
+        );
+        let _ = done.send(run.paint.is_none());
+    });
+    let tiled_nothing = finished
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the conversion finished within 60 s");
+    assert!(
+        tiled_nothing,
+        "a family with no dash to draw has no lines to tile"
+    );
+}
+
+fn dropped(run: &Run, key: &str) -> u64 {
+    run.out
+        .report
+        .components
+        .as_ref()
+        .and_then(|c| c.dropped.get(key).copied())
+        .unwrap_or(0)
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1989_tilings_over_the_stream_limit_are_counted_under_their_own_reason() {
+    let hatches = (0..1026)
+        .map(|i| {
+            pattern_hatch(
+                f64::from(i) * 70.0,
+                vec![line(0.0, [0.0, 5.0 + f64::from(i) * 0.01], &[])],
+            )
+        })
+        .collect();
+    let run = convert("limit", hatches);
+    let paint = run.paint.as_ref().expect("stream 25");
+    assert_eq!(paint.tilings.len(), 1024);
+    assert_eq!(paint.assignments.len(), 1024);
+    assert_eq!(dropped(&run, "fill_paint.too-many-tilings"), 2);
+    assert_eq!(dropped(&run, "fill_paint.pattern-not-periodic"), 0);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1989_origins_a_whole_number_of_cells_apart_share_a_tiling_despite_rounding_noise() {
+    let mut a = HatchPattern::new("CUSTOM");
+    a.add_line(line(0.0, [0.0, 10.0], &[]));
+    let mut b = HatchPattern::new("CUSTOM");
+    let mut shifted = line(0.0, [0.0, 10.0], &[]);
+    shifted.base_point = Vector2::new(0.0, 30.000001);
+    b.add_line(shifted);
+    let with = |pattern: HatchPattern, x0: f64| {
+        let mut hatch = Hatch::with_pattern(pattern);
+        let mut path = BoundaryPath::external();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+            vec![
+                Vector2::new(x0, 0.0),
+                Vector2::new(x0 + 60.0, 0.0),
+                Vector2::new(x0 + 60.0, 60.0),
+                Vector2::new(x0, 60.0),
+            ],
+            true,
+        )));
+        hatch.add_path(path);
+        EntityType::Hatch(Box::new(hatch))
+    };
+    let run = convert("origins", vec![with(a, 0.0), with(b, 100.0)]);
+    let paint = run.paint.as_ref().expect("stream 25");
+    assert_eq!(paint.assignments.len(), 2);
+    assert_eq!(paint.tilings.len(), 1);
+}

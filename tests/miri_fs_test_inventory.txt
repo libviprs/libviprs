@@ -2301,12 +2301,15 @@ annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_report_f
 annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_report_file_of_a_set_that_drops_rows_keeps_its_counts
 annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_report_file_says_how_many_rows_it_dropped
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_dot_pattern_has_a_dot_in_the_tile_for_each_zero_length_dash
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_family_of_only_gaps_does_not_hang_the_conversion
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_pattern_hatch_is_assigned_a_tiling_in_the_fill_paint_stream
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_solid_hatch_gets_no_tiling
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_every_tile_line_lies_on_a_family_the_plot_draws_and_each_family_is_in_the_tile
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_hatches_of_one_pattern_share_a_tiling_and_another_pattern_gets_its_own
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_origins_a_whole_number_of_cells_apart_share_a_tiling_despite_rounding_noise
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_the_hatch_record_keeps_its_name_angle_and_scale_for_a_reader_without_stream_25
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_the_tile_steps_are_a_period_of_every_family
+annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_tilings_over_the_stream_limit_are_counted_under_their_own_reason
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_centred_attrib_is_centred_on_its_own_point
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_a_text_in_a_scaled_block_is_drawn_at_the_scaled_height
 annotated   fs-detected  tests/pvec_2388_text_size.rs::issue_2388_an_attrib_that_follows_its_attdef_is_drawn_as_before
