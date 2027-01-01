@@ -14,6 +14,10 @@ arcs in it; a corner repeated up to rounding noise is one corner. A hatch with a
 curve, or edges that do not join) is not carried (a part of a region is not the region), and neither is a fill whose corners are all
 on one line; both are counted as `HATCH.unmapped` or `SOLID.unmapped`, with the reason in the entity's warnings. No triangle or point set is produced.
 
+## Update, issue #1989
+
+A DWG pattern hatch written with fills on also gets a tiling in the fill paint stream (capability 25), so a viewer that reads tilings draws the pattern lines and not a guess from the name, angle and scale. The cell is one period of the pattern's line families in the frame of the first family (its direction is the cell's x axis), as uncoloured hairline polylines, and the transform puts that frame on the sheet. The cell's width and height are the smallest multiples (up to 64) of each family's spacing and dash period that every family repeats under. The hatch record is unchanged and the assignment is even-odd, so a reader that does not know stream 25 draws what it drew before. Hatches of the same pattern share a tiling. A pattern with no such period, or with more than 256 lines in one, gets no tiling and is counted as `fill_paint.pattern-not-periodic`. A hatch that would need a 1025th tiling (stream 25 holds 1,024) is counted as `fill_paint.too-many-tilings`. The origin is reduced into the cell and snapped to a ten-thousandth of it, so hatches whose origins differ by a whole number of cells, or by rounding noise, share a tiling. The irregular stipples of a real plan (AR-CONC, FP_1, FP_2: 8 to 17 families with angles and dash periods that do not repeat together) have no period, so they get no tiling. `PvecConversionOutput::hatch_patterns` is still filled, and a plot still draws from it.
+
 ## What this covers and what it does not
 
 Two things this task depends on are not in the tree yet, and I did not fake either of them.
