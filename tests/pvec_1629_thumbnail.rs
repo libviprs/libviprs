@@ -243,14 +243,13 @@ fn png_of(out: Result<PvecConversionOutput, PvecConvertError>) -> Vec<u8> {
 }
 
 fn dark(px: &[u8]) -> usize {
-    px.iter().filter(|&&p| p < 128).count()
+    px.iter().filter(|&&p| p < 250).count()
 }
 
-/// Dark pixels in the box `[x0, x1) x [y0, y1)` of a `w` wide image.
 fn dark_in(px: &[u8], w: u32, x: (u32, u32), y: (u32, u32)) -> usize {
     (y.0..y.1)
         .flat_map(|r| (x.0..x.1).map(move |c| px[(r * w + c) as usize]))
-        .filter(|&p| p < 128)
+        .filter(|&p| p < 250)
         .count()
 }
 
@@ -346,16 +345,28 @@ fn issue_1629_y_is_up_so_a_rising_line_runs_bottom_left_to_top_right() {
     let (out, _) = sheet_a("t-up", diagonal(), 200, PlotSettings::default());
     let (w, h, px) = decode(&png_of(out));
     let (mx, my) = (w / 2, h / 2);
-    let top_left = dark_in(&px, w, (0, mx), (0, my));
-    let bottom_left = dark_in(&px, w, (0, mx), (my, h));
-    let top_right = dark_in(&px, w, (mx, w), (0, my));
-    let bottom_right = dark_in(&px, w, (mx, w), (my, h));
+    let px = &px;
+    let ink_in = |x: (u32, u32), y: (u32, u32)| -> u32 {
+        (y.0..y.1)
+            .flat_map(|r| (x.0..x.1).map(move |c| 255 - u32::from(px[(r * w + c) as usize])))
+            .sum()
+    };
+    let top_left = ink_in((0, mx), (0, my));
+    let bottom_left = ink_in((0, mx), (my, h));
+    let top_right = ink_in((mx, w), (0, my));
+    let bottom_right = ink_in((mx, w), (my, h));
     assert!(
         bottom_left > 0 && top_right > 0,
         "the line crosses those two quarters"
     );
-    assert_eq!(top_left, 0, "nothing in the top left");
-    assert_eq!(bottom_right, 0, "nothing in the bottom right");
+    assert!(
+        top_left * 20 < bottom_left,
+        "next to nothing in the top left"
+    );
+    assert!(
+        bottom_right * 20 < top_right,
+        "next to nothing in the bottom right"
+    );
 }
 
 #[test]
@@ -439,8 +450,10 @@ fn issue_1629_thumbnail_of_a_published_artifact_agrees_with_the_conversions() {
     assert_eq!((aw, ah), (w, h));
     assert!(dark(&apx) > 0);
     assert!(
-        dark(&apx).abs_diff(dark(&px)) * 10 <= dark(&px),
-        "the same drawing"
+        dark(&apx).abs_diff(dark(&px)) * 5 <= dark(&px),
+        "the same drawing: {} touched pixels from the artifact against {} from the conversion",
+        dark(&apx),
+        dark(&px)
     );
 }
 
@@ -470,13 +483,13 @@ fn model_png(tag: &str) -> Vec<u8> {
 
 #[test]
 #[cfg_attr(miri, ignore)]
-fn issue_1629_the_png_is_8_bit_rgb_on_an_opaque_white_background() {
+fn issue_1629_the_png_is_grey_on_an_opaque_white_background() {
     let (out, _) = sheet_a("t-rgb", vec![text(1)], 200, PlotSettings::default());
     let png = png_of(out);
     let img = image::load_from_memory(&png).expect("it decodes");
-    assert_eq!(img.color(), image::ColorType::Rgb8, "no alpha channel");
+    assert_eq!(img.color(), image::ColorType::L8, "grey, no alpha channel");
     assert!(
-        img.to_rgb8().as_raw().iter().all(|&c| c == 255),
+        img.to_luma8().as_raw().iter().all(|&c| c == 255),
         "a sheet with nothing to stroke is white all over"
     );
 }

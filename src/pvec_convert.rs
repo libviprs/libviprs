@@ -118,6 +118,8 @@ use crate::pvec::report::{
 use crate::pvec::style::{
     DwgLineweight, LineStyleComponent, StrokeWidth, dwg_line_style, dwg_style_input,
 };
+#[cfg(feature = "pvec-raster-thumbnail")]
+use crate::pvec::thumbnail::{INK_HIDDEN, INK_UNSET};
 use crate::pvec::transform::{ComposedTransform, promote};
 use crate::pvec::writer::{
     CapabilityId, KeyedInput, LeafConfig, OpenArtifact, SpillConfig, WriteConfig, WriteError,
@@ -861,6 +863,18 @@ impl<'a> PvecConversion<'a> {
         } = self;
         let keyed = identity.is_some();
         let observer = observer.as_deref();
+        #[cfg(feature = "pvec-raster-thumbnail")]
+        let ink_layers: Option<HashMap<String, u16>> = self.thumbnail_width.map(|_| {
+            provider
+                .layers()
+                .map(|layers| {
+                    layers
+                        .into_iter()
+                        .filter_map(|l| Some((l.name, u16::try_from(l.lineweight?).ok()?)))
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
         let tell = |event: EngineEvent| {
             if let Some(o) = observer {
                 o.on_event(event);
@@ -3359,6 +3373,19 @@ impl<'a> PvecConversion<'a> {
                             )
                         })
                         .filter(|_| done.geometry.geometry().is_some());
+                    #[cfg(feature = "pvec-raster-thumbnail")]
+                    let ink = ink_layers.as_ref().map(|layers| {
+                        match (pending.is_some(), raw.style.lineweight.present()) {
+                            (true, _) => INK_HIDDEN,
+                            (false, Some(SourceLineweight::Hundredths(h))) => (*h).min(2000),
+                            _ => layers
+                                .get(raw.provenance.layer.as_str())
+                                .copied()
+                                .unwrap_or(INK_UNSET),
+                        }
+                    });
+                    #[cfg(not(feature = "pvec-raster-thumbnail"))]
+                    let ink: Option<u16> = None;
                     let outcome = Outcome {
                         id,
                         key,
@@ -3367,6 +3394,7 @@ impl<'a> PvecConversion<'a> {
                         done,
                         diagnostic,
                         side,
+                        ink,
                     };
                     if tx.send(outcome).is_err() {
                         stop = true;
@@ -3596,6 +3624,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth: consumed.peak,
             sides: consumed.sides,
+            inks: consumed.inks,
             keys: consumed.keys,
             links,
             walls,
@@ -3636,6 +3665,10 @@ impl<'a> PvecConversion<'a> {
         {
             return Err(PvecConvertError::PlotFile(e.clone()));
         }
+        #[cfg_attr(
+            not(feature = "pvec-raster-thumbnail"),
+            allow(unused_mut, unused_variables)
+        )]
         let Classified {
             mut geometries,
             opened: streamed,
@@ -3649,6 +3682,7 @@ impl<'a> PvecConversion<'a> {
             diagnostics,
             peak_queue_depth,
             mut sides,
+            mut inks,
             keys,
             links,
             walls,
@@ -3678,6 +3712,10 @@ impl<'a> PvecConversion<'a> {
                     .unwrap_or(0),
             );
             geometries.push((id, line));
+            #[cfg(feature = "pvec-raster-thumbnail")]
+            if !inks.is_empty() {
+                inks.push(INK_UNSET);
+            }
             sides.push(
                 id,
                 Side {
@@ -4142,6 +4180,44 @@ impl<'a> PvecConversion<'a> {
             StreamedPublishError::Publish(other) => PvecConvertError::Publish(other),
         };
         #[cfg(feature = "pvec-raster-thumbnail")]
+        let thumbnail_request = thumbnail_width.map(|width_px| {
+            let paper = sheet.as_ref().is_some_and(|s| s.frame == "paper");
+            crate::pvec::thumbnail::Request {
+                width_px,
+                margin: if paper { 0.0 } else { 0.02 },
+                mm_per_unit: crate::pvec::writer::metres_per_unit(unit)
+                    .ok()
+                    .map(|m| m * 1000.0)
+                    .filter(|_| paper),
+                area,
+                frame_area: open_area,
+                ceiling: Some(
+                    self.view_profile
+                        .limits
+                        .max_allocation_bytes
+                        .saturating_sub(self.carried),
+                ),
+                style: thumbnail_style,
+                supersample: thumbnail_supersample,
+            }
+        });
+        #[cfg(feature = "pvec-raster-thumbnail")]
+        let early = thumbnail_request
+            .as_ref()
+            .filter(|_| spill.is_none())
+            .map(|request| {
+                crate::pvec::thumbnail::from_geometries(
+                    request,
+                    &crate::pvec::thumbnail::Scene {
+                        texts: &texts,
+                        fills: &fills,
+                    },
+                    &geometries,
+                    &inks,
+                    &cancel,
+                )
+            });
+        #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_blank = thumbnail_width.is_some();
         #[cfg(not(feature = "pvec-raster-thumbnail"))]
         let thumbnail_blank = false;
@@ -4239,42 +4315,40 @@ impl<'a> PvecConversion<'a> {
             tell(EngineEvent::ConversionPublished);
         }
         #[cfg(feature = "pvec-raster-thumbnail")]
-        let thumbnail = thumbnail_width
-            .map(|width| {
-                use crate::pvec::thumbnail::{ThumbnailError, draw};
-                let paper = report.sheet.as_ref().is_some_and(|s| s.frame == "paper");
-                let margin = if paper { 0.0 } else { 0.02 };
-                match area.filter(|_| written == 0) {
-                    Some([x0, y0, x1, y1]) => draw(
-                        [x0, y0],
-                        [x1, y1],
-                        std::iter::empty(),
-                        width,
-                        0.0,
-                        &thumbnail_style,
-                        thumbnail_supersample,
-                    ),
-                    None => {
-                        let reader = crate::pvec::publish::open_published(dest)
-                            .map_err(|e| ThumbnailError::Artifact(e.to_string()))?;
-                        let curves = reader
-                            .entities()
-                            .map_err(|e| ThumbnailError::Artifact(e.to_string()))?;
-                        let b = reader.manifest().bounds;
-                        draw(
-                            b.min,
-                            b.max,
-                            curves.iter().map(|(_, c)| c),
-                            width,
-                            margin,
-                            &thumbnail_style,
-                            thumbnail_supersample,
-                        )
+        let (thumbnail, thumbnail_stats) = {
+            let failed = |e: crate::pvec::thumbnail::ThumbnailError| match e {
+                crate::pvec::thumbnail::ThumbnailError::Cancelled => PvecConvertError::Cancelled,
+                crate::pvec::thumbnail::ThumbnailError::OverBudget { needed, ceiling } => {
+                    PvecConvertError::AllocationBudget {
+                        stage: "thumbnail",
+                        layout: String::new(),
+                        observed: needed,
+                        ceiling,
                     }
                 }
-            })
-            .transpose()
-            .map_err(PvecConvertError::Thumbnail)?;
+                other => PvecConvertError::Thumbnail(other),
+            };
+            let drawn = match (early, &thumbnail_request) {
+                (Some(drawn), _) => Some(drawn),
+                (None, Some(request)) if written == 0 => {
+                    Some(crate::pvec::thumbnail::from_geometries(
+                        request,
+                        &crate::pvec::thumbnail::Scene::default(),
+                        &[],
+                        &[],
+                        &cancel,
+                    ))
+                }
+                (None, Some(request)) => Some(crate::pvec::thumbnail::from_artifact(
+                    dest, request, &cancel,
+                )),
+                (None, None) => None,
+            };
+            match drawn.transpose().map_err(failed)? {
+                Some((png, stats)) => (Some(png), Some(stats)),
+                None => (None, None),
+            }
+        };
         let id_map = id_map.into_inner();
         if let (Some(path), Some(map)) = (&id_map_out, &id_map) {
             std::fs::write(path, map)
@@ -4301,7 +4375,7 @@ impl<'a> PvecConversion<'a> {
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
             #[cfg(feature = "pvec-raster-thumbnail")]
-            thumbnail_stats: None,
+            thumbnail_stats,
         })
     }
 }
@@ -4333,6 +4407,7 @@ struct Classified {
     diagnostics: Vec<Diagnostic>,
     peak_queue_depth: u32,
     sides: SideTable,
+    inks: Vec<u16>,
     links: Vec<PendingLink>,
     walls: Vec<WallEdge>,
     wall_source: &'static str,
@@ -4780,6 +4855,7 @@ struct Outcome {
     done: Done,
     diagnostic: Option<Diagnostic>,
     side: Option<Side>,
+    ink: Option<u16>,
 }
 
 struct Consumed {
@@ -4791,6 +4867,7 @@ struct Consumed {
     classes: Vec<Classification>,
     diagnostics: Vec<Diagnostic>,
     sides: SideTable,
+    inks: Vec<u16>,
     keys: Vec<(EntityId, EntityKey)>,
     peak: u32,
 }
@@ -4815,6 +4892,7 @@ fn consume(
         classes: Vec::new(),
         diagnostics: Vec::new(),
         sides: SideTable::default(),
+        inks: Vec::new(),
         keys: Vec::new(),
         peak: 0,
     };
@@ -4828,6 +4906,7 @@ fn consume(
             done,
             diagnostic,
             side,
+            ink,
         } = outcome;
         received += 1;
         let depth = sent.load(Ordering::Acquire).saturating_sub(received);
@@ -4853,6 +4932,9 @@ fn consume(
         out.rows.push(row);
         if let Some(side) = side {
             out.sides.push(id, side);
+        }
+        if let Some(ink) = ink {
+            out.inks.push(ink);
         }
         if let Some(key) = key {
             out.keys.push((id, key));

@@ -56,9 +56,12 @@
 //! - **`pvec-convert`** — gates `pvec_convert`, the conversion API: a DWG, a view profile and
 //!   resource limits in, a published `.pvec` artifact and its conversion report out (issue
 //!   #1048). Joins `pvec-write` and `dwg-acadrust`; acadrust is the default provider.
-//! - **`pvec-raster-thumbnail`** — gates `pvec::thumbnail` and `PvecConversion::thumbnail`, which
-//!   draw the converted sheet as an 8-bit RGB PNG into `PvecConversionOutput::thumbnail` (issue
-//!   #1629). Joins `pvec-convert` and `svg`.
+//! - **`pvec-raster-thumbnail`** — gates `pvec::thumbnail`, `thumbnail` and
+//!   `PvecConversion::thumbnail`, which draw the converted sheet as a monochrome PNG (grey, or a
+//!   palette ramp when ink and paper are not black and white; 1, 4 or 8 bits) into
+//!   `PvecConversionOutput::thumbnail` (issues #1629 and #1993). No colour, plot style table or plot
+//!   configuration is read; the drawing's lineweights are. Joins `pvec-convert` and `svg`, and
+//!   adds the `png` encoder.
 //! - **`serde`** — adds public `Serialize` / `Deserialize` derives to the wire
 //!   and config types ([`PyramidPlan`], [`EngineConfig`], [`TileCoord`],
 //!   [`Layout`], and the rest) so an out-of-process caller can rebuild a job
