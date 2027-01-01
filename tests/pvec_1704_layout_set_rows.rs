@@ -1,7 +1,3 @@
-//! Issue #1704: a layout set that has written a sheet does not keep the sheet's per entity rows.
-//! They are in the report file beside the artifact, and a set of sixty four sheets that kept them
-//! in its output would hold every sheet's report at once. Needs `--features pvec-convert`.
-
 #![cfg(feature = "pvec-convert")]
 
 use std::fs;

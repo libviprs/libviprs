@@ -1,7 +1,3 @@
-//! Issue #1988: a layout set that drops rows writes a report file without them. A plot sheet of a
-//! real drawing met a million entities and its report file ran to 0.79 GB beside a 3 MB artifact.
-//! Needs `--features pvec-convert`.
-
 #![cfg(feature = "pvec-convert")]
 
 use std::fs;
