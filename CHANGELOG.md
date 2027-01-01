@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A DWG pattern hatch carries its pattern lines in the PVEC** (issue #1989). Each pattern hatch written with fills on now has a tiling in the fill paint stream (capability 25): one period of the pattern's line families as uncoloured polylines, a cell whose steps repeat every family and its dashes, a transform that lays the cell on the sheet, and an even-odd assignment on the hatch record. Hatches of the same pattern share one tiling. The hatch record still holds the pattern's name, angle and scale, so a reader that skips stream 25 draws what it drew before. A pattern with no period within 64 cells, or more than 256 lines in a period, gets no tiling and the conversion counts it as `fill_paint.pattern-not-periodic`. A dot (a zero dash) is a hairline a hundredth of the line spacing long. `PvecConversionOutput::hatch_patterns` stays, and a plot still reads the families from it. Tests in `tests/pvec_1989_hatch_tiling.rs`.
+
 ## [0.9.0] - 2026-12-29
 
 ### Breaking
