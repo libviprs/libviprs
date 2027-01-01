@@ -227,6 +227,8 @@ pub struct PvecConversionOutput {
     pub id_map: Option<Vec<u8>>,
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub thumbnail: Option<Vec<u8>>,
+    #[cfg(feature = "pvec-raster-thumbnail")]
+    pub thumbnail_stats: Option<crate::pvec::thumbnail::ThumbnailStats>,
 }
 
 pub struct PvecConversion<'a> {
@@ -258,6 +260,10 @@ pub struct PvecConversion<'a> {
     carried: u64,
     #[cfg(feature = "pvec-raster-thumbnail")]
     thumbnail_width: Option<u32>,
+    #[cfg(feature = "pvec-raster-thumbnail")]
+    thumbnail_style: crate::thumbnail::ThumbnailStyle,
+    #[cfg(feature = "pvec-raster-thumbnail")]
+    thumbnail_supersample: u32,
     xrefs: Vec<(String, CadSource<'a>)>,
     xrefs_dir: Option<PathBuf>,
     xref_note: Arc<Mutex<xref::XrefNote>>,
@@ -343,6 +349,10 @@ impl<'a> PvecConversion<'a> {
             model_cache: None,
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail_width: None,
+            #[cfg(feature = "pvec-raster-thumbnail")]
+            thumbnail_style: crate::thumbnail::ThumbnailStyle::default(),
+            #[cfg(feature = "pvec-raster-thumbnail")]
+            thumbnail_supersample: 1,
             xrefs: Vec::new(),
             xrefs_dir: None,
             xref_note: Arc::default(),
@@ -504,6 +514,21 @@ impl<'a> PvecConversion<'a> {
     #[must_use]
     pub fn thumbnail(mut self, width_px: u32) -> Self {
         self.thumbnail_width = Some(width_px);
+        self
+    }
+
+    #[cfg(feature = "pvec-raster-thumbnail")]
+    #[must_use]
+    pub fn thumbnail_style(mut self, style: crate::thumbnail::ThumbnailStyle) -> Self {
+        self.thumbnail_style = style;
+        self
+    }
+
+    #[cfg(feature = "pvec-raster-thumbnail")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn thumbnail_supersample(mut self, factor: u32) -> Self {
+        self.thumbnail_supersample = factor;
         self
     }
 
@@ -3672,6 +3697,10 @@ impl<'a> PvecConversion<'a> {
         }
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_width = self.thumbnail_width;
+        #[cfg(feature = "pvec-raster-thumbnail")]
+        let thumbnail_style = self.thumbnail_style;
+        #[cfg(feature = "pvec-raster-thumbnail")]
+        let thumbnail_supersample = self.thumbnail_supersample;
         let (ask_texts, ask_fills) = (self.texts, self.fills);
         let params = if self.revision.is_some() {
             Some(self.canonical_params()?)
@@ -4216,9 +4245,15 @@ impl<'a> PvecConversion<'a> {
                 let paper = report.sheet.as_ref().is_some_and(|s| s.frame == "paper");
                 let margin = if paper { 0.0 } else { 0.02 };
                 match area.filter(|_| written == 0) {
-                    Some([x0, y0, x1, y1]) => {
-                        draw([x0, y0], [x1, y1], std::iter::empty(), width, 0.0)
-                    }
+                    Some([x0, y0, x1, y1]) => draw(
+                        [x0, y0],
+                        [x1, y1],
+                        std::iter::empty(),
+                        width,
+                        0.0,
+                        &thumbnail_style,
+                        thumbnail_supersample,
+                    ),
                     None => {
                         let reader = crate::pvec::publish::open_published(dest)
                             .map_err(|e| ThumbnailError::Artifact(e.to_string()))?;
@@ -4226,7 +4261,15 @@ impl<'a> PvecConversion<'a> {
                             .entities()
                             .map_err(|e| ThumbnailError::Artifact(e.to_string()))?;
                         let b = reader.manifest().bounds;
-                        draw(b.min, b.max, curves.iter().map(|(_, c)| c), width, margin)
+                        draw(
+                            b.min,
+                            b.max,
+                            curves.iter().map(|(_, c)| c),
+                            width,
+                            margin,
+                            &thumbnail_style,
+                            thumbnail_supersample,
+                        )
                     }
                 }
             })
@@ -4257,6 +4300,8 @@ impl<'a> PvecConversion<'a> {
             id_map,
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail,
+            #[cfg(feature = "pvec-raster-thumbnail")]
+            thumbnail_stats: None,
         })
     }
 }

@@ -567,7 +567,7 @@ pvec-write = ["pvec-normalized", "pvec-raster", "dep:pvec-facade", "dep:pvec-cap
 pvec-convert = ["pvec-write", "dwg-acadrust"]
 # `pvec::thumbnail` and `PvecConversion::thumbnail` (issue #1629): a PNG of a sheet at a width the caller picks,
 # strokes only, drawn through resvg (already an optional dependency, so nothing new in the tree).
-pvec-raster-thumbnail = ["pvec-convert", "svg"]
+pvec-raster-thumbnail = ["pvec-convert", "svg", "dep:png"]
 # Documentation-only deprecated alias for `object-store-sink`. Cargo has no
 # mechanism to mark a feature deprecated, so enabling `s3` emits NO build-time
 # warning: consumers pinned to `features = ["s3"]` get zero automated signal
@@ -738,6 +738,7 @@ lopdf = { workspace = true }
 moxcms = { workspace = true }
 openjpeg2-pure = { workspace = true, optional = true }
 pdfium-render = { workspace = true, optional = true }
+png = { version = "0.18", optional = true }
 rav1d = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }
 rustfft = { workspace = true }

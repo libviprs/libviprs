@@ -156,6 +156,9 @@ pub mod streaming_mapreduce;
 pub mod svg;
 pub(crate) mod sync_queue;
 pub mod textio;
+#[cfg(feature = "pvec-raster-thumbnail")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pvec-raster-thumbnail")))]
+pub mod thumbnail;
 pub mod uhdr;
 pub mod vector;
 pub mod verify;
