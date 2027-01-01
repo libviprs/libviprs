@@ -112,8 +112,8 @@ use crate::pvec::regions::{
 };
 use crate::pvec::report::{
     BoundsSplit, CapabilitySummary, ComponentsSummary, ConversionReport, EntityRow, RegionsSummary,
-    ReportBuilder, ReportError, SheetPlotSummary, SheetSummary, SheetViewport, UnresolvedXrefRow,
-    ViewSummary, XrefSummary,
+    ReportBuilder, ReportError, RowsDropped, SheetPlotSummary, SheetSummary, SheetViewport,
+    UnresolvedXrefRow, ViewSummary, XrefSummary,
 };
 use crate::pvec::style::{
     DwgLineweight, LineStyleComponent, StrokeWidth, dwg_line_style, dwg_style_input,
@@ -252,6 +252,7 @@ pub struct PvecConversion<'a> {
     deadline: Option<std::time::Duration>,
     empty_sheet_ok: bool,
     plot_mode: bool,
+    keep_rows: bool,
     monochrome: bool,
     model_cache: Option<Arc<Mutex<Option<Arc<ModelPass>>>>>,
     carried: u64,
@@ -336,6 +337,7 @@ impl<'a> PvecConversion<'a> {
             deadline: None,
             empty_sheet_ok: false,
             plot_mode: false,
+            keep_rows: true,
             monochrome: false,
             carried: 0,
             model_cache: None,
@@ -720,6 +722,9 @@ impl<'a> PvecConversion<'a> {
         put("plot_style", format!("{:?}", self.plot_style));
         put("plot_settings", format!("{:?}", self.plot_settings));
         put("plot_mode", self.plot_mode.to_string());
+        if !self.keep_rows {
+            put("keep_rows", "0".to_owned());
+        }
         put("monochrome", self.monochrome.to_string());
         put("arc_sides", self.arc_sides.to_string());
         put("ole_previews", self.ole_previews.to_string());
@@ -3719,6 +3724,7 @@ impl<'a> PvecConversion<'a> {
         };
         let weak_keys = keys.iter().filter(|(_, k)| k.weak).count();
         let id_map: std::cell::RefCell<Option<Vec<u8>>> = std::cell::RefCell::new(None);
+        let slim = self.plot_mode || !self.keep_rows;
         let seal = |written: Option<(&BoundsReport, u64, u64)>,
                     refused: &[(EntityId, String)],
                     components: Option<ComponentsSummary>,
@@ -3764,6 +3770,24 @@ impl<'a> PvecConversion<'a> {
                     )
                     .map_err(PvecConvertError::Write)?,
                 );
+            }
+            if slim {
+                let before = report.diagnostics.len();
+                report.diagnostics.retain(|d| {
+                    !matches!(
+                        d.code,
+                        DiagnosticCode::EntityRequiresCapability
+                            | DiagnosticCode::EntityUnsupported
+                            | DiagnosticCode::EntityIgnoredByPolicy
+                            | DiagnosticCode::InsertNotExpanded
+                    )
+                });
+                report.diagnostics.shrink_to_fit();
+                report.rows_dropped = Some(RowsDropped {
+                    entities: report.totals.encountered,
+                    diagnostics: (before - report.diagnostics.len()) as u64,
+                });
+                report.entities = Vec::new();
             }
             Ok((report, fidelity))
         };

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A sheet converted by a `PvecLayoutSet` with `keep_rows(false)`, and a sheet drawn for a plot, no longer writes its per entity rows and per entity diagnostics into `<artifact>.report.json`. A plot sheet of a real drawing had a 0.79 GB report next to a 3 MB artifact. The file keeps the totals, the summaries and the other diagnostics, and says what it left out in a new optional `rows_dropped` field (issue #1988).
+
 ## [0.9.0] - 2026-12-29
 
 ### Breaking
