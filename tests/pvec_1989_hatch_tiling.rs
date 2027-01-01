@@ -397,7 +397,7 @@ fn issue_1989_tilings_over_the_stream_limit_are_counted_under_their_own_reason()
     let hatches = (0..1026)
         .map(|i| {
             pattern_hatch(
-                f64::from(i) * 70.0,
+                f64::from(i % 6) * 70.0,
                 vec![line(0.0, [0.0, 5.0 + f64::from(i) * 0.01], &[])],
             )
         })
