@@ -2706,6 +2706,19 @@ pub fn render_page_pdfium_budgeted_with(
     })
 }
 
+#[cfg(feature = "pvec-raster-thumbnail")]
+pub fn render_page_thumbnail(
+    path: &Path,
+    page: usize,
+    style: &crate::thumbnail::ThumbnailStyle,
+    width_px: u32,
+) -> Result<Vec<u8>, PdfError> {
+    let _ = (path, page, style, width_px);
+    Err(PdfError::UnsupportedFormat(
+        "render_page_thumbnail is not implemented yet (issue #1993, PR 2)".into(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
