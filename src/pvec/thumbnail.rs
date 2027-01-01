@@ -303,7 +303,7 @@ fn refine(
     match at(tm) {
         Some(pm) if depth > 0 => {
             let mid = [(p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0];
-            if (pm[0] - mid[0]).hypot(pm[1] - mid[1]) <= tolerance {
+            if (pm[0] - mid[0]).powi(2) + (pm[1] - mid[1]).powi(2) <= tolerance * tolerance {
                 points.push(p1);
             } else {
                 refine(at, [(t0, p0), (tm, pm)], tolerance, depth - 1, points);
@@ -379,7 +379,8 @@ fn flatten(
                     continue;
                 }
                 let far = points.last().is_none_or(|l| {
-                    (q[0] - l[0]).hypot(q[1] - l[1]) >= tolerance || i + 1 == vertices.len()
+                    (q[0] - l[0]).powi(2) + (q[1] - l[1]).powi(2) >= tolerance * tolerance
+                        || i + 1 == vertices.len()
                 });
                 if far {
                     points.push(q);
@@ -509,7 +510,7 @@ fn draw_scene<'c>(
             continue;
         }
         stats.curves += 1;
-        let extent = (bx1 - bx0).hypot(by1 - by0);
+        let extent = ((bx1 - bx0).powi(2) + (by1 - by0).powi(2)).sqrt();
         if extent < dot_extent * scale {
             let (cx, cy) = ((bx0 + bx1) / 2.0, (by0 + by1) / 2.0);
             if cx >= 0.0 && cy >= 0.0 && cx < f64::from(cw) && cy < height {
@@ -561,7 +562,7 @@ fn draw_scene<'c>(
             let spacing = fill
                 .lines
                 .iter()
-                .map(|l| l.step[0].hypot(l.step[1]) * view.sx)
+                .map(|l| (l.step[0].powi(2) + l.step[1].powi(2)).sqrt() * view.sx)
                 .fold(f64::INFINITY, f64::min);
             (1.0 / spacing).clamp(0.08, 0.5) as f32
         };
