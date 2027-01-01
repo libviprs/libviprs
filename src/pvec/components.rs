@@ -25,7 +25,7 @@ use pvec_capabilities::Registry;
 #[cfg(feature = "pvec-convert")]
 use pvec_components::{
     FontClass, FontFace, FontRun, HatchRecord, MAX_FONT_FACES, MAX_FONT_NAME, TextFontStream,
-    TextRecord, TextStream,
+    TextRecord, TextStream, Tiling, TilingPrimitive,
 };
 use pvec_facade::EntityId as PvecEntityId;
 // Also reached by `pdf_to_pvec` and `pdf_clip_stream`, which write streams of their own (#1578).
@@ -488,6 +488,202 @@ pub(crate) type Anchors = (
 );
 
 #[cfg(feature = "pvec-convert")]
+pub(crate) fn pattern_tiling(lines: &[PlacedPatternLine]) -> Option<Tiling> {
+    const MAX_MULTIPLE: u32 = 64;
+    const MAX_PRIMITIVES: usize = 256;
+    const MAX_LINES: f64 = 1024.0;
+    const TOLERANCE: f64 = 1e-6;
+    let first = lines.first()?;
+    let (dx, dy) = (first.direction[0], first.direction[1]);
+    let dot = |a: [f64; 2], b: [f64; 2]| a[0] * b[0] + a[1] * b[1];
+    let local = |v: [f64; 2]| [v[0] * dx + v[1] * dy, -v[0] * dy + v[1] * dx];
+    struct Family {
+        origin: [f64; 2],
+        direction: [f64; 2],
+        normal: [f64; 2],
+        step: [f64; 2],
+        across: f64,
+        along: f64,
+        period: f64,
+        dashes: Vec<f64>,
+    }
+    let families: Vec<Family> = lines
+        .iter()
+        .filter_map(|l| {
+            let direction = local(l.direction);
+            let normal = [-direction[1], direction[0]];
+            let step = local(l.step);
+            let origin = local([l.origin[0] - first.origin[0], l.origin[1] - first.origin[1]]);
+            let period: f64 = l.dashes.iter().map(|d| d.abs()).sum();
+            let across = dot(step, normal);
+            (across.is_finite()
+                && across.abs() > 1e-12
+                && period.is_finite()
+                && origin.iter().all(|v| v.is_finite()))
+            .then(|| Family {
+                origin,
+                direction,
+                normal,
+                step,
+                across,
+                along: dot(step, direction),
+                period,
+                dashes: l.dashes.clone(),
+            })
+        })
+        .collect();
+    if families.is_empty() {
+        return None;
+    }
+    let whole = |x: f64| (x - x.round()).abs() < TOLERANCE;
+    let repeats = |v: [f64; 2]| {
+        families.iter().all(|f| {
+            let k = dot(v, f.normal) / f.across;
+            whole(k)
+                && (f.period == 0.0
+                    || whole((dot(v, f.direction) - k.round() * f.along) / f.period))
+        })
+    };
+    let size = |axis: [f64; 2]| {
+        let mut candidates: Vec<f64> = Vec::new();
+        for f in &families {
+            let across_axis = dot(axis, f.normal).abs();
+            let unit = if across_axis > 1e-9 {
+                f.across.abs() / across_axis
+            } else if f.period > 0.0 {
+                f.period
+            } else {
+                continue;
+            };
+            candidates.extend((1..=MAX_MULTIPLE).map(|m| unit * f64::from(m)));
+            let along_axis = dot(axis, f.direction).abs();
+            if f.period > 0.0 && along_axis > 1e-9 {
+                candidates.extend((1..=MAX_MULTIPLE).map(|m| f.period / along_axis * f64::from(m)));
+            }
+        }
+        candidates.sort_by(f64::total_cmp);
+        if candidates.is_empty() {
+            return families
+                .iter()
+                .map(|f| f.across.abs())
+                .min_by(f64::total_cmp);
+        }
+        candidates
+            .into_iter()
+            .find(|c| repeats([axis[0] * c, axis[1] * c]))
+    };
+    let width = size([1.0, 0.0])?;
+    let height = size([0.0, 1.0])?;
+    let edge = 1e-9 * width.max(height);
+    let mut primitives: Vec<TilingPrimitive> = Vec::new();
+    for f in &families {
+        let spread = [[0.0, 0.0], [width, 0.0], [0.0, height], [width, height]]
+            .map(|c| dot([c[0] - f.origin[0], c[1] - f.origin[1]], f.normal) / f.across);
+        let low = spread.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = spread.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let (k0, k1) = ((low - 1e-9).ceil(), (high + 1e-9).floor());
+        if k1 - k0 > MAX_LINES {
+            return None;
+        }
+        let dot_length = f.across.abs() / 100.0;
+        let mut k = k0;
+        while k <= k1 {
+            let p = [f.origin[0] + k * f.step[0], f.origin[1] + k * f.step[1]];
+            k += 1.0;
+            let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
+            let mut outside = false;
+            for (axis, extent) in [(0, width), (1, height)] {
+                if f.direction[axis].abs() < 1e-12 {
+                    outside |= p[axis] < -edge || p[axis] > extent + edge;
+                } else {
+                    let (a, b) = (
+                        -p[axis] / f.direction[axis],
+                        (extent - p[axis]) / f.direction[axis],
+                    );
+                    t0 = t0.max(a.min(b));
+                    t1 = t1.min(a.max(b));
+                }
+            }
+            if outside || t1.partial_cmp(&t0).is_none_or(std::cmp::Ordering::is_lt) {
+                continue;
+            }
+            let at = |t: f64| [p[0] + t * f.direction[0], p[1] + t * f.direction[1]];
+            let (e0, e1) = (at(t0), at(t1));
+            if (e0[1] - height).abs() < edge && (e1[1] - height).abs() < edge
+                || (e0[0] - width).abs() < edge && (e1[0] - width).abs() < edge
+            {
+                continue;
+            }
+            let mut piece = |a: f64, b: f64| {
+                primitives.push(TilingPrimitive::Polyline {
+                    rgba: 0x0000_00ff,
+                    width: 0.0,
+                    points: vec![at(a), at(b)],
+                });
+            };
+            if f.period == 0.0 {
+                if t1 - t0 > edge {
+                    piece(t0, t1);
+                }
+            } else {
+                if (t1 - t0) / f.period * f.dashes.len() as f64 > MAX_PRIMITIVES as f64 {
+                    return None;
+                }
+                let mut start = (t0 / f.period).floor() * f.period;
+                'cycles: loop {
+                    let mut pos = start;
+                    for d in &f.dashes {
+                        let (a, b) = (pos, pos + d.abs());
+                        pos = b;
+                        if a >= t1 {
+                            break 'cycles;
+                        }
+                        if *d < 0.0 {
+                            continue;
+                        }
+                        if b > a {
+                            let (lo, hi) = (a.max(t0), b.min(t1));
+                            if hi - lo > edge {
+                                piece(lo, hi);
+                            }
+                        } else if a >= t0 && a < t1 {
+                            piece(a - dot_length / 2.0, a + dot_length / 2.0);
+                        }
+                    }
+                    start = pos;
+                }
+            }
+            if primitives.len() > MAX_PRIMITIVES {
+                return None;
+            }
+        }
+    }
+    if primitives.is_empty() {
+        return None;
+    }
+    let cells = [
+        dot(first.origin, [dx, dy]) / width,
+        dot(first.origin, [-dy, dx]) / height,
+    ]
+    .map(|c| {
+        let snapped = ((c - c.floor()) * 1e4).round() / 1e4;
+        if snapped >= 1.0 { 0.0 } else { snapped }
+    });
+    let shift = [
+        cells[0] * width * dx - cells[1] * height * dy,
+        cells[0] * width * dy + cells[1] * height * dx,
+    ];
+    Some(Tiling {
+        coloured: false,
+        x_step: width,
+        y_step: height,
+        cell: [0.0, 0.0, width, height],
+        transform: [dx, -dy, dy, dx, shift[0], shift[1]],
+        primitives,
+    })
+}
+
+#[cfg(feature = "pvec-convert")]
 /// The text and hatch streams for the annotations a run mapped, against the artifact written with
 /// `source_ids`. A text hangs on its anchor, a hatch lists its boundary entities; one the writer
 /// refused is left out of a boundary (and the hatch with it when none is left), and a record PVec
@@ -501,10 +697,10 @@ pub(crate) fn annotation_streams(
     fills: &[(Vec<EntityId>, FillBody)],
     source_ids: &[EntityId],
 ) -> Result<(Vec<Stream>, Vec<DroppedRow>, PatternMap, Anchors), ComponentsError> {
-    // PVec's bounds, as for `build_streams`.
     const MAX_NAME: usize = 255;
     const MAX_TEXT: usize = 4_096;
     const MAX_BOUNDARY: usize = 4_096;
+    const MAX_TILINGS: usize = 1_024;
     let registry = Registry::v1();
     let pvec_ids: BTreeMap<EntityId, PvecEntityId> = source_ids
         .iter()
@@ -628,8 +824,9 @@ pub(crate) fn annotation_streams(
         }
     }
     let mut records = Vec::new();
+    let mut tilings: Vec<Tiling> = Vec::new();
+    let mut assignments: Vec<FillAssignment> = Vec::new();
     let mut patterns: BTreeMap<u32, Vec<PlacedPatternLine>> = BTreeMap::new();
-    // The hatch records that are the background itself, by place in the hatch stream (capability 27).
     let mut paper: Vec<u32> = Vec::new();
     for (ids, f) in fills {
         let boundary: Vec<PvecEntityId> = ids
@@ -665,6 +862,26 @@ pub(crate) fn annotation_streams(
         };
         if !f.lines.is_empty() {
             patterns.insert(boundary[0].index(), f.lines.clone());
+            match pattern_tiling(&f.lines) {
+                Some(tiling) => {
+                    let known = tilings.iter().position(|t| *t == tiling);
+                    let at = known.or_else(|| {
+                        (tilings.len() < MAX_TILINGS).then(|| {
+                            tilings.push(tiling);
+                            tilings.len() - 1
+                        })
+                    });
+                    match at {
+                        Some(at) => assignments.push(FillAssignment {
+                            hatch: u32::try_from(records.len()).unwrap_or(u32::MAX),
+                            rule: FillRule::EvenOdd,
+                            paint: FillSource::Tiling(at as u32),
+                        }),
+                        None => drop_row(*first, "fill_paint", "too-many-tilings"),
+                    }
+                }
+                None => drop_row(*first, "fill_paint", "pattern-not-periodic"),
+            }
         }
         if f.paper {
             paper.push(u32::try_from(records.len()).unwrap_or(u32::MAX));
@@ -683,6 +900,14 @@ pub(crate) fn annotation_streams(
                 .into_stream(&registry)
                 .map_err(|e| refused(&e))?,
         );
+        if !assignments.is_empty() {
+            let fill_paint = FillPaintStream {
+                gradients: Vec::new(),
+                tilings,
+                assignments,
+            };
+            out.push(fill_paint.into_stream(&registry).map_err(|e| refused(&e))?);
+        }
         if !paper.is_empty() {
             out.push(
                 pvec_components::BackgroundFillStream { hatches: paper }
