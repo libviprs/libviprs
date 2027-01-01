@@ -1,0 +1,20 @@
+romans.shx and romand.shx in this directory are
+Hershey Roman Simplex and Duplex, SHX-compatible stand-ins for ROMANS and ROMAND.
+They are compiled from the Hershey fonts rowmans.jhf and rowmand.jhf
+(github.com/kamalmostafa/hershey-fonts, commit 1356bf2f83d380fcef68c887e88675eb9d445d86) by
+tools/jhf2shx with --space=21, so a space advances 21 font units instead of Hershey's 16. They are
+not copies of any other vendor's font files.
+
+libviprs sets text in them only when a DWG text style names ROMANS or ROMAND and the fonts directory
+has no file of that name. A file given there always wins.
+
+The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National
+Bureau of Standards. The format of the font data in this distribution was originally created by
+James Hurt, Cognition, Inc., 900 Technology Park Drive, Billerica, MA 01821.
+
+HERSHEY-ACKNOWLEDGEMENT.txt holds the full use restriction text. It has to stay with these files
+wherever they are copied: the crate package, a binary that embeds them, and release notes.
+
+To rebuild them:
+  jhf2shx rowmans.jhf romans.shx "Roman Simplex from Hershey rowmans" --space=21 127=176
+  jhf2shx rowmand.jhf romand.shx "Roman Duplex from Hershey rowmand" --space=21 127=176

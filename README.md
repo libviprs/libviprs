@@ -398,6 +398,10 @@ See the [libviprs-dep pdfium README](https://github.com/libviprs/libviprs-dep/tr
 | [libviprs-cli](../libviprs-cli) | Command-line interface (`viprs` binary) |
 | [libviprs-tests](../libviprs-tests) | Integration tests and fixtures, including end-to-end PDF-to-pyramid tests for `blueprint.pdf` and `blueprint-mix.pdf` |
 
+## Third-party data
+
+`data/hershey/` holds Hershey Roman Simplex and Duplex, SHX-compatible stand-ins for ROMANS and ROMAND, which a DWG plot uses for a text style naming one of those two when the fonts directory has no file of that name. The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National Bureau of Standards, and their use needs the acknowledgement in `data/hershey/HERSHEY-ACKNOWLEDGEMENT.txt` to travel with them. It is in the crate package next to the font data, and `data/hershey/NOTICE` says where the files come from and how `tools/jhf2shx` rebuilds them. The Liberation-derived face under `fonts/` has its own licence file there.
+
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the dependency rule: what this crate will

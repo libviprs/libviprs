@@ -484,6 +484,7 @@ readme = "README.md"
 include = [
     "/src/",
     "/fonts/",
+    "/data/",
     "/Cargo.toml",
     "/LICENSE",
     "/README.md",

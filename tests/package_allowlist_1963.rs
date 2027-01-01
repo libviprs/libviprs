@@ -30,7 +30,7 @@ fn issue_1963_the_package_carries_only_allowlisted_paths() {
         "README.md",
         "CHANGELOG.md",
     ];
-    let allowed_dirs = ["src/", "fonts/"];
+    let allowed_dirs = ["src/", "fonts/", "data/"];
     let files = packaged_files();
     let strays: Vec<&String> = files
         .iter()
@@ -87,6 +87,24 @@ fn issue_1963_the_package_carries_no_tests_fixtures_or_captures() {
     assert!(
         !files.iter().any(|f| f == "run-tests.sh"),
         "the package still carries run-tests.sh"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn issue_1987_the_package_carries_the_hershey_data_and_its_acknowledgement() {
+    let files = packaged_files();
+    for kept in [
+        "data/hershey/romans.shx",
+        "data/hershey/romand.shx",
+        "data/hershey/HERSHEY-ACKNOWLEDGEMENT.txt",
+        "data/hershey/NOTICE",
+    ] {
+        assert!(files.iter().any(|f| f == kept), "the package lost {kept}");
+    }
+    assert!(
+        !files.iter().any(|f| f.starts_with("tools/")),
+        "the converter is not packaged"
     );
 }
 
