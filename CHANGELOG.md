@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **`ConversionReport` gains a public field `rows_dropped`** (`Option<RowsDropped>`, skipped when `None`, issue #1988), and `RowsDropped` is a new public type in `pvec::report`. The struct is not `#[non_exhaustive]`, so a struct literal outside this crate no longer compiles. A sheet that carries a source revision record also gets a different source revision hash than before when its set drops rows, because `keep_rows=0` is now part of the hashed conversion parameters, so its `.pvec` bytes differ.
+
 ### Added
 
 - **A DWG pattern hatch carries its pattern lines in the PVEC** (issue #1989). Each pattern hatch written with fills on now has a tiling in the fill paint stream (capability 25): one period of the pattern's line families as uncoloured polylines, a cell whose steps repeat every family and its dashes, a transform that lays the cell on the sheet, and an even-odd assignment on the hatch record. Hatches of the same pattern share one tiling. The hatch record still holds the pattern's name, angle and scale, so a reader that skips stream 25 draws what it drew before. A pattern with no period within 64 cells, or more than 256 lines in a period, gets no tiling and the conversion counts it as `fill_paint.pattern-not-periodic`. A dot (a zero dash) is a hairline a hundredth of the line spacing long. `PvecConversionOutput::hatch_patterns` stays, and a plot still reads the families from it. Tests in `tests/pvec_1989_hatch_tiling.rs`.
+
+### Fixed
+
+- A sheet converted by a `PvecLayoutSet` with `keep_rows(false)`, and a sheet drawn for a plot, no longer writes its per entity rows and per entity diagnostics into `<artifact>.report.json`. A plot sheet of a real drawing had a 0.79 GB report next to a 3 MB artifact. The file keeps the totals, the summaries and the other diagnostics, and says what it left out in a new optional `rows_dropped` field (issue #1988).
 
 ## [0.9.0] - 2026-12-29
 

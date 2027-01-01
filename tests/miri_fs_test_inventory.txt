@@ -1871,10 +1871,10 @@ annotated   fs-detected  tests/pvec_1706_repeated_vertex.rs::issue_1706_a_closed
 annotated   fs-detected  tests/pvec_1706_repeated_vertex.rs::issue_1706_a_2d_polyline_with_a_repeated_vertex_is_drawn
 annotated   fs-detected  tests/pvec_1706_repeated_vertex.rs::issue_1706_a_polyline_that_is_one_point_repeated_draws_nothing_and_does_not_fail
 annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1704_a_set_keeps_its_rows_by_default
-annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1704_a_set_that_drops_rows_keeps_them_in_the_report_file_only
+annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1704_a_set_that_drops_rows_keeps_them_in_neither_the_outcome_nor_the_report_file
 annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1973_a_set_that_drops_rows_drops_the_per_entity_diagnostics_too
 annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1973_a_set_that_keeps_rows_keeps_the_diagnostics
-annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1973_dropping_diagnostics_changes_no_count_summary_or_report_file
+annotated   fs-detected  tests/pvec_1704_layout_set_rows.rs::issue_1973_dropping_diagnostics_changes_no_count_or_summary
 annotated   fs-detected  tests/pvec_1704_plot_memory.rs::issue_1704_the_peak_does_not_move_when_the_sheet_count_grows_fivefold
 annotated   fs-detected  tests/pvec_1704_plot_stream.rs::issue_1704_a_cancel_part_way_leaves_no_file_and_an_existing_output_alone
 annotated   fs-detected  tests/pvec_1704_plot_stream.rs::issue_1704_a_deadline_part_way_leaves_no_file
@@ -2293,6 +2293,13 @@ annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::width_factors_at_and_
 annotated   fs-detected  tests/pvec_1973_layout_set_memory.rs::issue_1973_the_peak_does_not_grow_with_the_sheets_finished
 annotated   fs-detected  tests/pvec_1979_duplicate_attribute_tags.rs::issue_1979_each_attdef_of_a_repeated_tag_draws_its_own_attrib
 annotated   fs-detected  tests/pvec_1979_duplicate_attribute_tags.rs::issue_1979_an_empty_later_attrib_stays_empty_instead_of_repeating_the_first
+annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_a_set_that_keeps_rows_writes_the_whole_report_file
+annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_other_diagnostics_stay_in_the_report_file
+annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_report_file_of_a_set_that_drops_rows_has_no_entity_rows
+annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_report_file_of_a_set_that_drops_rows_has_no_per_entity_diagnostics
+annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_report_file_of_a_set_that_drops_rows_is_a_fraction_of_the_whole_one
+annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_report_file_of_a_set_that_drops_rows_keeps_its_counts
+annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_report_file_says_how_many_rows_it_dropped
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_dot_pattern_has_a_dot_in_the_tile_for_each_zero_length_dash
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_pattern_hatch_is_assigned_a_tiling_in_the_fill_paint_stream
 annotated   fs-detected  tests/pvec_1989_hatch_tiling.rs::issue_1989_a_solid_hatch_gets_no_tiling
