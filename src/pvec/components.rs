@@ -635,6 +635,9 @@ pub(crate) fn pattern_tiling(lines: &[PlacedPatternLine]) -> Option<Tiling> {
                     for d in &f.dashes {
                         let (a, b) = (pos, pos + d.abs());
                         pos = b;
+                        if a >= t1 {
+                            break 'cycles;
+                        }
                         if *d < 0.0 {
                             continue;
                         }
@@ -645,9 +648,6 @@ pub(crate) fn pattern_tiling(lines: &[PlacedPatternLine]) -> Option<Tiling> {
                             }
                         } else if a >= t0 && a < t1 {
                             piece(a - dot_length / 2.0, a + dot_length / 2.0);
-                        }
-                        if a >= t1 {
-                            break 'cycles;
                         }
                     }
                     start = pos;
@@ -661,12 +661,24 @@ pub(crate) fn pattern_tiling(lines: &[PlacedPatternLine]) -> Option<Tiling> {
     if primitives.is_empty() {
         return None;
     }
+    let cells = [
+        dot(first.origin, [dx, dy]) / width,
+        dot(first.origin, [-dy, dx]) / height,
+    ]
+    .map(|c| {
+        let snapped = ((c - c.floor()) * 1e4).round() / 1e4;
+        if snapped >= 1.0 { 0.0 } else { snapped }
+    });
+    let shift = [
+        cells[0] * width * dx - cells[1] * height * dy,
+        cells[0] * width * dy + cells[1] * height * dx,
+    ];
     Some(Tiling {
         coloured: false,
         x_step: width,
         y_step: height,
         cell: [0.0, 0.0, width, height],
-        transform: [dx, -dy, dy, dx, first.origin[0], first.origin[1]],
+        transform: [dx, -dy, dy, dx, shift[0], shift[1]],
         primitives,
     })
 }
@@ -851,21 +863,24 @@ pub(crate) fn annotation_streams(
         if !f.lines.is_empty() {
             patterns.insert(boundary[0].index(), f.lines.clone());
             match pattern_tiling(&f.lines) {
-                Some(tiling) if tilings.len() < MAX_TILINGS || tilings.contains(&tiling) => {
-                    let at = tilings
-                        .iter()
-                        .position(|t| *t == tiling)
-                        .unwrap_or_else(|| {
+                Some(tiling) => {
+                    let known = tilings.iter().position(|t| *t == tiling);
+                    let at = known.or_else(|| {
+                        (tilings.len() < MAX_TILINGS).then(|| {
                             tilings.push(tiling);
                             tilings.len() - 1
-                        });
-                    assignments.push(FillAssignment {
-                        hatch: u32::try_from(records.len()).unwrap_or(u32::MAX),
-                        rule: FillRule::EvenOdd,
-                        paint: FillSource::Tiling(at as u32),
+                        })
                     });
+                    match at {
+                        Some(at) => assignments.push(FillAssignment {
+                            hatch: u32::try_from(records.len()).unwrap_or(u32::MAX),
+                            rule: FillRule::EvenOdd,
+                            paint: FillSource::Tiling(at as u32),
+                        }),
+                        None => drop_row(*first, "fill_paint", "too-many-tilings"),
+                    }
                 }
-                _ => drop_row(*first, "fill_paint", "pattern-not-periodic"),
+                None => drop_row(*first, "fill_paint", "pattern-not-periodic"),
             }
         }
         if f.paper {
