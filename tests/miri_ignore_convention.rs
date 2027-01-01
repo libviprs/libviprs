@@ -72,11 +72,11 @@ const ANCHOR_FILES: &[&str] = &[
 const EXPECTED_SRC_ANNOTATIONS: usize = 268;
 const EXPECTED_SRC_MODULES: usize = 32;
 
-const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 78;
+const EXPECTED_PROCESS_SPAWNING_TESTS: usize = 79;
 
 const UNANNOTATED_FS_EXCEPTIONS: &[&str] = &[];
 
-const EXPECTED_FS_TOUCHING_TESTS: usize = 2095;
+const EXPECTED_FS_TOUCHING_TESTS: usize = 2111;
 
 fn repo_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
