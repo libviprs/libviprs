@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use pvec_facade::Curve;
@@ -190,7 +190,7 @@ pub(crate) fn from_artifact(
     let curves = reader
         .entities()
         .map_err(|e| ThumbnailError::Artifact(e.to_string()))?;
-    let hidden: HashSet<pvec_facade::EntityId> = reader
+    let hidden: BTreeSet<pvec_facade::EntityId> = reader
         .streams()
         .ok()
         .and_then(|(streams, _)| {
@@ -243,7 +243,7 @@ pub fn thumbnail(artifact: &Path, width_px: u32) -> Result<Vec<u8>, ThumbnailErr
 }
 
 struct Pen {
-    groups: HashMap<u16, PathBuilder>,
+    groups: BTreeMap<u16, PathBuilder>,
     pending: u64,
     peak: u64,
 }
@@ -275,7 +275,7 @@ impl Pen {
     }
 
     fn flush(&mut self, canvas: &mut Pixmap, look: &dyn Fn(u16) -> (f32, u8)) {
-        for (key, path) in self.groups.drain() {
+        for (key, path) in std::mem::take(&mut self.groups) {
             let Some(path) = path.finish() else { continue };
             let (width, alpha) = look(key);
             let mut paint = Paint::default();
@@ -462,7 +462,7 @@ fn draw_scene<'c>(
         canvas_bytes: budget_bytes(view.width_px, view.height_px),
         ..ThumbnailStats::default()
     };
-    let fill_of: HashMap<EntityId, usize> = scene
+    let fill_of: BTreeMap<EntityId, usize> = scene
         .fills
         .iter()
         .enumerate()
@@ -471,7 +471,7 @@ fn draw_scene<'c>(
         .collect();
     let mut rings: Vec<Vec<Vec<[f64; 2]>>> = vec![Vec::new(); scene.fills.len()];
     let mut pen = Pen {
-        groups: HashMap::new(),
+        groups: BTreeMap::new(),
         pending: 0,
         peak: 0,
     };
