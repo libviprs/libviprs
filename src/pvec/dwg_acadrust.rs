@@ -2141,6 +2141,7 @@ impl DwgProvider for AcadrustProvider {
         let name = match self.doc.get_entity(acr::Handle::new(handle.get()))? {
             EntityType::Text(t) => &t.style,
             EntityType::MText(m) => &m.style,
+            EntityType::AttributeDefinition(a) => &a.text_style,
             _ => return None,
         };
         let entry = self.doc.text_styles.get(name).or_else(|| {

@@ -2293,6 +2293,13 @@ annotated   fs-detected  tests/pvec_1962_dwg_text_font.rs::width_factors_at_and_
 annotated   fs-detected  tests/pvec_1973_layout_set_memory.rs::issue_1973_the_peak_does_not_grow_with_the_sheets_finished
 annotated   fs-detected  tests/pvec_1979_duplicate_attribute_tags.rs::issue_1979_each_attdef_of_a_repeated_tag_draws_its_own_attrib
 annotated   fs-detected  tests/pvec_1979_duplicate_attribute_tags.rs::issue_1979_an_empty_later_attrib_stays_empty_instead_of_repeating_the_first
+annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_a_right_aligned_narrow_run_keeps_its_right_edge
+annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_a_style_naming_only_the_narrow_bold_file_is_set_narrow
+annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_an_attribute_is_set_in_the_style_of_its_definition
+annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_arial_narrow_missing_from_the_fonts_directory_is_noted_and_set_narrow
+annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_arial_narrow_without_a_fonts_directory_is_set_at_arial_narrow_width
+annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_the_width_factor_scales_a_truetype_face_from_the_fonts_directory
+annotated   fs-detected  tests/pvec_1985_narrow_text.rs::issue_1985_the_width_factor_scales_built_in_text
 annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_a_set_that_keeps_rows_writes_the_whole_report_file
 annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_other_diagnostics_stay_in_the_report_file
 annotated   fs-detected  tests/pvec_1988_plot_report.rs::issue_1988_the_report_file_of_a_set_that_drops_rows_has_no_entity_rows
