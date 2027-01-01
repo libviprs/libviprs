@@ -10,7 +10,6 @@ use thiserror::Error;
 use super::{PvecConversion, PvecConversionOutput, PvecConvertError, report_failure};
 use crate::cad::CadSource;
 use crate::observe::EngineEvent;
-use crate::pvec::diagnostics::DiagnosticCode;
 use crate::pvec::dwg_acadrust::AcadrustProvider;
 use crate::pvec::publish::{PublishError, report_path};
 use crate::pvec::report::SheetSummary;
@@ -326,6 +325,7 @@ impl<'a> PvecLayoutSet<'a> {
                     .view_profile(ViewProfile::print_profile(layout.name.as_str())),
             );
             c.view_profile.space = SpaceSelection::PaperLayout(layout.name.clone());
+            c.keep_rows = self.keep_rows;
             c.revision.clone_from(&revision);
             if let Some(previous) = &self.identity {
                 c.identity = Some(previous(&name));
@@ -397,21 +397,6 @@ impl<'a> PvecLayoutSet<'a> {
                 outcome = Err(SheetSkip::Failed(PvecConvertError::Publish(
                     PublishError::Io(e),
                 )));
-            }
-            if !self.keep_rows
-                && let Ok(done) = &mut outcome
-            {
-                done.report.entities = Vec::new();
-                done.report.diagnostics.retain(|d| {
-                    !matches!(
-                        d.code,
-                        DiagnosticCode::EntityRequiresCapability
-                            | DiagnosticCode::EntityUnsupported
-                            | DiagnosticCode::EntityIgnoredByPolicy
-                            | DiagnosticCode::InsertNotExpanded
-                    )
-                });
-                done.report.diagnostics.shrink_to_fit();
             }
             let (status, reason, written) = match &outcome {
                 Ok(o) => ("written", None, Some(o.written)),
