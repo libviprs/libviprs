@@ -261,6 +261,12 @@ pub struct IdentitySummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowsDropped {
+    pub entities: u64,
+    pub diagnostics: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversionReport {
     pub schema_version: u32,
     pub totals: Totals,
@@ -283,6 +289,8 @@ pub struct ConversionReport {
     pub sheet: Option<SheetSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<IdentitySummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows_dropped: Option<RowsDropped>,
     pub entities: Vec<EntityRow>,
 }
 
@@ -488,6 +496,7 @@ impl ReportBuilder {
             pdf: None,
             sheet: None,
             identity: None,
+            rows_dropped: None,
             entities,
         })
     }

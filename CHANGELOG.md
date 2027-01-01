@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **`ConversionReport` gains a public field `rows_dropped`** (`Option<RowsDropped>`, skipped when `None`, issue #1988), and `RowsDropped` is a new public type in `pvec::report`. The struct is not `#[non_exhaustive]`, so a struct literal outside this crate no longer compiles. A sheet that carries a source revision record also gets a different source revision hash than before when its set drops rows, because `keep_rows=0` is now part of the hashed conversion parameters, so its `.pvec` bytes differ.
+
+### Fixed
+
+- A sheet converted by a `PvecLayoutSet` with `keep_rows(false)`, and a sheet drawn for a plot, no longer writes its per entity rows and per entity diagnostics into `<artifact>.report.json`. A plot sheet of a real drawing had a 0.79 GB report next to a 3 MB artifact. The file keeps the totals, the summaries and the other diagnostics, and says what it left out in a new optional `rows_dropped` field (issue #1988).
+
 ## [0.9.0] - 2026-12-29
 
 ### Breaking
