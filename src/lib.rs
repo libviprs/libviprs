@@ -60,8 +60,7 @@
 //!   `PvecConversion::thumbnail`, which draw the converted sheet as a monochrome PNG (grey, or a
 //!   palette ramp when ink and paper are not black and white; 1, 4 or 8 bits) into
 //!   `PvecConversionOutput::thumbnail` (issues #1629 and #1993). No colour, plot style table or plot
-//!   configuration is read; the drawing's lineweights are. Joins `pvec-convert` and `svg`, and
-//!   adds the `png` encoder.
+//!   configuration is read; the drawing's lineweights are. Joins `pvec-convert` and `svg`.
 //! - **`serde`** — adds public `Serialize` / `Deserialize` derives to the wire
 //!   and config types ([`PyramidPlan`], [`EngineConfig`], [`TileCoord`],
 //!   [`Layout`], and the rest) so an out-of-process caller can rebuild a job
