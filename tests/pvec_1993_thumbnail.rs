@@ -784,11 +784,11 @@ fn pvec_1993_matches_the_supersampled_reference() {
             assert_eq!((w, h), (rw, rh));
             let score = ssim(&a, &b, w as usize, h as usize);
             let (floor, top) = match (dense, width) {
-                (false, _) => (0.90, 1.25),
-                (true, 128) => (0.50, 1.45),
-                (true, 256) => (0.65, 1.25),
-                (true, 512) => (0.80, 1.25),
-                (true, _) => (0.90, 1.25),
+                (false, _) => (0.95, 1.25),
+                (true, 128) => (0.58, 1.25),
+                (true, 256) => (0.84, 1.25),
+                (true, 512) => (0.90, 1.25),
+                (true, _) => (0.94, 1.25),
             };
             assert!(score >= floor, "{width} px, dense {dense}: SSIM {score}");
             let ratio = a.iter().sum::<f64>() / b.iter().sum::<f64>().max(1.0);
@@ -906,4 +906,62 @@ fn pvec_1993_empty_sheet_gives_blank_paper() {
     let (w, h, px) = luma(png_of(&out));
     assert_eq!((w, h), (200, 141));
     assert!(px.iter().all(|&p| p == 255), "paper all over");
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1993_a_tall_frame_is_widened_not_refused() {
+    let line = mock(
+        Vec::new(),
+        vec![line_on(1, "0", [0.0, 0.0], [0.0, 1000.0])],
+        plain_layers(),
+    );
+    let out = model_of("t17-tall", line, |c| c.thumbnail(512))
+        .expect("a vertical line converts with a thumbnail");
+    let (w, h, px) = luma(png_of(&out));
+    assert_eq!((w, h), (512, 4096), "the height is held at the side limit");
+    let ink_columns: Vec<usize> = (0..w as usize)
+        .filter(|x| (0..h as usize).any(|y| px[y * w as usize + x] < 250))
+        .collect();
+    assert!(!ink_columns.is_empty(), "the line is drawn");
+    let middle = w as usize / 2;
+    assert!(
+        ink_columns.iter().all(|x| x.abs_diff(middle) <= 3),
+        "the line stays at the centre of the widened frame: {ink_columns:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1993_supersample_is_clamped_and_budgeted() {
+    let square = || {
+        mock(
+            Vec::new(),
+            vec![
+                line_on(1, "0", [0.0, 0.0], [100.0, 70.0]),
+                line_on(2, "0", [0.0, 70.0], [100.0, 0.0]),
+            ],
+            plain_layers(),
+        )
+    };
+    for factor in [8u32, 1000, u32::MAX] {
+        let result = std::panic::catch_unwind(|| {
+            model_of(&format!("t18-{factor}"), square(), |c| {
+                let mut limits = SourceLimits::default();
+                limits.max_allocation_bytes = 32 * MIB;
+                c.limits(limits)
+                    .thumbnail(512)
+                    .thumbnail_supersample(factor)
+            })
+        });
+        match result.unwrap_or_else(|_| panic!("no panic at factor {factor}")) {
+            Err(PvecConvertError::AllocationBudget { stage, .. }) => {
+                assert_eq!(stage, "thumbnail")
+            }
+            other => panic!(
+                "factor {factor}: expected the allocation budget, got {:?}",
+                other.map(|_| ())
+            ),
+        }
+    }
 }
