@@ -2707,6 +2707,7 @@ pub fn render_page_pdfium_budgeted_with(
 }
 
 #[cfg(feature = "pvec-raster-thumbnail")]
+#[doc(hidden)]
 pub fn render_page_thumbnail(
     path: &Path,
     page: usize,

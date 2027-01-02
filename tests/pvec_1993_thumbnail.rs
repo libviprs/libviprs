@@ -785,9 +785,9 @@ fn pvec_1993_matches_the_supersampled_reference() {
             let score = ssim(&a, &b, w as usize, h as usize);
             let (floor, top) = match (dense, width) {
                 (false, _) => (0.95, 1.25),
-                (true, 128) => (0.58, 1.25),
-                (true, 256) => (0.84, 1.25),
-                (true, 512) => (0.90, 1.25),
+                (true, 128) => (0.59, 1.25),
+                (true, 256) => (0.85, 1.25),
+                (true, 512) => (0.91, 1.25),
                 (true, _) => (0.94, 1.25),
             };
             assert!(score >= floor, "{width} px, dense {dense}: SSIM {score}");

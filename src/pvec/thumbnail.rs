@@ -16,19 +16,6 @@ use crate::thumbnail::{MAX_THUMBNAIL_SIDE, ThumbnailStyle, encode_coverage};
 
 pub(crate) const INK_UNSET: u16 = 0xFFFE;
 pub(crate) const INK_HIDDEN: u16 = 0xFFFF;
-const DEFAULT_HUNDREDTHS: u16 = 25;
-const MODEL_PAPER_MM: f64 = 841.0;
-const BATCH_SEGMENTS: u64 = 65_536;
-const DOT_EXTENT_PX: f64 = 0.5;
-const TOLERANCE_PX: f64 = 0.25;
-const REFERENCE_TOLERANCE_PX: f64 = 0.05;
-const SEEDS: usize = 8;
-const HAIRLINE_GUARD: f64 = 1.001;
-const SEED_SPAN_PX: f64 = 4.0;
-const MAX_DEPTH: u32 = 14;
-const TEXT_TINT: f32 = 0.2;
-const CANCEL_EVERY: usize = 4096;
-const FIXED_BYTES: u64 = 2 << 20;
 
 #[derive(Debug, Error)]
 #[non_exhaustive]
@@ -48,6 +35,7 @@ pub enum ThumbnailError {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ThumbnailStats {
     pub width: u32,
     pub height: u32,
@@ -90,11 +78,13 @@ pub(crate) struct Request {
 }
 
 pub(crate) fn budget_bytes(width_px: u32, height_px: u32) -> u64 {
+    const FIXED_BYTES: u64 = 2 << 20;
     5 * u64::from(width_px) * u64::from(height_px) + FIXED_BYTES
 }
 
 impl View {
     fn new(lo: [f64; 2], hi: [f64; 2], request: &Request) -> Result<Self, ThumbnailError> {
+        const MODEL_PAPER_MM: f64 = 841.0;
         let width_px = request.width_px;
         if width_px == 0 {
             return Err(ThumbnailError::ZeroWidth);
@@ -265,13 +255,15 @@ pub fn thumbnail(artifact: &Path, width_px: u32) -> Result<Vec<u8>, ThumbnailErr
     from_artifact(artifact, &request, &CancelToken::new()).map(|(png, _)| png)
 }
 
-struct Pen {
+struct Pen<'t> {
     groups: BTreeMap<u16, PathBuilder>,
     pending: u64,
     peak: u64,
+    cancel: &'t CancelToken,
+    cancelled: bool,
 }
 
-impl Pen {
+impl Pen<'_> {
     fn add(
         &mut self,
         key: u16,
@@ -279,12 +271,16 @@ impl Pen {
         canvas: &mut Pixmap,
         look: &dyn Fn(u16) -> (f32, u8),
     ) {
+        const BATCH_SEGMENTS: u64 = 65_536;
         let mut at = 0;
-        while at + 1 < run.len() {
+        while at + 1 < run.len() && !self.cancelled {
             let end = (at + BATCH_SEGMENTS as usize).min(run.len() - 1);
             let segments = (end - at) as u64;
             if self.pending + segments > BATCH_SEGMENTS {
                 self.flush(canvas, look);
+                if self.cancelled {
+                    return;
+                }
             }
             let path = self.groups.entry(key).or_default();
             path.move_to(run[at][0] as f32, run[at][1] as f32);
@@ -298,6 +294,12 @@ impl Pen {
     }
 
     fn flush(&mut self, canvas: &mut Pixmap, look: &dyn Fn(u16) -> (f32, u8)) {
+        if self.cancel.is_cancelled() {
+            self.cancelled = true;
+            self.groups.clear();
+            self.pending = 0;
+            return;
+        }
         for (key, path) in std::mem::take(&mut self.groups) {
             let Some(path) = path.finish() else { continue };
             let (width, alpha) = look(key);
@@ -344,6 +346,7 @@ fn along(
     seeds: usize,
     points: &mut Vec<[f64; 2]>,
 ) {
+    const MAX_DEPTH: u32 = 14;
     let d = curve.domain();
     let (lo, hi) = (d.lo(), d.hi());
     let at = |t: f64| {
@@ -372,6 +375,8 @@ fn flatten(
     points: &mut Vec<[f64; 2]>,
     emit: &mut dyn FnMut(&[[f64; 2]]),
 ) {
+    const SEEDS: usize = 8;
+    const SEED_SPAN_PX: f64 = 4.0;
     points.clear();
     match curve {
         Curve::Line(_) => {}
@@ -450,6 +455,13 @@ fn draw_scene<'c>(
     request: &Request,
     cancel: &CancelToken,
 ) -> Result<(Vec<u8>, ThumbnailStats), ThumbnailError> {
+    const DEFAULT_HUNDREDTHS: u16 = 25;
+    const DOT_EXTENT_PX: f64 = 0.5;
+    const TOLERANCE_PX: f64 = 0.25;
+    const REFERENCE_TOLERANCE_PX: f64 = 0.05;
+    const HAIRLINE_GUARD: f64 = 1.001;
+    const TEXT_TINT: f32 = 0.2;
+    const CANCEL_EVERY: usize = 4096;
     let k = view.supersample;
     let scale = f64::from(k);
     let [cw, ch] = view.canvas;
@@ -498,6 +510,8 @@ fn draw_scene<'c>(
         groups: BTreeMap::new(),
         pending: 0,
         peak: 0,
+        cancel,
+        cancelled: false,
     };
     let mut points: Vec<[f64; 2]> = Vec::new();
     let (lo, hi) = (
@@ -551,8 +565,14 @@ fn draw_scene<'c>(
             pen.add(ink, run, &mut canvas, &look);
             stats.segments += run.len() as u64 - 1;
         });
+        if pen.cancelled {
+            return Err(ThumbnailError::Cancelled);
+        }
     }
     pen.flush(&mut canvas, &look);
+    if pen.cancelled {
+        return Err(ThumbnailError::Cancelled);
+    }
     stats.batch_peak_segments = pen.peak;
 
     let fill_with = |canvas: &mut Pixmap, path: SkPath, alpha: f32| {
@@ -640,4 +660,41 @@ fn draw_scene<'c>(
     let png = encode_coverage(&coverage, view.width_px, view.height_px, &request.style)
         .map_err(|e| ThumbnailError::Raster(e.to_string()))?;
     Ok((png, stats))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pvec_geometry::{Point2, Polyline};
+
+    #[test]
+    fn a_batch_flush_checks_for_cancellation() {
+        let zigzag = |x0: f64| {
+            let points: Vec<Point2> = (0..70_000)
+                .map(|i| Point2::new(x0 + f64::from(i % 2) * 5.0, f64::from(i) * 0.01))
+                .collect();
+            Curve::Polyline(Polyline::new(points).unwrap())
+        };
+        let (first, second) = (zigzag(0.0), zigzag(10.0));
+        let cancel = CancelToken::new();
+        let request = Request {
+            width_px: 512,
+            margin: 0.0,
+            mm_per_unit: None,
+            area: None,
+            frame_area: None,
+            ceiling: None,
+            style: ThumbnailStyle::default(),
+            supersample: 1,
+        };
+        let view = View::new([0.0, 0.0], [700.0, 700.0], &request).unwrap();
+        let items = [(&first, 0u64), (&second, 1)].into_iter().map(|(c, n)| {
+            if n == 1 {
+                cancel.cancel();
+            }
+            (EntityId::at(n), c, INK_UNSET)
+        });
+        let result = draw_scene(&view, items, &Scene::default(), &request, &cancel);
+        assert!(matches!(result, Err(ThumbnailError::Cancelled)));
+    }
 }
