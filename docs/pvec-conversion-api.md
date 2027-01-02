@@ -41,6 +41,8 @@ With `--features pvec-raster-thumbnail`, `PvecConversion::thumbnail(width_px)` a
 
 `pvec::thumbnail::thumbnail(artifact, width_px)` draws an artifact that is already published, framed on its declared bounds with no margin. It reads no lineweights and scales line widths as if the frame were 841 mm wide, so on a paper sheet smaller than that it draws thinner lines than the conversion does (about half the ink on a 420 mm sheet at 1024 px). Ask the conversion for the thumbnail when it has to match the sheet.
 
+With `pdfium` as well, `pdf::render_page_thumbnail(path, page, &ThumbnailStyle, width_px)` returns the same kind of PNG for one PDF page (`page` is 1-based, `/Rotate` applied): PDFium opens the file, renders only that page straight at `width_px` and the height its aspect gives (image cache limited, half-tone downsampling), and the bitmap is read as luma, so every colour becomes its grey and the ink is what is not paper. The bitmap is 4 bytes a pixel at the thumbnail size, never at the page size. A width over 4096 is `PdfError::ThumbnailTooLarge`, a zero width `PdfError::ThumbnailZeroWidth`. A page whose height would pass 4096 pixels is scaled down so its longer side is 4096, so the picture comes back narrower than the width asked; it is not refused. A page out of range is `PdfError::PageOutOfRange`, a password-protected file `PdfError::PasswordRequired`. PDFium decodes the images it paints at their own size, so a page full of large images costs that decode at any width.
+
 ## Profiles and the capability gate
 
 The caller says before the run which PVec capabilities it may use. An entity needing one outside the set is refused, never reshaped.

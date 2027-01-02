@@ -219,7 +219,7 @@ from here for exactly one commit.
 | Module | Description |
 |---|---|
 | `source` | Content sniffing and decode into a canonical `Raster` (see the decode list above) |
-| `pdf` | PDF parsing (lopdf) and optional rendering (PDFium), including budgeted render |
+| `pdf` | PDF parsing (lopdf) and optional rendering (PDFium), including budgeted render and, with `pdfium` and `pvec-raster-thumbnail`, `render_page_thumbnail`, the monochrome PNG of one page at the width asked for |
 | `raster` | Pixel buffer, region views, format normalization |
 | `pixel` | Pixel format definitions: the 14 `PixelFormat` carriers listed below |
 | `planner` | Tile math, level computation, layout generation |
@@ -235,7 +235,7 @@ from here for exactly one commit.
 | `pmtiles` | PMTiles v3 archive format: 127-byte header, Hilbert TileIDs, directories, metadata, ranged reads, and a streaming bounded-memory `Writer` |
 | `pvec` | The replaceable DWG provider traits for the analytic path (`DwgProvider`, `EntityCursor`, `RawEntity`, `ProviderCaps`, `InstancePath`); the acadrust provider is behind `dwg-acadrust` |
 | `pvec_convert` | The conversion API (feature `pvec-convert`): `PvecConversion`, one call from a DWG, a view profile and resource limits to a published `.pvec` and its conversion report |
-| `thumbnail` | The thumbnail look (feature `pvec-raster-thumbnail`): `ThumbnailStyle`, the one ink and one paper a DWG thumbnail is drawn in, and the side limit |
+| `thumbnail` | The thumbnail look (feature `pvec-raster-thumbnail`): `ThumbnailStyle`, the one ink and one paper a DWG or PDF thumbnail is drawn in, and the side limit |
 | `raster_pvec` | A raster on its way into a PVec: `placement::pixel_to_source`, which composes the raster's pixel to source map from a stored `GeoTransform` and a calibration, and `pyramid::produce_raster_pyramid`, which cuts the tiles and placement fields a PVec raster stream stores (`docs/pvec-raster-producer.md`) |
 | `sink_pmtiles` | `PmTilesSink` writing a whole pyramid into one PMTiles v3 archive |
 | `sink_pvec` | `PvecSink` (feature `pvec-raster`) streaming a raster pyramid into a PVec writer in any emission order (`docs/pvec-raster.md`) |
@@ -328,7 +328,7 @@ How a DWG or a vector PDF page becomes a PVec artifact: [architecture](docs/pvec
 
 | Feature | Default | Description |
 |---|---|---|
-| `pdfium` | off | Enables `render_page_pdfium()`, `render_page_pdfium_budgeted()`, and `PdfiumStripSource` for vector PDF rendering. Requires libpdfium at runtime. |
+| `pdfium` | off | Enables `render_page_pdfium()`, `render_page_pdfium_budgeted()`, and `PdfiumStripSource` for vector PDF rendering, and with `pvec-raster-thumbnail` `render_page_thumbnail()`. Requires libpdfium at runtime. |
 | `pdfium-static` | off | Implies `pdfium` and links libpdfium statically via `pdfium-render/static`. |
 | `object-store-sink` | off | Enables the `sink_object_store` module (`ObjectStoreSink` against a user-injected `ObjectStore`) and the read side of the same trait: `ObjectStore::get_range`, `ObjectStore::size`, `pmtiles::ObjectStoreRangeReader` and `PmTilesPyramidReader::try_from_object_store`. Ships no built-in S3 or HTTP transport, so a backend must be injected; `DirectoryObjectStore` is the one built-in backend, and it writes objects to files under a directory. |
 | `s3` | off | **Deprecated alias** for `object-store-sink`, retained so consumers pinned to the old feature name keep building. Prefer `object-store-sink`; the `s3` alias will be removed in a future release. |
@@ -339,7 +339,7 @@ How a DWG or a vector PDF page becomes a PVec artifact: [architecture](docs/pvec
 | `pvec-spline` | **on** (enabled by `dwg-acadrust`) | Adds `pvec::dwg_spline`, exact B-spline extraction from a provider's `RawGeometry::Spline`, validated against PVec's numeric policy (`pvec-numeric`). Needs no reader, so any provider's output goes through it. Pure Rust; `pvec-numeric` comes from crates.io. |
 | `pvec-raster` | off | Adds `raster_pvec::container`, which hands a raster pyramid's tiles (untouched) and placement to PVec's writer and reads them back through its reader (`docs/pvec-raster-producer.md`). Pure Rust; the PVec facade (`pvec-facade`) comes from crates.io. |
 | `pvec-convert` | off | Adds `pvec_convert`, the conversion API: a DWG, a view profile and limits in, a published `.pvec` and its conversion report out (issue #1048). Joins `pvec-write` and `dwg-acadrust`, so acadrust is the default provider. Pure Rust. |
-| `pvec-raster-thumbnail` | off | Adds `pvec::thumbnail` and `PvecConversion::thumbnail(width_px)`, which also fill `PvecConversionOutput::thumbnail` with an 8-bit RGB PNG of the converted sheet: strokes only, on opaque white (issue #1629, `docs/pvec-conversion-api.md`). Joins `pvec-convert` and `svg`. |
+| `pvec-raster-thumbnail` | off | Adds `pvec::thumbnail` and `PvecConversion::thumbnail(width_px)`, which also fill `PvecConversionOutput::thumbnail` with a monochrome PNG of the converted sheet (issues #1629 and #1993, `docs/pvec-conversion-api.md`). With `pdfium` it also adds `pdf::render_page_thumbnail`, the same PNG for one PDF page. Joins `pvec-convert` and `svg`. |
 | `pvec-write` | off | Adds `pvec::writer`, the one funnel that writes normalized geometry into a PVec artifact through the facade's writer, and `pvec::publish`, the atomic publish of the artifact and its report (issue #1314). Pure Rust; the PVec facade (`pvec-facade`) comes from crates.io. |
 | `svg` | off | Enables the SVG rasteriser behind `decode_svg`. Costs 29 crates (`resvg` and its tree), which is why it is opt-in; without it `decode_svg` returns a typed `Unsupported`. |
 | `jxl` | off | Enables the JPEG XL loader and lossless encoder: `decode_jxl`, `Raster::encode_jxl`, `Raster::save_jxl`, the `.jxl` row in `Raster::save` and in `encode_to_buffer`. Costs 21 crates (`jxl-oxide`, `zune-jpegxl` and their trees, including `tracing`), which is why it is opt-in; without it every entry point still exists and returns a typed refusal. |

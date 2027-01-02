@@ -65,6 +65,10 @@ pub enum PdfError {
     PasswordRequired,
     #[error("incorrect password for password-protected PDF")]
     WrongPassword,
+    #[error("a thumbnail must be at least one pixel wide")]
+    ThumbnailZeroWidth,
+    #[error("thumbnail width {width} is over the {max} px limit")]
+    ThumbnailTooLarge { width: u32, max: u32 },
 }
 
 /// Default ceiling on the pixel count (`width × height`) that a single
@@ -2707,17 +2711,94 @@ pub fn render_page_pdfium_budgeted_with(
 }
 
 #[cfg(feature = "pvec-raster-thumbnail")]
-#[doc(hidden)]
 pub fn render_page_thumbnail(
     path: &Path,
     page: usize,
     style: &crate::thumbnail::ThumbnailStyle,
     width_px: u32,
 ) -> Result<Vec<u8>, PdfError> {
-    let _ = (path, page, style, width_px);
-    Err(PdfError::UnsupportedFormat(
-        "render_page_thumbnail is not implemented yet (issue #1993, PR 2)".into(),
-    ))
+    #[cfg(not(feature = "pdfium"))]
+    {
+        let _ = (path, page, style, width_px);
+        Err(PdfError::UnsupportedFormat(
+            "render_page_thumbnail needs the pdfium feature".into(),
+        ))
+    }
+    #[cfg(feature = "pdfium")]
+    {
+        use crate::thumbnail::{MAX_THUMBNAIL_SIDE, encode_coverage};
+        use pdfium_render::prelude::{PdfBitmapFormat, PdfRenderConfig};
+
+        if width_px == 0 {
+            return Err(PdfError::ThumbnailZeroWidth);
+        }
+        if width_px > MAX_THUMBNAIL_SIDE {
+            return Err(PdfError::ThumbnailTooLarge {
+                width: width_px,
+                max: MAX_THUMBNAIL_SIDE,
+            });
+        }
+        let pdfium = init_pdfium()?;
+        let (coverage, width_px, height) = {
+            let _lock = pdfium_lock();
+            let document = load_pdfium_document(pdfium, path, None)?;
+            let pages = document.pages();
+            let index = pdfium_page_index(page, pages.len())?;
+            let pdf_page = pages
+                .get(index)
+                .map_err(|e| PdfError::Pdfium(e.to_string()))?;
+            let (page_width, page_height) = (
+                f64::from(pdf_page.width().value),
+                f64::from(pdf_page.height().value),
+            );
+            if !(page_width.is_finite() && page_height.is_finite())
+                || page_width <= 0.0
+                || page_height <= 0.0
+            {
+                return Err(PdfError::Pdfium("the page has no size".into()));
+            }
+            let asked_height = f64::from(width_px) * page_height / page_width;
+            let scale = (f64::from(MAX_THUMBNAIL_SIDE) / asked_height).min(1.0);
+            let width_px = ((f64::from(width_px) * scale).round() as u32).max(1);
+            let height = (asked_height * scale).round().max(1.0) as u32;
+            pdfium_bitmap_span(width_px, height)?;
+            let config = PdfRenderConfig::new()
+                .set_fixed_size(width_px as i32, height as i32)
+                .limit_render_image_cache_size(true)
+                .force_half_tone(true);
+            let bitmap = pdf_page
+                .render_with_config(&config)
+                .map_err(|e| PdfError::Pdfium(e.to_string()))?;
+            let bytes = bitmap.as_raw_bytes();
+            let (columns, rows) = (width_px as usize, height as usize);
+            let stride = bytes.len() / rows;
+            let bands = match bitmap.format() {
+                Ok(PdfBitmapFormat::Gray) => 1,
+                Ok(PdfBitmapFormat::BGR) => 3,
+                _ => 4,
+            };
+            if stride < columns * bands {
+                return Err(PdfError::Pdfium("the bitmap is smaller than asked".into()));
+            }
+            let coverage: Vec<u8> = bytes
+                .chunks_exact(stride)
+                .take(rows)
+                .flat_map(|row| {
+                    row.chunks_exact(bands).take(columns).map(|px| {
+                        let luma = if bands == 1 {
+                            u32::from(px[0]) * 1000
+                        } else {
+                            u32::from(px[2]) * 299 + u32::from(px[1]) * 587 + u32::from(px[0]) * 114
+                        };
+                        255 - ((luma + 500) / 1000) as u8
+                    })
+                })
+                .collect();
+            (coverage, width_px, height)
+        };
+        encode_coverage(&coverage, width_px, height, style)
+            .map_err(|e| PdfError::Decode(e.to_string()))
+    }
 }
 
 #[cfg(test)]
