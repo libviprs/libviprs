@@ -322,6 +322,7 @@ pdfium-render = { version = "0.9.4", default-features = false, features = [
 	"pdfium_7881",
 	"image_025",
 ] }
+png = "0.18"
 proptest = "1"
 acadsharp-rs = { git = "https://github.com/libviprs/acadsharp-rs", rev = "f23f37bd453e02e660ef655faa381c45509d8ac1", version = "0.1.0" }
 acadrust = { version = "=0.7.0" }
@@ -738,6 +739,7 @@ lopdf = { workspace = true }
 moxcms = { workspace = true }
 openjpeg2-pure = { workspace = true, optional = true }
 pdfium-render = { workspace = true, optional = true }
+png = { workspace = true }
 rav1d = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }
 rustfft = { workspace = true }

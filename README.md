@@ -235,6 +235,7 @@ from here for exactly one commit.
 | `pmtiles` | PMTiles v3 archive format: 127-byte header, Hilbert TileIDs, directories, metadata, ranged reads, and a streaming bounded-memory `Writer` |
 | `pvec` | The replaceable DWG provider traits for the analytic path (`DwgProvider`, `EntityCursor`, `RawEntity`, `ProviderCaps`, `InstancePath`); the acadrust provider is behind `dwg-acadrust` |
 | `pvec_convert` | The conversion API (feature `pvec-convert`): `PvecConversion`, one call from a DWG, a view profile and resource limits to a published `.pvec` and its conversion report |
+| `thumbnail` | The thumbnail look (feature `pvec-raster-thumbnail`): `ThumbnailStyle`, the one ink and one paper a DWG thumbnail is drawn in, and the side limit |
 | `raster_pvec` | A raster on its way into a PVec: `placement::pixel_to_source`, which composes the raster's pixel to source map from a stored `GeoTransform` and a calibration, and `pyramid::produce_raster_pyramid`, which cuts the tiles and placement fields a PVec raster stream stores (`docs/pvec-raster-producer.md`) |
 | `sink_pmtiles` | `PmTilesSink` writing a whole pyramid into one PMTiles v3 archive |
 | `sink_pvec` | `PvecSink` (feature `pvec-raster`) streaming a raster pyramid into a PVec writer in any emission order (`docs/pvec-raster.md`) |
