@@ -65,6 +65,10 @@ pub enum PdfError {
     PasswordRequired,
     #[error("incorrect password for password-protected PDF")]
     WrongPassword,
+    #[error("a thumbnail must be at least one pixel wide")]
+    ThumbnailZeroWidth,
+    #[error("thumbnail {width}x{height} has a side over the {max} px limit")]
+    ThumbnailTooLarge { width: u32, height: u32, max: u32 },
 }
 
 /// Default ceiling on the pixel count (`width × height`) that a single
