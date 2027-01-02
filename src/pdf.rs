@@ -67,8 +67,8 @@ pub enum PdfError {
     WrongPassword,
     #[error("a thumbnail must be at least one pixel wide")]
     ThumbnailZeroWidth,
-    #[error("thumbnail {width}x{height} has a side over the {max} px limit")]
-    ThumbnailTooLarge { width: u32, height: u32, max: u32 },
+    #[error("thumbnail width {width} is over the {max} px limit")]
+    ThumbnailTooLarge { width: u32, max: u32 },
 }
 
 /// Default ceiling on the pixel count (`width × height`) that a single
@@ -2732,9 +2732,14 @@ pub fn render_page_thumbnail(
         if width_px == 0 {
             return Err(PdfError::ThumbnailZeroWidth);
         }
-        reject_pages_beyond_pdfium_index(path)?;
+        if width_px > MAX_THUMBNAIL_SIDE {
+            return Err(PdfError::ThumbnailTooLarge {
+                width: width_px,
+                max: MAX_THUMBNAIL_SIDE,
+            });
+        }
         let pdfium = init_pdfium()?;
-        let (coverage, height) = {
+        let (coverage, width_px, height) = {
             let _lock = pdfium_lock();
             let document = load_pdfium_document(pdfium, path, None)?;
             let pages = document.pages();
@@ -2752,16 +2757,10 @@ pub fn render_page_thumbnail(
             {
                 return Err(PdfError::Pdfium("the page has no size".into()));
             }
-            let height = (f64::from(width_px) * page_height / page_width)
-                .round()
-                .clamp(1.0, f64::from(u32::MAX)) as u32;
-            if width_px > MAX_THUMBNAIL_SIDE || height > MAX_THUMBNAIL_SIDE {
-                return Err(PdfError::ThumbnailTooLarge {
-                    width: width_px,
-                    height,
-                    max: MAX_THUMBNAIL_SIDE,
-                });
-            }
+            let asked_height = f64::from(width_px) * page_height / page_width;
+            let scale = (f64::from(MAX_THUMBNAIL_SIDE) / asked_height).min(1.0);
+            let width_px = ((f64::from(width_px) * scale).round() as u32).max(1);
+            let height = (asked_height * scale).round().max(1.0) as u32;
             pdfium_bitmap_span(width_px, height)?;
             let config = PdfRenderConfig::new()
                 .set_fixed_size(width_px as i32, height as i32)
@@ -2795,7 +2794,7 @@ pub fn render_page_thumbnail(
                     })
                 })
                 .collect();
-            (coverage, height)
+            (coverage, width_px, height)
         };
         encode_coverage(&coverage, width_px, height, style)
             .map_err(|e| PdfError::Decode(e.to_string()))

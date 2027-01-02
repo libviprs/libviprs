@@ -84,6 +84,8 @@ clippy:
 		echo "==> cargo clippy ($$f)"; \
 		RUSTFLAGS="-Dwarnings" cargo clippy --all-targets --features $$f -- -D warnings || exit 1; \
 	done
+	@echo "==> cargo clippy (pdfium,pvec-raster-thumbnail)"
+	RUSTFLAGS="-Dwarnings" cargo clippy --all-targets --features pdfium,pvec-raster-thumbnail -- -D warnings
 
 ## Run tests (Test job)
 test:

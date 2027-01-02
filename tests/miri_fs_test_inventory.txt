@@ -322,7 +322,7 @@ annotated   fs-detected  tests/pdf_1993_thumbnail.rs::pdf_1993_a_page_with_no_co
 annotated   fs-detected  tests/pdf_1993_thumbnail.rs::pdf_1993_a_rotated_page_turns_the_aspect_and_the_ink
 annotated   fs-detected  tests/pdf_1993_thumbnail.rs::pdf_1993_an_image_page_costs_no_more_than_the_lightest_render_today
 annotated   fs-detected  tests/pdf_1993_thumbnail.rs::pdf_1993_bad_files_are_typed_errors_not_panics
-annotated   not-detected  tests/pdf_1993_thumbnail.rs::pdf_1993_blueprint_mix_at_128_stays_under_a_quarter_of_a_gibibyte
+annotated   fs-detected  tests/pdf_1993_thumbnail.rs::pdf_1993_blueprint_mix_at_128_stays_under_a_quarter_of_a_gibibyte
 annotated   fs-detected  tests/pdf_1993_thumbnail.rs::pdf_1993_ink_and_paper_are_parameters
 annotated   fs-detected  tests/pdf_1993_thumbnail.rs::pdf_1993_matches_the_supersampled_reference
 annotated   fs-detected  tests/pdf_1993_thumbnail.rs::pdf_1993_only_the_page_asked_for_is_read

@@ -319,7 +319,6 @@ fn pdf_1993_a_rotated_page_turns_the_aspect_and_the_ink() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn pdf_1993_bad_files_are_typed_errors_not_panics() {
-    let dir = Scratch::new();
     let style = ThumbnailStyle::default();
     let dir = Scratch::new();
     let junk = dir.0.join("junk.pdf");
@@ -659,7 +658,6 @@ fn pdf_1993_only_the_page_asked_for_is_read() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn pdf_1993_blueprint_mix_at_128_stays_under_a_quarter_of_a_gibibyte() {
-    let dir = Scratch::new();
     let Ok(file) = std::env::var("LIBVIPRS_BLUEPRINT_MIX") else {
         return;
     };

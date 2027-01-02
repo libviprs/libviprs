@@ -30,6 +30,7 @@ jobs:
       - run: cargo fmt -- --check
       - run: cargo clippy --all-targets -- -D warnings -W clippy::incompatible_msrv -W deprecated
       - run: cargo clippy --all-targets --features pdfium -- -D warnings -W clippy::incompatible_msrv -W deprecated
+      - run: cargo clippy --all-targets --features pdfium,pvec-raster-thumbnail -- -D warnings -W clippy::incompatible_msrv -W deprecated
       - run: cargo clippy --all-targets --features object-store-sink -- -D warnings -W clippy::incompatible_msrv -W deprecated
       - run: cargo clippy -p libviprs-dwg-acadsharp --all-targets -- -D warnings -W clippy::incompatible_msrv -W deprecated
       - run: cargo clippy --all-targets --features dwg-acadrust -- -D warnings -W clippy::incompatible_msrv -W deprecated
@@ -143,6 +144,9 @@ jobs:
           tar xzf /tmp/pdfium.tgz -C /tmp/libviprs-pdfium --strip-components=1
           test -f /tmp/libviprs-pdfium/lib/libpdfium.so
       - run: cargo test --features pdfium
+        env:
+          PDFIUM_PATH: /tmp/libviprs-pdfium/lib/libpdfium.so
+      - run: cargo test --features pdfium,pvec-raster-thumbnail
         env:
           PDFIUM_PATH: /tmp/libviprs-pdfium/lib/libpdfium.so
 
