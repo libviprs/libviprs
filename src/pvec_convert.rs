@@ -520,6 +520,18 @@ impl<'a> PvecConversion<'a> {
     }
 
     #[cfg(feature = "pvec-raster-thumbnail")]
+    pub fn convert_thumbnail(
+        self,
+        width_px: u32,
+    ) -> Result<(Vec<u8>, crate::pvec::thumbnail::ThumbnailStats), PvecConvertError> {
+        let out = self.thumbnail(width_px).convert()?;
+        Ok((
+            out.thumbnail.expect("a thumbnail was asked for"),
+            out.thumbnail_stats.expect("stats come with the thumbnail"),
+        ))
+    }
+
+    #[cfg(feature = "pvec-raster-thumbnail")]
     #[must_use]
     pub fn thumbnail_style(mut self, style: crate::thumbnail::ThumbnailStyle) -> Self {
         self.thumbnail_style = style;
