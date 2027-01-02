@@ -47,6 +47,7 @@ pub struct ThumbnailStats {
     pub tints: u64,
     pub batch_peak_segments: u64,
     pub canvas_bytes: u64,
+    pub hairline_segments: u64,
 }
 
 pub(crate) struct View {
