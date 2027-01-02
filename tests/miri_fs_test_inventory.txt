@@ -1102,6 +1102,8 @@ annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_a_ctb_given_to_
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_artifact_bytes_do_not_change_with_a_thumbnail
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_batch_never_holds_the_drawing
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_empty_sheet_gives_blank_paper
+annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_a_tall_frame_is_widened_not_refused
+annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_supersample_is_clamped_and_budgeted
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_hidden_text_carriers_are_not_stroked
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_ink_and_paper_are_parameters
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_layer_colours_do_not_change_the_png
