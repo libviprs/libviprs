@@ -294,7 +294,7 @@ impl Pen<'_> {
                 return;
             }
             let slope = (b[1] - a[1]) / (b[0] - a[0]);
-            let half = slope.hypot(1.0) / 2.0 * SUBSAMPLES;
+            let half = (1.0 + slope * slope).sqrt() / 2.0 * SUBSAMPLES;
             let data = canvas.data_mut();
             let columns = (first * SUBSAMPLES - 0.5).ceil().max(0.0) as usize
                 ..((last * SUBSAMPLES - 0.5).ceil().max(0.0) as usize).min(major * 4);
