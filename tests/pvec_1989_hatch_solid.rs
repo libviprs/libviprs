@@ -15,6 +15,7 @@ use acadrust::{CadDocument, DwgWriter, EntityType};
 use libviprs::cad::CadSource;
 use libviprs::pvec::components::StreamSelection;
 use libviprs::pvec::dwg_acadrust::AcadrustProvider;
+use libviprs::pvec::thumbnail::HATCH_SOLID_SPACING_PX;
 use libviprs::pvec::{SourceUnit, ViewProfile};
 use libviprs::pvec_convert::PvecConversion;
 
@@ -310,4 +311,9 @@ fn issue_1989_a_plain_solid_hatch_stays_solid_ink() {
     let pic = draw("plain-solid", solid(3, false));
     let got = pic.centre();
     assert!(got >= 254.0, "a solid hatch: coverage {got}");
+}
+
+#[test]
+fn issue_1989_the_solid_threshold_is_two_pixels_between_lines() {
+    assert_eq!(HATCH_SOLID_SPACING_PX, 2.0);
 }

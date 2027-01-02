@@ -16,6 +16,7 @@ use crate::thumbnail::{MAX_THUMBNAIL_SIDE, ThumbnailStyle, encode_coverage};
 
 pub(crate) const INK_UNSET: u16 = 0xFFFE;
 pub(crate) const INK_HIDDEN: u16 = 0xFFFF;
+pub const HATCH_SOLID_SPACING_PX: f64 = 2.0;
 
 #[derive(Debug, Error)]
 #[non_exhaustive]
@@ -599,14 +600,19 @@ fn draw_scene<'c>(
         let Some(path) = builder.finish() else {
             continue;
         };
-        let alpha = if fill.pattern.is_none() {
+        let spacing = fill
+            .lines
+            .iter()
+            .map(|l| (l.step[0].powi(2) + l.step[1].powi(2)).sqrt() * view.sx)
+            .fold(f64::INFINITY, f64::min);
+        let solid = fill
+            .pattern
+            .as_ref()
+            .is_none_or(|(name, _, _)| name.eq_ignore_ascii_case("SOLID"))
+            || spacing < HATCH_SOLID_SPACING_PX;
+        let alpha = if solid {
             1.0
         } else {
-            let spacing = fill
-                .lines
-                .iter()
-                .map(|l| (l.step[0].powi(2) + l.step[1].powi(2)).sqrt() * view.sx)
-                .fold(f64::INFINITY, f64::min);
             (1.0 / spacing).clamp(0.08, 0.5) as f32
         };
         fill_with(&mut canvas, path, alpha);
