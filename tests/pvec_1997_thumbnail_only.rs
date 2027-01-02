@@ -211,6 +211,36 @@ fn pvec_1997_the_full_conversion_still_writes_and_publishes() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1997_a_drawing_without_a_curve_gives_the_full_conversions_answer() {
+    let bytes = pvec_bench::generate("simple", &serde_json::json!({ "entities": 0 }));
+    let dir = scratch("t12-empty");
+    let full = PvecConversion::new(CadSource::Bytes(&bytes), &dir.join("f.pvec"))
+        .unit(SourceUnit::Meters)
+        .thumbnail(128)
+        .convert();
+    let only = PvecConversion::new(CadSource::Bytes(&bytes), &dir.join("o.pvec"))
+        .unit(SourceUnit::Meters)
+        .convert_thumbnail(128);
+    match (full, only) {
+        (Ok(full), Ok((png, stats))) => {
+            assert!(
+                Some(&png) == full.thumbnail.as_ref(),
+                "the same blank picture"
+            );
+            assert_eq!(Some(stats), full.thumbnail_stats);
+        }
+        (Err(full), Err(only)) => assert_eq!(format!("{full:?}"), format!("{only:?}")),
+        (full, only) => panic!(
+            "the two disagree: {:?} against {:?}",
+            full.map(|_| ()),
+            only.map(|_| ())
+        ),
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 fn both_errors(
     tag: &str,
     tune: impl Fn(PvecConversion<'_>) -> PvecConversion<'_>,

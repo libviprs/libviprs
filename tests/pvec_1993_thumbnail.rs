@@ -965,3 +965,188 @@ fn pvec_1993_supersample_is_clamped_and_budgeted() {
         }
     }
 }
+
+fn spline_file() -> Vec<u8> {
+    pvec_bench::generate("spline_heavy", &serde_json::json!({ "splines": 2000 }))
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1997_thin_lines_are_drawn_straight_into_the_pixels() {
+    let plant = industrial(20_000);
+    for width in [128u32, 512] {
+        let stats = stats_of(&industrial_conversion(
+            &format!("t19-{width}"),
+            &plant,
+            |c| c.thumbnail(width),
+        ));
+        assert!(stats.segments > 0);
+        assert_eq!(
+            stats.hairline_segments, stats.segments,
+            "{width} px: every thin segment skips the stroker"
+        );
+    }
+    let sample = stats_of(&sample_png("t19-sample", 256));
+    assert!(
+        sample.hairline_segments > 0,
+        "the sample has thin lines: {sample:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1997_thick_lines_still_go_through_the_stroker() {
+    let stats = stats_of(&two_weights(100.5, 400.5, 1024));
+    assert_eq!(stats.segments, 2);
+    assert_eq!(
+        stats.hairline_segments, 1,
+        "the 0.13 mm line is a hairline, the 2 mm line is not: {stats:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1997_the_supersampled_reference_has_no_hairlines() {
+    let plant = industrial(20_000);
+    let stats = stats_of(&industrial_conversion("t21", &plant, |c| {
+        c.thumbnail(128).thumbnail_supersample(4)
+    }));
+    assert!(stats.segments > 0);
+    assert_eq!(stats.hairline_segments, 0);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1997_the_counts_do_not_change() {
+    let plant = industrial(20_000);
+    let splines = spline_file();
+    let drawn = |out: &PvecConversionOutput| {
+        let s = stats_of(out);
+        (
+            s.curves,
+            s.segments,
+            s.dots,
+            s.batch_peak_segments,
+            s.canvas_bytes,
+        )
+    };
+    let sample = |width: u32| drawn(&sample_png(&format!("t22-sample-{width}"), width));
+    let spline = |width: u32| {
+        let dir = scratch(&format!("t22-spline-{width}"));
+        let out = PvecConversion::new(CadSource::Bytes(&splines), &dir.join("s.pvec"))
+            .unit(SourceUnit::Millimeters)
+            .thumbnail(width)
+            .convert()
+            .expect("the splines convert");
+        drawn(&out)
+    };
+    let plant_of = |width: u32| {
+        drawn(&industrial_conversion(
+            &format!("t22-plant-{width}"),
+            &plant,
+            |c| c.thumbnail(width),
+        ))
+    };
+    assert_eq!(sample(128), (186, 194, 89, 194, 2_127_232));
+    assert_eq!(sample(512), (186, 416, 28, 416, 2_575_872));
+    assert_eq!(spline(128), (2000, 11_884, 0, 11_884, 2_150_912));
+    assert_eq!(spline(512), (2000, 32_997, 0, 32_997, 2_954_752));
+    assert_eq!(plant_of(128), (77_000, 151_590, 16_510, 65_536, 2_178_432));
+    assert_eq!(plant_of(512), (77_000, 302_044, 1_047, 65_535, 3_402_752));
+}
+
+fn thin_line_ink(tag: &str, from: [f64; 2], to: [f64; 2]) -> (f64, f64) {
+    let drawing = mock(
+        vec![line_on(1, "THIN", from, to)],
+        Vec::new(),
+        vec![layer("THIN", None, Some(13))],
+    );
+    let out = sheet_a(tag, drawing, |c| c.thumbnail(1024)).unwrap();
+    let (_, _, cov) = coverage(png_of(&out));
+    let per_mm = 1024.0 / 420.0;
+    let length = (to[0] - from[0]).hypot(to[1] - from[1]) * per_mm;
+    (
+        cov.iter().sum::<f64>() / 255.0,
+        length * (0.13 * per_mm).clamp(0.25, 1.0),
+    )
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1997_a_thin_line_keeps_its_ink_at_any_angle() {
+    let lines = [
+        ("flat", [20.0, 100.0], [400.0, 100.37]),
+        ("shallow", [20.0, 30.0], [400.0, 120.0]),
+        ("diagonal", [30.0, 20.0], [250.0, 240.0]),
+        ("steep", [100.0, 10.0], [140.0, 280.0]),
+        ("upright", [200.0, 10.0], [200.4, 280.0]),
+    ];
+    for (name, from, to) in lines {
+        let (measured, expected) = thin_line_ink(&format!("t23-{name}"), from, to);
+        assert!(
+            (measured / expected - 1.0).abs() < 0.10,
+            "{name}: {measured} of ink against {expected}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1997_pieces_and_duplicates_do_not_change_the_ink() {
+    let (from, to) = ([20.0, 50.0], [400.0, 170.0]);
+    let ink = |tag: &str, paper: Vec<RawEntity>| {
+        let drawing = mock(paper, Vec::new(), vec![layer("THIN", None, Some(13))]);
+        let out = sheet_a(tag, drawing, |c| c.thumbnail(1024)).unwrap();
+        coverage(png_of(&out)).2.iter().sum::<f64>() / 255.0
+    };
+    let whole = ink("t24-whole", vec![line_on(1, "THIN", from, to)]);
+    let at = |n: f64| {
+        [
+            from[0] + (to[0] - from[0]) * n / 10.0,
+            from[1] + (to[1] - from[1]) * n / 10.0,
+        ]
+    };
+    let pieces = ink(
+        "t24-pieces",
+        (0..10)
+            .map(|n| line_on(n + 1, "THIN", at(n as f64), at(n as f64 + 1.0)))
+            .collect(),
+    );
+    let twice = ink(
+        "t24-twice",
+        vec![line_on(1, "THIN", from, to), line_on(2, "THIN", from, to)],
+    );
+    assert!(
+        (pieces / whole - 1.0).abs() < 0.03,
+        "{pieces} against {whole}"
+    );
+    assert!(
+        (twice / whole - 1.0).abs() < 0.02,
+        "{twice} against {whole}"
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn pvec_1997_the_picture_does_not_depend_on_the_entity_order() {
+    let lines = || {
+        vec![
+            line_on(1, "THIN", [20.0, 20.0], [400.0, 280.0]),
+            line_on(2, "THIN", [20.0, 280.0], [400.0, 20.0]),
+            line_on(3, "THIN", [210.0, 10.0], [211.0, 290.0]),
+            line_on(4, "THIN", [10.0, 150.0], [410.0, 150.5]),
+        ]
+    };
+    let render = |tag: &str, paper: Vec<RawEntity>| {
+        let drawing = mock(paper, Vec::new(), vec![layer("THIN", None, Some(13))]);
+        sheet_a(tag, drawing, |c| c.thumbnail(512)).unwrap()
+    };
+    let forward = render("t25-forward", lines());
+    let mut reversed = lines();
+    reversed.reverse();
+    let backward = render("t25-backward", reversed);
+    assert!(
+        png_of(&forward) == png_of(&backward),
+        "the same lines in the other order draw other pixels"
+    );
+}

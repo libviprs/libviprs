@@ -1126,6 +1126,13 @@ annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_png_is_smaller_
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_small_width_draws_fewer_segments
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_thin_lines_fade_not_vanish_at_128
 annotated   not-detected tests/pvec_1993_thumbnail.rs::pvec_1993_draw_peak_does_not_grow_with_entities
+annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1997_thin_lines_are_drawn_straight_into_the_pixels
+annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1997_thick_lines_still_go_through_the_stroker
+annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1997_the_supersampled_reference_has_no_hairlines
+annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1997_the_counts_do_not_change
+annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1997_a_thin_line_keeps_its_ink_at_any_angle
+annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1997_pieces_and_duplicates_do_not_change_the_ink
+annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1997_the_picture_does_not_depend_on_the_entity_order
 annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_a_bad_width_and_a_bad_source_are_the_same_typed_errors
 annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_a_cancelled_token_and_a_deadline_are_the_same_typed_errors
 annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_a_spilling_conversion_still_gives_the_same_png
@@ -2400,3 +2407,5 @@ annotated   not-detected tests/package_allowlist_1963.rs::issue_1963_the_package
 annotated   not-detected tests/package_allowlist_1963.rs::issue_1963_the_package_carries_only_allowlisted_paths
 annotated   not-detected tests/package_allowlist_1963.rs::issue_1963_the_package_keeps_what_the_library_embeds
 annotated   not-detected tests/package_allowlist_1963.rs::issue_1987_the_package_carries_the_hershey_data_and_its_acknowledgement
+
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_a_drawing_without_a_curve_gives_the_full_conversions_answer

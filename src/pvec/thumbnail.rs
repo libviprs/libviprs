@@ -47,6 +47,7 @@ pub struct ThumbnailStats {
     pub tints: u64,
     pub batch_peak_segments: u64,
     pub canvas_bytes: u64,
+    pub hairline_segments: u64,
 }
 
 pub(crate) struct View {
@@ -262,6 +263,9 @@ struct Pen<'t> {
     peak: u64,
     cancel: &'t CancelToken,
     cancelled: bool,
+    direct: bool,
+    hairlines: u64,
+    unsettled: bool,
 }
 
 impl Pen<'_> {
@@ -273,6 +277,51 @@ impl Pen<'_> {
         look: &dyn Fn(u16) -> (f32, u8),
     ) {
         const BATCH_SEGMENTS: u64 = 65_536;
+        const HAIRLINE_WIDTH: f32 = 1.0015;
+        const SUBSAMPLES: f64 = 4.0;
+
+        fn hairline(canvas: &mut Pixmap, from: [f64; 2], to: [f64; 2], alpha: u8) {
+            let (cw, ch) = (canvas.width() as usize, canvas.height() as usize);
+            let steep = (to[1] - from[1]).abs() > (to[0] - from[0]).abs();
+            let swap = |p: [f64; 2]| if steep { [p[1], p[0]] } else { p };
+            let (mut a, mut b) = (swap(from), swap(to));
+            if a[0] > b[0] {
+                std::mem::swap(&mut a, &mut b);
+            }
+            let (major, minor) = if steep { (ch, cw) } else { (cw, ch) };
+            let (first, last) = (a[0].max(0.0), b[0].min(major as f64));
+            if last <= first {
+                return;
+            }
+            let slope = (b[1] - a[1]) / (b[0] - a[0]);
+            let half = (1.0 + slope * slope).sqrt() / 2.0 * SUBSAMPLES;
+            let data = canvas.data_mut();
+            let columns = (first * SUBSAMPLES - 0.5).ceil().max(0.0) as usize
+                ..((last * SUBSAMPLES - 0.5).ceil().max(0.0) as usize).min(major * 4);
+            for column in columns {
+                let along = (column as f64 + 0.5) / SUBSAMPLES;
+                let centre = (a[1] + slope * (along - a[0])) * SUBSAMPLES;
+                let rows = ((centre - half - 0.5).ceil().max(0.0) as usize)
+                    ..((centre + half - 0.5).ceil().max(0.0) as usize).min(minor * 4);
+                for row in rows {
+                    let (i, sub_i) = (column / 4, column % 4);
+                    let (j, sub_j) = (row / 4, row % 4);
+                    let (x, y, sub_x, sub_y) = if steep {
+                        (j, i, sub_j, sub_i)
+                    } else {
+                        (i, j, sub_i, sub_j)
+                    };
+                    let at = (y * cw + x) * 4;
+                    let mask =
+                        u16::from_le_bytes([data[at], data[at + 1]]) | 1 << (sub_y * 4 + sub_x);
+                    data[at..at + 2].copy_from_slice(&mask.to_le_bytes());
+                    data[at + 2] = data[at + 2].max(alpha);
+                }
+            }
+        }
+
+        let (width, alpha) = look(key);
+        let drawn_direct = self.direct && width <= HAIRLINE_WIDTH;
         let mut at = 0;
         while at + 1 < run.len() && !self.cancelled {
             let end = (at + BATCH_SEGMENTS as usize).min(run.len() - 1);
@@ -283,10 +332,18 @@ impl Pen<'_> {
                     return;
                 }
             }
-            let path = self.groups.entry(key).or_default();
-            path.move_to(run[at][0] as f32, run[at][1] as f32);
-            for p in &run[at + 1..=end] {
-                path.line_to(p[0] as f32, p[1] as f32);
+            if drawn_direct {
+                for pair in run[at..=end].windows(2) {
+                    hairline(canvas, pair[0], pair[1], alpha);
+                }
+                self.hairlines += segments;
+                self.unsettled = true;
+            } else {
+                let path = self.groups.entry(key).or_default();
+                path.move_to(run[at][0] as f32, run[at][1] as f32);
+                for p in &run[at + 1..=end] {
+                    path.line_to(p[0] as f32, p[1] as f32);
+                }
             }
             self.pending += segments;
             self.peak = self.peak.max(self.pending);
@@ -294,7 +351,25 @@ impl Pen<'_> {
         }
     }
 
+    fn settle(&mut self, canvas: &mut Pixmap) {
+        if !self.unsettled {
+            return;
+        }
+        for pixel in canvas.data_mut().as_chunks_mut::<4>().0 {
+            let mask = u16::from_le_bytes([pixel[0], pixel[1]]);
+            if mask == 0 {
+                continue;
+            }
+            let ink = (f64::from(pixel[2]) * f64::from(mask.count_ones()) / 16.0).round() as u32;
+            let held = u32::from(pixel[3]);
+            pixel[3] = (ink + (held * (255 - ink) + 127) / 255) as u8;
+            pixel[..3].fill(0);
+        }
+        self.unsettled = false;
+    }
+
     fn flush(&mut self, canvas: &mut Pixmap, look: &dyn Fn(u16) -> (f32, u8)) {
+        self.settle(canvas);
         if self.cancel.is_cancelled() {
             self.cancelled = true;
             self.groups.clear();
@@ -513,6 +588,9 @@ fn draw_scene<'c>(
         peak: 0,
         cancel,
         cancelled: false,
+        direct: k == 1,
+        hairlines: 0,
+        unsettled: false,
     };
     let mut points: Vec<[f64; 2]> = Vec::new();
     let (lo, hi) = (
@@ -575,6 +653,7 @@ fn draw_scene<'c>(
         return Err(ThumbnailError::Cancelled);
     }
     stats.batch_peak_segments = pen.peak;
+    stats.hairline_segments = pen.hairlines;
 
     let fill_with = |canvas: &mut Pixmap, path: SkPath, alpha: f32| {
         let mut paint = Paint::default();
