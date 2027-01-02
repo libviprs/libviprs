@@ -1126,6 +1126,17 @@ annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_png_is_smaller_
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_small_width_draws_fewer_segments
 annotated   fs-detected  tests/pvec_1993_thumbnail.rs::pvec_1993_thin_lines_fade_not_vanish_at_128
 annotated   not-detected tests/pvec_1993_thumbnail.rs::pvec_1993_draw_peak_does_not_grow_with_entities
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_a_bad_width_and_a_bad_source_are_the_same_typed_errors
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_a_cancelled_token_and_a_deadline_are_the_same_typed_errors
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_a_spilling_conversion_still_gives_the_same_png
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_neither_the_writer_nor_the_publish_runs
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_no_file_is_written_when_only_the_png_is_wanted
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_png_equals_the_full_conversions_on_a_plant
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_png_equals_the_full_conversions_on_splines
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_png_equals_the_full_conversions_on_the_sample
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_the_allocation_budget_is_the_same_typed_error
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_the_full_conversion_still_writes_and_publishes
+annotated   fs-detected  tests/pvec_1997_thumbnail_only.rs::pvec_1997_the_width_given_to_it_wins_over_an_earlier_thumbnail_call
 annotated   fs-detected  tests/pvec_2388_exact_heading.rs::issue_2388_table_headings_in_a_paper_space_layout_are_drawn_at_the_height_their_height_code_gives
 annotated   fs-detected  tests/pvec_2388_exact_heading.rs::issue_2388_table_headings_in_an_inserted_title_block_are_drawn_at_the_height_their_height_code_gives
 annotated   fs-detected  tests/pvec_2388_exact_heading.rs::issue_2388_table_headings_in_model_space_are_drawn_at_the_height_their_height_code_gives
