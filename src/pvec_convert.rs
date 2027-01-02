@@ -214,6 +214,24 @@ fn of_layout(layout: &str) -> String {
     }
 }
 
+enum Converted {
+    Full(Box<PvecConversionOutput>),
+    #[cfg(feature = "pvec-raster-thumbnail")]
+    Thumbnail(Vec<u8>, crate::pvec::thumbnail::ThumbnailStats),
+}
+
+impl Converted {
+    fn full(self) -> PvecConversionOutput {
+        match self {
+            Converted::Full(output) => *output,
+            #[cfg(feature = "pvec-raster-thumbnail")]
+            Converted::Thumbnail(..) => {
+                unreachable!("only a thumbnail-only conversion returns one")
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct PvecConversionOutput {
     pub artifact: PathBuf,
@@ -266,6 +284,8 @@ pub struct PvecConversion<'a> {
     thumbnail_style: crate::thumbnail::ThumbnailStyle,
     #[cfg(feature = "pvec-raster-thumbnail")]
     thumbnail_supersample: u32,
+    #[cfg(feature = "pvec-raster-thumbnail")]
+    thumbnail_only: bool,
     xrefs: Vec<(String, CadSource<'a>)>,
     xrefs_dir: Option<PathBuf>,
     xref_note: Arc<Mutex<xref::XrefNote>>,
@@ -355,6 +375,8 @@ impl<'a> PvecConversion<'a> {
             thumbnail_style: crate::thumbnail::ThumbnailStyle::default(),
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail_supersample: 1,
+            #[cfg(feature = "pvec-raster-thumbnail")]
+            thumbnail_only: false,
             xrefs: Vec::new(),
             xrefs_dir: None,
             xref_note: Arc::default(),
@@ -521,14 +543,15 @@ impl<'a> PvecConversion<'a> {
 
     #[cfg(feature = "pvec-raster-thumbnail")]
     pub fn convert_thumbnail(
-        self,
+        mut self,
         width_px: u32,
     ) -> Result<(Vec<u8>, crate::pvec::thumbnail::ThumbnailStats), PvecConvertError> {
-        let out = self.thumbnail(width_px).convert()?;
-        Ok((
-            out.thumbnail.expect("a thumbnail was asked for"),
-            out.thumbnail_stats.expect("stats come with the thumbnail"),
-        ))
+        self.thumbnail_width = Some(width_px);
+        self.thumbnail_only = true;
+        match self.drive()? {
+            Converted::Thumbnail(png, stats) => Ok((png, stats)),
+            Converted::Full(_) => unreachable!("a thumbnail-only conversion returns the picture"),
+        }
     }
 
     #[cfg(feature = "pvec-raster-thumbnail")]
@@ -667,7 +690,11 @@ impl<'a> PvecConversion<'a> {
             .map_err(PvecConvertError::Tally)
     }
 
-    pub fn convert(mut self) -> Result<PvecConversionOutput, PvecConvertError> {
+    pub fn convert(self) -> Result<PvecConversionOutput, PvecConvertError> {
+        self.drive().map(Converted::full)
+    }
+
+    fn drive(mut self) -> Result<Converted, PvecConvertError> {
         self.arm();
         let observer = self.observer.clone();
         #[cfg(feature = "pvec-raster-thumbnail")]
@@ -689,12 +716,12 @@ impl<'a> PvecConversion<'a> {
                         if provider.has_insert_clips() {
                             let clipped =
                                 xref::XrefProvider::clipped(provider, self.xref_note.clone());
-                            return self.run(&clipped, unit);
+                            return self.run_converted(&clipped, unit);
                         }
-                        return self.run(&provider, unit);
+                        return self.run_converted(&provider, unit);
                     }
                     let with = self.with_xrefs(provider)?;
-                    self.run(&with, unit)
+                    self.run_converted(&with, unit)
                 })
         };
         report_failure(observer.as_deref(), result)
@@ -3657,10 +3684,18 @@ impl<'a> PvecConversion<'a> {
     }
 
     fn run<P: DwgProvider>(
-        mut self,
+        self,
         provider: &P,
         unit: SourceUnit,
     ) -> Result<PvecConversionOutput, PvecConvertError> {
+        self.run_converted(provider, unit).map(Converted::full)
+    }
+
+    fn run_converted<P: DwgProvider>(
+        mut self,
+        provider: &P,
+        unit: SourceUnit,
+    ) -> Result<Converted, PvecConvertError> {
         self.arm();
         let cancel = self.cancel.clone();
         self.run_armed(provider, unit)
@@ -3671,7 +3706,7 @@ impl<'a> PvecConversion<'a> {
         self,
         provider: &P,
         unit: SourceUnit,
-    ) -> Result<PvecConversionOutput, PvecConvertError> {
+    ) -> Result<Converted, PvecConvertError> {
         if let Some(dir) = &self.images
             && let Some(e) = references::collect(provider, Some(dir), None, false).first_error()
         {
@@ -3751,6 +3786,8 @@ impl<'a> PvecConversion<'a> {
         let thumbnail_style = self.thumbnail_style;
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_supersample = self.thumbnail_supersample;
+        #[cfg(feature = "pvec-raster-thumbnail")]
+        let thumbnail_only = self.thumbnail_only;
         let (ask_texts, ask_fills) = (self.texts, self.fills);
         let params = if self.revision.is_some() {
             Some(self.canonical_params()?)
@@ -4214,6 +4251,8 @@ impl<'a> PvecConversion<'a> {
             }
         });
         #[cfg(feature = "pvec-raster-thumbnail")]
+        let drawable = geometries.iter().any(|(_, g)| g.geometry().is_some());
+        #[cfg(feature = "pvec-raster-thumbnail")]
         let early = thumbnail_request
             .as_ref()
             .filter(|_| spill.is_none())
@@ -4229,6 +4268,14 @@ impl<'a> PvecConversion<'a> {
                     &cancel,
                 )
             });
+        #[cfg(feature = "pvec-raster-thumbnail")]
+        let early = match early {
+            Some(drawn) if thumbnail_only && drawable => {
+                let (png, stats) = drawn.map_err(thumbnail_failure)?;
+                return Ok(Converted::Thumbnail(png, stats));
+            }
+            other => other,
+        };
         #[cfg(feature = "pvec-raster-thumbnail")]
         let thumbnail_blank = thumbnail_width.is_some();
         #[cfg(not(feature = "pvec-raster-thumbnail"))]
@@ -4328,18 +4375,6 @@ impl<'a> PvecConversion<'a> {
         }
         #[cfg(feature = "pvec-raster-thumbnail")]
         let (thumbnail, thumbnail_stats) = {
-            let failed = |e: crate::pvec::thumbnail::ThumbnailError| match e {
-                crate::pvec::thumbnail::ThumbnailError::Cancelled => PvecConvertError::Cancelled,
-                crate::pvec::thumbnail::ThumbnailError::OverBudget { needed, ceiling } => {
-                    PvecConvertError::AllocationBudget {
-                        stage: "thumbnail",
-                        layout: String::new(),
-                        observed: needed,
-                        ceiling,
-                    }
-                }
-                other => PvecConvertError::Thumbnail(other),
-            };
             let drawn = match (early, &thumbnail_request) {
                 (Some(drawn), _) => Some(drawn),
                 (None, Some(request)) if written == 0 => {
@@ -4356,17 +4391,22 @@ impl<'a> PvecConversion<'a> {
                 )),
                 (None, None) => None,
             };
-            match drawn.transpose().map_err(failed)? {
+            match drawn.transpose().map_err(thumbnail_failure)? {
                 Some((png, stats)) => (Some(png), Some(stats)),
                 None => (None, None),
             }
+        };
+        #[cfg(feature = "pvec-raster-thumbnail")]
+        let (thumbnail, thumbnail_stats) = match (thumbnail_only, thumbnail, thumbnail_stats) {
+            (true, Some(png), Some(stats)) => return Ok(Converted::Thumbnail(png, stats)),
+            (_, png, stats) => (png, stats),
         };
         let id_map = id_map.into_inner();
         if let (Some(path), Some(map)) = (&id_map_out, &id_map) {
             std::fs::write(path, map)
                 .map_err(|e| PvecConvertError::Publish(PublishError::Io(e)))?;
         }
-        Ok(PvecConversionOutput {
+        Ok(Converted::Full(Box::new(PvecConversionOutput {
             artifact: dest.to_path_buf(),
             report,
             fidelity,
@@ -4388,7 +4428,7 @@ impl<'a> PvecConversion<'a> {
             thumbnail,
             #[cfg(feature = "pvec-raster-thumbnail")]
             thumbnail_stats,
-        })
+        })))
     }
 }
 
@@ -6634,6 +6674,22 @@ fn diagnostic_event(d: &Diagnostic) -> EngineEvent {
         class: d.class.clone(),
         block_path: d.block_path.clone(),
         layer: d.layer.clone(),
+    }
+}
+
+#[cfg(feature = "pvec-raster-thumbnail")]
+fn thumbnail_failure(e: crate::pvec::thumbnail::ThumbnailError) -> PvecConvertError {
+    match e {
+        crate::pvec::thumbnail::ThumbnailError::Cancelled => PvecConvertError::Cancelled,
+        crate::pvec::thumbnail::ThumbnailError::OverBudget { needed, ceiling } => {
+            PvecConvertError::AllocationBudget {
+                stage: "thumbnail",
+                layout: String::new(),
+                observed: needed,
+                ceiling,
+            }
+        }
+        other => PvecConvertError::Thumbnail(other),
     }
 }
 
