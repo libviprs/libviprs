@@ -68,6 +68,8 @@ pub(crate) struct View {
     sx: f64,
     sy: f64,
     px_per_mm: f64,
+    supersample: u32,
+    canvas: [u32; 2],
 }
 
 #[derive(Default)]
@@ -110,15 +112,34 @@ impl View {
         } else {
             (1.0, 1.0)
         };
-        let height_px = ((f64::from(width_px) * h / w).round() as u32).max(1);
-        if width_px > MAX_THUMBNAIL_SIDE || height_px > MAX_THUMBNAIL_SIDE {
-            return Err(ThumbnailError::TooLarge {
-                width: width_px,
-                height: height_px,
-                max: MAX_THUMBNAIL_SIDE,
-            });
+        let too_large = |height: f64| ThumbnailError::TooLarge {
+            width: width_px,
+            height: (height.round() as u32).max(1),
+            max: MAX_THUMBNAIL_SIDE,
+        };
+        let natural = f64::from(width_px) * h / w;
+        if width_px > MAX_THUMBNAIL_SIDE {
+            return Err(too_large(natural));
         }
-        let needed = budget_bytes(width_px, height_px);
+        let side = f64::from(MAX_THUMBNAIL_SIDE);
+        let (x0, w) = if natural > side && h.is_finite() {
+            let wide = h * f64::from(width_px) / side;
+            (x0 - (wide - w) / 2.0, wide)
+        } else {
+            (x0, w)
+        };
+        let height = f64::from(width_px) * h / w;
+        if height.round() > side {
+            return Err(too_large(height));
+        }
+        let height_px = (height.round() as u32).max(1);
+        let supersample = request.supersample.clamp(1, 8);
+        let canvas = width_px
+            .checked_mul(supersample)
+            .zip(height_px.checked_mul(supersample))
+            .map(|(cw, ch)| [cw, ch])
+            .ok_or_else(|| too_large(height))?;
+        let needed = budget_bytes(canvas[0], canvas[1]);
         if let Some(ceiling) = request.ceiling.filter(|c| needed > *c) {
             return Err(ThumbnailError::OverBudget { needed, ceiling });
         }
@@ -135,6 +156,8 @@ impl View {
             sx,
             sy,
             px_per_mm,
+            supersample,
+            canvas,
         })
     }
 }
@@ -427,9 +450,9 @@ fn draw_scene<'c>(
     request: &Request,
     cancel: &CancelToken,
 ) -> Result<(Vec<u8>, ThumbnailStats), ThumbnailError> {
-    let k = request.supersample.max(1);
+    let k = view.supersample;
     let scale = f64::from(k);
-    let (cw, ch) = (view.width_px * k, view.height_px * k);
+    let [cw, ch] = view.canvas;
     let mut canvas = Pixmap::new(cw, ch)
         .ok_or_else(|| ThumbnailError::Raster(format!("{cw} x {ch} is not a size")))?;
     let (sx, sy) = (view.sx * scale, view.sy * scale);
@@ -460,7 +483,7 @@ fn draw_scene<'c>(
     let mut stats = ThumbnailStats {
         width: view.width_px,
         height: view.height_px,
-        canvas_bytes: budget_bytes(view.width_px, view.height_px),
+        canvas_bytes: budget_bytes(cw, ch),
         ..ThumbnailStats::default()
     };
     let fill_of: BTreeMap<EntityId, usize> = scene
