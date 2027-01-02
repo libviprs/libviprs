@@ -839,11 +839,11 @@ fn the_makefile_lints_exactly_the_features_ci_lints() {
 fn the_pdf_thumbnail_cells_build_pdfium_and_the_thumbnail_feature_together() {
     assert!(
         job_runs_with(
-            "check",
+            "test",
             "cargo clippy --all-targets --features pdfium,pvec-raster-thumbnail",
             Tail::LintFlags
         ),
-        "the Check & Lint job must lint pdfium and pvec-raster-thumbnail together (issue #1993)"
+        "the Test job must lint pdfium and pvec-raster-thumbnail together (issue #1993)"
     );
     assert!(
         job_runs_exactly("test", "cargo test --features pdfium,pvec-raster-thumbnail"),

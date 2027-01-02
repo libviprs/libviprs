@@ -30,7 +30,6 @@ jobs:
       - run: cargo fmt -- --check
       - run: cargo clippy --all-targets -- -D warnings -W clippy::incompatible_msrv -W deprecated
       - run: cargo clippy --all-targets --features pdfium -- -D warnings -W clippy::incompatible_msrv -W deprecated
-      - run: cargo clippy --all-targets --features pdfium,pvec-raster-thumbnail -- -D warnings -W clippy::incompatible_msrv -W deprecated
       - run: cargo clippy --all-targets --features object-store-sink -- -D warnings -W clippy::incompatible_msrv -W deprecated
       - run: cargo clippy -p libviprs-dwg-acadsharp --all-targets -- -D warnings -W clippy::incompatible_msrv -W deprecated
       - run: cargo clippy --all-targets --features dwg-acadrust -- -D warnings -W clippy::incompatible_msrv -W deprecated
@@ -112,6 +111,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
       - run: cargo test --features object-store-sink
@@ -149,6 +150,7 @@ jobs:
       - run: cargo test --features pdfium,pvec-raster-thumbnail
         env:
           PDFIUM_PATH: /tmp/libviprs-pdfium/lib/libpdfium.so
+      - run: cargo clippy --all-targets --features pdfium,pvec-raster-thumbnail -- -D warnings -W clippy::incompatible_msrv -W deprecated
 
   integration-test:
     name: Integration Tests (libviprs-tests)
